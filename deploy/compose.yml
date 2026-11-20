@@ -21,6 +21,8 @@ services:
       - ./logs:/var/log/maillage
       # messages et lieux publiés par les mairies (écrits par le service « mairie »)
       - ./contenus:/usr/share/nginx/contenus:ro
+      # site de présentation www.filanea.fr (dossier vitrine/ du dépôt privé, servi tel quel)
+      - ./depot/vitrine:/usr/share/nginx/vitrine:ro
     networks: [coolify, interne]
     labels:
       traefik.enable: "true"
