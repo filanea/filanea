@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 84 60" role="img" aria-label="Filanea">
+  <g fill="none" stroke="#3348d6" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M6 40 L30 40 C40 40 42 20 54 20 L66 20"/>
+    <path d="M30 40 C40 40 42 54 54 54 L62 54" opacity="0.45"/>
+  </g>
+  <circle cx="30" cy="40" r="7" fill="#fff" stroke="#3348d6" stroke-width="4"/>
+  <circle cx="62" cy="54" r="4" fill="#fff" stroke="#3348d6" stroke-width="3"/>
+  <circle cx="73" cy="20" r="6.5" fill="#ffc83d"/>
+</svg>

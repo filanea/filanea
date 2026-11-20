@@ -341,11 +341,11 @@ def envoyer_lien(email, nom, jeton):
     msg.add_alternative(f"""<!doctype html><html lang="fr"><body style="margin:0;background:#f4f2ee;font-family:-apple-system,'Segoe UI',Roboto,Arial,sans-serif;color:#16201f">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f2ee;padding:32px 16px"><tr><td align="center">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#ffffff;border-radius:16px;border:1px solid #e2ded6">
-<tr><td style="padding:28px 32px 8px"><span style="display:inline-block;width:22px;height:22px;border-radius:6px;background:#0f3d3e;vertical-align:middle"></span>
+<tr><td style="padding:28px 32px 8px"><span style="display:inline-block;width:22px;height:22px;border-radius:11px;background:#3348d6;vertical-align:middle"></span>
 <strong style="font-size:17px;vertical-align:middle;margin-left:8px">{e(nom_service)}</strong> <span style="color:#5d6866;font-size:15px;vertical-align:middle">· Espace mairie</span></td></tr>
 <tr><td style="padding:16px 32px 0"><h1 style="font-size:22px;line-height:1.3;margin:0 0 12px">Bonjour,</h1>
 <p style="font-size:16px;line-height:1.5;margin:0 0 24px">Voici votre lien pour ouvrir l'espace mairie de <strong>{e(nom)}</strong>.</p>
-<p style="margin:0 0 24px"><a href="{e(url)}" style="display:inline-block;background:#0f3d3e;color:#ffffff;text-decoration:none;font-weight:600;font-size:16px;padding:14px 22px;border-radius:10px">Ouvrir l'espace mairie</a></p>
+<p style="margin:0 0 24px"><a href="{e(url)}" style="display:inline-block;background:#3348d6;color:#ffffff;text-decoration:none;font-weight:600;font-size:16px;padding:14px 22px;border-radius:10px">Ouvrir l'espace mairie</a></p>
 <p style="font-size:14px;line-height:1.5;color:#5d6866;margin:0 0 8px">Le lien est valable {JETON_MIN} minutes et ne sert qu'une fois. Si vous n'êtes pas à l'origine de cette demande, ignorez ce message : rien ne change sans ce lien.</p>
 <p style="font-size:13px;line-height:1.5;color:#5d6866;margin:0 0 24px;word-break:break-all">Le bouton ne s'ouvre pas ? Copiez cette adresse : {e(url)}</p></td></tr>
 <tr><td style="padding:16px 32px 24px;border-top:1px solid #e2ded6;font-size:13px;color:#5d6866">{e(nom_service)} · {e(contact)}</td></tr>
