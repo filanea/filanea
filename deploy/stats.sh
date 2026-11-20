@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Mesure d'usage de maillage.tuatam.fr : affichages de l'encart (par commune et site d'origine),
+# Mesure d'usage de app.filanea.fr : affichages de l'encart (par commune et site d'origine),
 # clics vers l'itinéraire, ouvertures de l'application par compte.
 # Usage : ./deploy/stats.sh [jours]   (défaut : 30 derniers jours)
 set -euo pipefail

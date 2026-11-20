@@ -43,7 +43,7 @@ Il s'adresse :
 
 Le dépôt contient les données de deux territoires de démonstration, construites à partir de leurs données ouvertes
 (sources dans [LICENCE-DONNEES.md](LICENCE-DONNEES.md)).
-Service en ligne : [maillage.tuatam.fr](https://maillage.tuatam.fr) (sur invitation pendant la phase pilote ; les encarts et l'espace mairie sont publics).
+Service en ligne : [app.filanea.fr](https://app.filanea.fr) (sur invitation pendant la phase pilote ; les encarts et l'espace mairie sont publics).
 
 > [!NOTE]
 > Projet indépendant, non affilié aux réseaux de transport dont il reprend les données.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Publie Maillage sur le VPS OVH (maillage.tuatam.fr). Le VPS construit et publie lui-même le site
+# Publie Maillage sur le VPS OVH (app.filanea.fr). Le VPS construit et publie lui-même le site
 # (deploy/vps/publier.sh) : ce script lui envoie le code puis lance la publication et affiche le journal.
 #
 #   ./deploy/deploy-vps.sh            code : envoie l'état de travail (même non commité) et republie le site
@@ -56,12 +56,11 @@ if [[ $CONFIG == 1 ]]; then
   [[ "${ENCART_SITES:-}" =~ ^[a-zA-Z0-9.:/\ -]*$ ]] || { echo "ENCART_SITES : caractère non autorisé" >&2; exit 1; }
   printf 'add_header Content-Security-Policy "frame-ancestors %s" always;\n' "'self' ${ENCART_SITES:-}" \
     | "${SSH[@]}" "sudo tee $DIR/private/encart-sites.conf >/dev/null && sudo chmod 644 $DIR/private/encart-sites.conf"
-  if [[ "$(dig +short maillage.tuatam.fr A | tail -1)" == "$VPS_IP" ]]; then
-    "${SSH[@]}" "cd $DIR && sudo docker compose -f compose.yml -f compose.domain.yml up -d --build"
-  else
-    echo "DNS pas encore pointé : conteneur lancé sans domaine"
-    "${SSH[@]}" "cd $DIR && sudo docker compose -f compose.yml up -d --build"
+  # compose.domain.yml renvoie l'ancienne adresse vers app.filanea.fr : sans DNS, le site deviendrait injoignable
+  if [[ "$(dig +short app.filanea.fr A | tail -1)" != "$VPS_IP" ]]; then
+    echo "app.filanea.fr ne pointe pas encore sur le VPS ($VPS_IP) : rien n'est relancé" >&2; exit 1
   fi
+  "${SSH[@]}" "cd $DIR && sudo docker compose -f compose.yml -f compose.domain.yml up -d --build"
   "${SSH[@]}" "sudo docker exec maillage-web nginx -t && sudo docker exec maillage-web nginx -s reload"
 fi
 
@@ -69,4 +68,4 @@ debut=$(date +%s)
 echo "Publication sur le VPS ($UNIT)…"
 if "${SSH[@]}" "sudo systemctl start $UNIT"; then ok=1; else ok=0; fi
 "${SSH[@]}" "journalctl -u $UNIT --since @$debut -o cat --no-pager | grep -v '^\$' | tail -40"
-if [[ $ok == 1 ]]; then echo "Publié : https://maillage.tuatam.fr/ (accès privé)"; else echo "ÉCHEC : le site en ligne n'a pas changé (journal ci-dessus)" >&2; exit 1; fi
+if [[ $ok == 1 ]]; then echo "Publié : https://app.filanea.fr/ (accès privé)"; else echo "ÉCHEC : le site en ligne n'a pas changé (journal ci-dessus)" >&2; exit 1; fi
