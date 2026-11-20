@@ -1,7 +1,7 @@
 # Domaines du service (Traefik de Coolify, certificats Let's Encrypt).
 # - app.filanea.fr : l'application, l'encart et l'espace mairie ;
-# - filanea.fr, www.filanea.fr, filanea.com, www.filanea.com : renvoi temporaire (302) vers l'application,
-#   en attendant le site de présentation ;
+# - www.filanea.fr : le site de présentation (dossier vitrine/ du dépôt privé) ;
+# - filanea.fr, filanea.com, www.filanea.com : renvoi (302) vers www.filanea.fr ;
 # - maillage.tuatam.fr (ancienne adresse, 16/11/2026 au jour de la bascule) : renvoi définitif (301) vers la même page sur app.filanea.fr,
 #   pour les liens déjà envoyés et les encarts déjà collés.
 # Le .fr et le .com ont chacun leur routeur : un certificat refusé pour l'un ne bloque pas l'autre.
@@ -19,20 +19,25 @@ services:
       traefik.http.routers.maillage.entrypoints: https
       traefik.http.routers.maillage.tls: "true"
       traefik.http.routers.maillage.tls.certresolver: letsencrypt
-      # domaines nus et www → application (temporaire)
-      traefik.http.middlewares.maillage-vers-app.redirectregex.regex: ^https?://[^/]+/(.*)
-      traefik.http.middlewares.maillage-vers-app.redirectregex.replacement: https://app.filanea.fr/$${1}
-      traefik.http.middlewares.maillage-vers-app.redirectregex.permanent: "false"
-      traefik.http.routers.maillage-fr.rule: Host(`filanea.fr`) || Host(`www.filanea.fr`)
+      # site de présentation (dossier vitrine/ du dépôt privé, bloc server dédié dans nginx.conf)
+      traefik.http.routers.maillage-vitrine.rule: Host(`www.filanea.fr`)
+      traefik.http.routers.maillage-vitrine.entrypoints: https
+      traefik.http.routers.maillage-vitrine.tls: "true"
+      traefik.http.routers.maillage-vitrine.tls.certresolver: letsencrypt
+      # filanea.fr, filanea.com, www.filanea.com → www.filanea.fr (même chemin)
+      traefik.http.middlewares.maillage-vers-www.redirectregex.regex: ^https?://[^/]+/(.*)
+      traefik.http.middlewares.maillage-vers-www.redirectregex.replacement: https://www.filanea.fr/$${1}
+      traefik.http.middlewares.maillage-vers-www.redirectregex.permanent: "false"
+      traefik.http.routers.maillage-fr.rule: Host(`filanea.fr`)
       traefik.http.routers.maillage-fr.entrypoints: https
       traefik.http.routers.maillage-fr.tls: "true"
       traefik.http.routers.maillage-fr.tls.certresolver: letsencrypt
-      traefik.http.routers.maillage-fr.middlewares: maillage-vers-app
+      traefik.http.routers.maillage-fr.middlewares: maillage-vers-www
       traefik.http.routers.maillage-com.rule: Host(`filanea.com`) || Host(`www.filanea.com`)
       traefik.http.routers.maillage-com.entrypoints: https
       traefik.http.routers.maillage-com.tls: "true"
       traefik.http.routers.maillage-com.tls.certresolver: letsencrypt
-      traefik.http.routers.maillage-com.middlewares: maillage-vers-app
+      traefik.http.routers.maillage-com.middlewares: maillage-vers-www
       # ancienne adresse → même chemin sur la nouvelle (définitif)
       traefik.http.middlewares.maillage-ancien.redirectregex.regex: ^https?://maillage\.tuatam\.fr/(.*)
       traefik.http.middlewares.maillage-ancien.redirectregex.replacement: https://app.filanea.fr/$${1}
