@@ -366,7 +366,7 @@ async function vueEncart(vue: HTMLElement) {
         <label class="m-format"><input type="radio" name="fmt" value="compact" /><span class="m-schema" aria-hidden="true"><i class="b"></i><i class="s"></i></span><strong>Compact</strong><span>Un bandeau court, pour l'accueil ou une colonne.</span></label>
         <label class="m-format"><input type="radio" name="fmt" value="venir" /><span class="m-schema" aria-hidden="true"><i class="b"></i><i class="s"></i><i></i></span><strong>Comment venir</strong><span>Arrêts à pied et départs vers un lieu, pour sa page.</span></label></div></fieldset>
       <label class="m-field" id="c-lieu" hidden><span>Lieu</span><select name="lieu">${lieux.map(l => `<option>${esc(l)}</option>`).join('')}</select></label>
-      <label class="m-field"><span>Couleur de la commune <small>(liens et bouton)</small></span><input type="color" name="couleur" value="#0f3d3e" style="width:80px;min-height:44px" /></label>
+      <label class="m-field"><span>Couleur de la commune <small>(liens et bouton)</small></span><input type="color" name="couleur" value="#3348d6" style="width:80px;min-height:44px" /></label>
     </section>
     <h2>Aperçu</h2>
     <div class="m-preview"><iframe id="apercu" title="Aperçu de l'encart" style="height:420px"></iframe></div>
@@ -383,7 +383,7 @@ async function vueEncart(vue: HTMLElement) {
     const p = new URLSearchParams({ reseau: commune.territoire, commune: commune.slug })
     if (fmt !== 'complet') p.set('format', fmt)
     if (fmt === 'venir') p.set('lieu', lieu)
-    if (couleur.toLowerCase() !== '0f3d3e') p.set('couleur', couleur)
+    if (couleur.toLowerCase() !== '3348d6') p.set('couleur', couleur)
     p.set('id', id)
     const src = `${origin}/widget.html?${p.toString()}`
     const titre = fmt === 'venir' ? `Venir en bus : ${lieu}` : fmt === 'compact' ? `Prochains bus à ${commune.nom}` : `Prochains départs des bus à ${commune.nom}`

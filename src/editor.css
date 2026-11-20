@@ -1,5 +1,5 @@
 /* Éditeur de tracés (poste local) : panneau à gauche, carte à droite. */
-:root { color-scheme: light; --text: #16201f; --muted: #5d6866; --line: #e2ded6; --bg: #fbfaf7; --accent: #0f3d3e; --warn: #b5400b; --ok: #2c7a4b; }
+:root { color-scheme: light; --text: #16201f; --muted: #5d6866; --line: #e2ded6; --bg: #fbfaf7; --accent: #3348d6; --warn: #b5400b; --ok: #2c7a4b; }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; font: 14px/1.45 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: var(--text); background: var(--bg); }
 button, select { font: inherit; }
