@@ -9,7 +9,7 @@
 
 <!-- 1. Encart complet : page « Transports publics » -->
 <iframe
-  src="https://maillage.tuatam.fr/widget.html?reseau=TERRITOIRE&amp;commune=COMMUNE&amp;id=COMMUNE"
+  src="https://app.filanea.fr/widget.html?reseau=TERRITOIRE&amp;commune=COMMUNE&amp;id=COMMUNE"
   title="Prochains départs des bus aux arrêts de NOM"
   loading="lazy"
   style="width:100%;max-width:720px;height:560px;border:1px solid #e2ded6;display:block"
@@ -17,7 +17,7 @@
 
 <!-- 2. Bandeau compact : page d'accueil ou colonne latérale -->
 <iframe
-  src="https://maillage.tuatam.fr/widget.html?reseau=TERRITOIRE&amp;commune=COMMUNE&amp;format=compact&amp;id=COMMUNE-compact"
+  src="https://app.filanea.fr/widget.html?reseau=TERRITOIRE&amp;commune=COMMUNE&amp;format=compact&amp;id=COMMUNE-compact"
   title="Prochains bus à NOM"
   loading="lazy"
   style="width:100%;max-width:720px;height:150px;border:1px solid #e2ded6;display:block"
@@ -27,7 +27,7 @@
      dans les données OpenStreetMap de la commune (liste « lieux » de data/<territoire>/widget-<commune>.json),
      encodé pour une adresse (espace = %20) ; une partie du nom suffit. -->
 <iframe
-  src="https://maillage.tuatam.fr/widget.html?reseau=TERRITOIRE&amp;commune=COMMUNE&amp;format=venir&amp;lieu=LIEU&amp;id=COMMUNE-mairie"
+  src="https://app.filanea.fr/widget.html?reseau=TERRITOIRE&amp;commune=COMMUNE&amp;format=venir&amp;lieu=LIEU&amp;id=COMMUNE-mairie"
   title="Venir en bus à la mairie de NOM"
   loading="lazy"
   style="width:100%;max-width:520px;height:420px;border:1px solid #e2ded6;display:block"
@@ -36,7 +36,7 @@
 <!-- Script commun (une fois par page) : ajuste la hauteur de chaque encart à son contenu. -->
 <script>
   window.addEventListener('message', function (e) {
-    if (e.origin !== 'https://maillage.tuatam.fr' || !e.data || e.data.type !== 'maillage-widget-height') return;
+    if (e.origin !== 'https://app.filanea.fr' || !e.data || e.data.type !== 'maillage-widget-height') return;
     var f = document.querySelector('iframe[data-maillage="' + String(e.data.commune).replace(/[^a-z0-9-]/gi, '') + '"]');
     if (f && e.data.height > 40 && e.data.height < 3000) f.style.height = e.data.height + 'px';
   });

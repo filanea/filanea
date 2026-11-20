@@ -41,7 +41,7 @@ services:
       DONNEES_DIR: /maillage/donnees
       ENCARTS_FILE: /maillage/depot/demonstrateur/pipeline/encarts.json
       USAGE_LOG: /maillage/logs/usage.log
-      ORIGIN: https://maillage.tuatam.fr
+      ORIGIN: https://app.filanea.fr
       MAIL: msmtp
       BRAND_FILE: /maillage/depot/demonstrateur/brand.json
     volumes:
