@@ -164,6 +164,7 @@ fi
 if [ "${1:-}" = "--quotidien" ]; then
   # flux qui expirent sans nouvelle version, fenêtre d'horaires trop courte : échec → e-mail
   log "Contrôle des échéances"
-  python3 -I pipeline/check_data.py "$BASE/donnees" --days 21 --offline
+  # code 4 : site et données à jour, mais un flux expire bientôt (alerte.sh envoie alors un e-mail distinct)
+  python3 -I pipeline/check_data.py "$BASE/donnees" --days 21 --offline || exit 4
 fi
 log "Terminé"
