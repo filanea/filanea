@@ -27,14 +27,14 @@ from zoneinfo import ZoneInfo
 
 def head_last_modified(url):
     try:
-        req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "maillage-check/1.0"})
+        req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "filanea-check/1.0"})
         with urllib.request.urlopen(req, timeout=30) as res:  # suit les redirections de data.gouv.fr
             lm = res.headers.get("Last-Modified")
     except Exception as e:
         # Python installé depuis python.org sans certificats racine (macOS) : repli sur curl
         if "CERTIFICATE_VERIFY_FAILED" not in str(e) or not shutil.which("curl"):
             raise
-        out = subprocess.run(["curl", "-fsSIL", "-A", "maillage-check/1.0", url], capture_output=True, text=True, timeout=60, check=True).stdout
+        out = subprocess.run(["curl", "-fsSIL", "-A", "filanea-check/1.0", url], capture_output=True, text=True, timeout=60, check=True).stdout
         lm = next((l.split(":", 1)[1].strip() for l in reversed(out.splitlines()) if l.lower().startswith("last-modified:")), None)
     return email.utils.parsedate_to_datetime(lm) if lm else None
 
@@ -94,7 +94,7 @@ def main():
         print("\n".join(news) if news else "Aucune nouvelle version publiée.")
         sys.exit(3 if news else 0)
 
-    print(f"Contrôle des données Maillage — {today:%d/%m/%Y} (seuil {args.days} jours)")
+    print(f"Contrôle des données Filanea — {today:%d/%m/%Y} (seuil {args.days} jours)")
     print("\n".join(lines))
     if alerts:
         print(f"\n{len(alerts)} alerte(s) :")

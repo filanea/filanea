@@ -1,5 +1,5 @@
 [Unit]
-Description=Maillage : construction et publication du site (code)
+Description=Filanea : construction et publication du site (code)
 Wants=network-online.target
 After=network-online.target docker.service
 OnFailure=maillage-alerte@%n.service

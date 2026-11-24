@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installe (ou met à jour) la publication automatique de Maillage sur le VPS. À lancer depuis le Mac :
+# Installe (ou met à jour) la publication automatique de Filanea sur le VPS. À lancer depuis le Mac :
 #   demonstrateur/deploy/vps/installer.sh <adresse e-mail des alertes>
 # Idempotent. Copie les graphes OSRM et les caches du pipeline (préparés sur le Mac : la préparation du graphe
 # Rhône-Alpes demande plus de mémoire que n'en a le VPS), crée le dépôt nu et la copie de travail,

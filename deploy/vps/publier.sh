@@ -1,5 +1,5 @@
 #!/bin/sh
-# Publication de Maillage sur le VPS : le VPS est le SEUL à construire et publier le site.
+# Publication de Filanea sur le VPS : le VPS est le SEUL à construire et publier le site.
 #
 #   publier.sh              code seul : reconstruit le site avec les données déjà en ligne
 #                           (bascule d'elle-même en mise à jour des données si le pipeline a changé)

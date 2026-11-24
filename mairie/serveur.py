@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Espace mairie de Maillage : messages d'info trafic, lieux utiles, statistiques de l'encart.
+"""Espace mairie de Filanea : messages d'info trafic, lieux utiles, statistiques de l'encart.
 
 Petit serveur HTTP sans dépendance (bibliothèque standard), derrière nginx (`/api/mairie/…`).
 - Connexion sans mot de passe : la mairie saisit son adresse, reçoit un lien valable 15 minutes
@@ -323,7 +323,7 @@ def marque():
             b = json.load(f)
         return b["nom"], b["contact"]
     except (OSError, ValueError, KeyError):
-        return "Maillage", "contact@tuatam.fr"
+        return "Filanea", "contact@tuatam.fr"
 
 
 def envoyer_lien(email, nom, jeton):
@@ -384,7 +384,7 @@ ROUTES = re.compile(r"^/api/mairie/communes/([a-z0-9-]+)/(contexte|messages|lieu
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "maillage-mairie"
+    server_version = "filanea-mairie"
     sys_version = ""
 
     def log_message(self, fmt, *args):  # pas d'adresse IP dans le journal

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Pipeline de données Maillage (démonstrateur).
+Pipeline de données Filanea (démonstrateur).
 
 Lit la configuration d'un territoire (tenants/<id>.json), télécharge les GTFS
 déclarés, les valide/corrige, réconcilie les arrêts entre flux et produit un
@@ -127,7 +127,7 @@ def download(url, dest, max_age_h=12):
         meta = json.load(open(dest + ".meta.json")) if os.path.exists(dest + ".meta.json") else {}
         return meta
     log("téléchargement", url)
-    req = urllib.request.Request(url, headers={"User-Agent": "maillage-pipeline/0.1"})
+    req = urllib.request.Request(url, headers={"User-Agent": "filanea-pipeline/0.1"})
     try:
         with urllib.request.urlopen(req, timeout=600) as r, open(dest + ".part", "wb") as fh:
             while True:
@@ -142,7 +142,7 @@ def download(url, dest, max_age_h=12):
         if "CERTIFICATE_VERIFY_FAILED" not in str(e) or not shutil.which("curl"):
             raise
         log("  certificats Python indisponibles, repli sur curl")
-        out = subprocess.run(["curl", "-fsSL", "--retry", "4", "--retry-all-errors", "-A", "maillage-pipeline/0.1", "-D", "-", "-o", dest + ".part", url],
+        out = subprocess.run(["curl", "-fsSL", "--retry", "4", "--retry-all-errors", "-A", "filanea-pipeline/0.1", "-D", "-", "-o", dest + ".part", url],
                              check=True, capture_output=True, text=True).stdout
         lm = [l.split(":", 1)[1].strip() for l in out.splitlines() if l.lower().startswith("last-modified:")]
         meta = {"last_modified": lm[-1] if lm else None, "final_url": url}
@@ -155,14 +155,14 @@ def download(url, dest, max_age_h=12):
 
 def fetch_json(url):
     """GET JSON, avec repli sur curl si Python n'a pas de certificats racine (macOS)."""
-    req = urllib.request.Request(url, headers={"User-Agent": "maillage-pipeline/0.1"})
+    req = urllib.request.Request(url, headers={"User-Agent": "filanea-pipeline/0.1"})
     try:
         with urllib.request.urlopen(req, timeout=60) as r:
             return json.load(r)
     except urllib.error.URLError as e:
         if "CERTIFICATE_VERIFY_FAILED" not in str(e) or not shutil.which("curl"):
             raise
-        out = subprocess.run(["curl", "-fsSL", "--retry", "3", "--retry-all-errors", "-A", "maillage-pipeline/0.1", url],
+        out = subprocess.run(["curl", "-fsSL", "--retry", "3", "--retry-all-errors", "-A", "filanea-pipeline/0.1", url],
                              check=True, capture_output=True, text=True).stdout
         return json.loads(out)
 

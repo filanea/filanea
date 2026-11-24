@@ -42,7 +42,7 @@ def main():
     enc = [r for r in rows if r["evt"] == "encart"]
     app = [r for r in rows if r["evt"] == "appli"]
     clicks = [r for r in app if r["src"].startswith("encart")]
-    print(f"Mesure d'usage Maillage — du {since:%d/%m/%Y} au {today:%d/%m/%Y} ({args.days} jours)")
+    print(f"Mesure d'usage Filanea — du {since:%d/%m/%Y} au {today:%d/%m/%Y} ({args.days} jours)")
     print("(affichages et ouvertures, pas des personnes : ni IP ni cookie)\n")
 
     print(f"Encart « prochains départs » : {len(enc)} affichage(s)")

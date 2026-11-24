@@ -85,14 +85,14 @@ def overpass(query, cache_path):
             return json.load(fh)
     body = urllib.parse.urlencode({"data": query}).encode()
     try:
-        req = urllib.request.Request(OVERPASS, data=body, headers={"User-Agent": "maillage-pipeline/0.1"})  # sans client nommé : 406
+        req = urllib.request.Request(OVERPASS, data=body, headers={"User-Agent": "filanea-pipeline/0.1"})  # sans client nommé : 406
         with urllib.request.urlopen(req, timeout=300) as r:
             raw = r.read()
     except Exception as e:
         # Python installé depuis python.org sans certificats racine (macOS) : repli sur curl
         if "CERTIFICATE_VERIFY_FAILED" not in str(e) or not shutil.which("curl"):
             raise
-        raw = subprocess.run(["curl", "-fsS", "--retry", "3", "--retry-all-errors", "-A", "maillage-pipeline/0.1",
+        raw = subprocess.run(["curl", "-fsS", "--retry", "3", "--retry-all-errors", "-A", "filanea-pipeline/0.1",
                               "--data-urlencode", f"data={query}", OVERPASS], capture_output=True, check=True, timeout=400).stdout
     data = json.loads(raw)
     os.makedirs(os.path.dirname(cache_path), exist_ok=True)

@@ -10,7 +10,7 @@ le retard arrêt par arrêt :
 
 un retard par arrêt de la course (secondes ; null si inconnu ; "x" si l'arrêt n'est pas desservi).
 
-L'index des courses (identifiant d'origine → index de course de Maillage) est écrit par le pipeline dans
+L'index des courses (identifiant d'origine → index de course de Filanea) est écrit par le pipeline dans
 <DONNEES_DIR>/<territoire>/temps-reel.json ; les horaires théoriques sont lus dans network.json du même dossier.
 Bibliothèque standard seulement.
 """
@@ -28,7 +28,7 @@ HOST = os.environ.get("HOST", "127.0.0.1")       # 0.0.0.0 dans le conteneur
 TTL = int(os.environ.get("TTL", "30"))            # âge maximal d'un flux avant nouvelle requête (s)
 STALE = int(os.environ.get("STALE", "300"))       # au-delà, un flux en échec n'est plus servi (s)
 PARIS = ZoneInfo("Europe/Paris")
-UA = "Maillage-temps-reel/1.0"
+UA = "filanea-temps-reel/1.0"
 
 
 def log(*a):
@@ -189,7 +189,7 @@ _out, _out_lock = {}, threading.Lock()   # territoire -> (instant, corps)
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "maillage-tr"
+    server_version = "filanea-tr"
 
     def log_message(self, *a):
         pass
