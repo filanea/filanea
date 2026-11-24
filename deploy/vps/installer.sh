@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Installe (ou met à jour) la publication automatique de Filanea sur le VPS. À lancer depuis le Mac :
 #   demonstrateur/deploy/vps/installer.sh <adresse e-mail des alertes>
-# Idempotent. Copie les graphes OSRM et les caches du pipeline (préparés sur le Mac : la préparation du graphe
+# Idempotent. Copie les graphes OSRM et les caches du pipeline absents du VPS (préparés sur le Mac : la préparation du graphe
 # Rhône-Alpes demande plus de mémoire que n'en a le VPS), crée le dépôt nu et la copie de travail,
 # installe les unités systemd. N'active PAS le minuteur : à faire après une première publication réussie
 # (sudo systemctl enable --now maillage-donnees.timer).
@@ -33,7 +33,9 @@ DEST="${1:-}"
   ln -sfn $BASE/cache depot/demonstrateur/.cache"
 # graphes OSRM (sans les extraits .pbf) et caches du pipeline (tracés recalés, lieux OSM…) ; les flux GTFS sont retéléchargés
 "${RSYNC[@]}" --include='*.osrm*' --exclude='*' "$APP/.cache/osrm/" "$HOST:$BASE/cache/osrm/"
-"${RSYNC[@]}" --include='*.json' --include='*.geojson' --exclude='*.meta.json' --exclude='*' "$APP/.cache/" "$HOST:$BASE/cache/"
+# --ignore-existing : les caches du VPS, tenus à jour chaque matin, ne sont jamais remplacés par ceux du Mac.
+# Exclusions AVANT les inclusions (rsync retient la première règle qui correspond) : suivi des flux, essai de Cagnes (local)
+"${RSYNC[@]}" --ignore-existing --exclude='*.meta.json' --exclude='*cagnes*' --include='*.json' --include='*.geojson' --exclude='*' "$APP/.cache/" "$HOST:$BASE/cache/"
 if [ -n "$DEST" ]; then
   "${SSH[@]}" "sudo mkdir -p $BASE/private && echo '$DEST' | sudo tee $BASE/private/alerte.conf >/dev/null && sudo chmod 600 $BASE/private/alerte.conf"
 fi
