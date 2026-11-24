@@ -1,0 +1,47 @@
+/* Espace mairie : atelier de dessin des parcours */
+.m-main.large { max-width: 1240px; }
+.p-tete { display: flex; gap: 12px 24px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: 8px; }
+.p-trait { flex: none; width: 32px; border-top: 5px solid #6d28d9; margin-top: 12px; }
+.p-trait.velo { border-color: #047857; } .p-trait.pied { border-top: 5px dotted #b45309; } .p-trait.mixte { border-top-style: dashed; }
+.p-atelier { display: grid; gap: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; overflow: hidden; box-shadow: var(--shadow); margin-top: 10px; scroll-margin-top: 68px; }
+.p-carte-zone { position: relative; min-height: 56vh; }
+.p-carte { position: absolute; inset: 0; }
+.p-panneau { padding: 20px; }
+.p-haut { display: flex; justify-content: space-between; align-items: center; }
+.p-atelier .m-radio label { padding: 8px 10px; gap: 6px; font-size: 14px; }
+.p-panneau h2 { margin: 0 0 8px; } .p-panneau h3 { margin: 18px 0 4px; }
+@media (min-width: 900px) {
+  .p-atelier { grid-template-columns: minmax(0, 1fr) 372px; height: max(620px, calc(100vh - 84px)); }
+  .p-panneau { overflow-y: auto; border-left: 1px solid var(--line); }
+}
+.p-outils { position: absolute; top: 12px; left: 12px; right: 12px; display: flex; flex-wrap: wrap; gap: 8px; pointer-events: none; }
+.p-outils > * { pointer-events: auto; }
+.p-seg, .p-outil { background: #fff; border-radius: 12px; box-shadow: 0 2px 10px rgba(15, 30, 30, .16); border: 0; }
+.p-seg { display: flex; padding: 4px; }
+.p-seg button { border: 0; background: none; border-radius: 9px; min-height: 40px; padding: 0 14px; font-weight: 600; font-size: 14px; color: var(--muted); cursor: pointer; }
+.p-seg button[aria-pressed=true] { background: var(--brand); color: var(--brand-ink); }
+.p-outil { min-height: 48px; padding: 0 14px; font-weight: 600; font-size: 14px; color: var(--text); cursor: pointer; }
+.p-outil:disabled { color: #767b79; cursor: default; }
+.p-aide { position: absolute; left: 12px; bottom: 12px; max-width: min(420px, calc(100% - 24px)); margin: 0; padding: 8px 14px; border-radius: 12px; background: rgba(22, 32, 31, .9); color: #fff; font-size: 14px; pointer-events: none; }
+.p-credits { position: absolute; right: 0; bottom: 0; margin: 0; padding: 1px 8px; font-size: 11px; background: rgba(255, 255, 255, .85); border-radius: 8px 0 0; }
+.p-point { width: 20px; height: 20px; border-radius: 50%; background: #fff; border: 5px solid var(--c); box-shadow: 0 1px 5px rgba(0, 0, 0, .35); cursor: grab; }
+.p-point.depart, .p-point.arrivee { width: 26px; height: 26px; background: var(--c); border: 4px solid #fff; }
+.p-point.arrivee { border-radius: 8px; }
+.p-point:active { cursor: grabbing; }
+.p-bilan { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.p-bilan strong { font-size: 34px; line-height: 1.1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.p-bilan span { color: var(--muted); }
+.p-lieu { display: flex; gap: 8px; align-items: flex-end; } .p-lieu .m-field { flex: 1; min-width: 0; margin-bottom: 0; }
+.p-etapes { list-style: none; margin: 0; padding: 0 0 0 4px; }
+.p-etapes li { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 42px; padding-left: 22px; font-size: 15px; }
+.p-etapes li:not(.vide)::before { content: ''; position: absolute; left: 0; width: 8px; height: 8px; border-radius: 50%; border: 2px solid var(--text); background: #fff; z-index: 1; }
+.p-etapes li:not(:last-child)::after { content: ''; position: absolute; left: 5px; top: 50%; height: 100%; border-left: 2px solid var(--line-strong); }
+.p-etapes li.vide { color: var(--muted); padding-left: 0; }
+.p-etapes small { color: var(--muted); }
+.p-alerte { margin: 12px 0 0; padding: 12px 14px; border-radius: 10px; background: var(--warn-bg); color: var(--warn); font-size: 14px; }
+.p-fin { position: sticky; bottom: -20px; background: var(--surface); padding: 12px 0 14px; margin-bottom: -14px; border-top: 1px solid var(--line); }
+@media (max-width: 560px) {
+  .p-outils { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 12px; }
+  .p-outils > * { flex: none; }
+  .p-aide { bottom: 26px; font-size: 13px; padding: 6px 12px; }
+}

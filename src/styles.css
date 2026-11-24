@@ -459,3 +459,13 @@ table.quality td { padding: 5px 4px; border-bottom: 1px solid var(--line); }
 .mairie-msgs { margin: 4px 0 12px; }
 .mairie-msg { border-left: 4px solid var(--brand, #3348d6); }
 .mairie-msg.warn { border-left-color: var(--warn-ink, #9a3412); background: var(--warn-bg, #fdeee6); }
+
+/* parcours à pied et à vélo */
+.parcours-row { text-align: left; }
+.parcours-row .loc-body { display: flex; flex-direction: column; gap: 2px; }
+.parcours-trait { flex: none; width: 28px; border-top: 4px solid #6d28d9; }
+.parcours-trait.velo { border-color: #047857; }
+.parcours-trait.pied { border-top: 4px dotted #b45309; }
+.parcours-trait.mixte { border-top-style: dashed; }
+.parcours-chiffres { display: flex; align-items: baseline; gap: 10px; margin: 8px 0; }
+.parcours-chiffres strong { font-size: 1.6rem; }
