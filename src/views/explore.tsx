@@ -11,6 +11,8 @@ import { plan, type Journey } from '../router'
 import { LOCATION_META, type SavedLocation } from '../store'
 import { lineScheme, schemeWorthShowing, shareLabel, type Scheme, type Variant } from '../lineScheme'
 import type { Favorites } from '../store'
+import { ParcoursList } from './parcours'
+import type { Parcours } from '../net'
 
 type Now = { date: string; sec: number }
 type Pos = { lat: number; lon: number; simulated: boolean; reason?: string; at?: string }
@@ -83,9 +85,9 @@ function LocationCard({ net, loc, now, pos, onGo }: { net: Network; loc: SavedLo
   )
 }
 
-export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLocation, onManageLocations }: {
+export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLocation, onManageLocations, parcours, onParcours }: {
   net: Network; now: Now; pos: Pos; fav: Favorites; onPlace: (i: number) => void; onRoute: (i: number) => void; onSearch: () => void
-  onGoLocation: (l: SavedLocation) => void; onManageLocations: () => void
+  onGoLocation: (l: SavedLocation) => void; onManageLocations: () => void; parcours: Parcours[]; onParcours: (id: string) => void
 }) {
   const [showTrains, setShowTrains] = useState(false)
   // une pastille par numéro de ligne (le GTFS SNCF a plusieurs « routes » pour un même numéro)
@@ -132,6 +134,8 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
         )}
       </section>
 
+      <ParcoursList parcours={parcours} onOpen={onParcours} />
+
       <section>
         <h3 class="section-title">Toutes les lignes</h3>
         {(['urbain', 'tad', 'region', 'scolaire', 'train'] as Kind[]).filter(k => net.routes.some(r => r.kind === k)).map(k => (
@@ -156,7 +160,7 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
   )
 }
 
-function PlaceCard({ net, place, now, dist, onOpen }: { net: Network; place: number; now: Now; dist?: number; onOpen: (i: number) => void }) {
+export function PlaceCard({ net, place, now, dist, onOpen }: { net: Network; place: number; now: Now; dist?: number; onOpen: (i: number) => void }) {
   const p = net.places[place]
   const groups = useMemo(() => grouped(net, p.stops, now, 30).slice(0, 4), [net, place, now.sec, now.date])
   const rt = useBusRealtime(net)

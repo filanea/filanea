@@ -321,6 +321,18 @@ export function useMessages(): MairieMessage[] {
   return m.filter(x => x.fin >= today)
 }
 
+export interface Parcours { id: string; nom: string; texte: string; usage: 'pied' | 'velo' | 'mixte'; metres: number; forme: 'boucle' | 'aller-retour' | 'simple'; commune_nom?: string; verifie_le?: string; coords: [number, number][] }
+let parcoursOnce: Promise<Parcours[]> | null = null
+/** Parcours à pied et à vélo publiés (contenus/<territoire>/parcours.json), [] s'il n'y en a pas. */
+export function useParcours(): Parcours[] {
+  const [p, setP] = useState<Parcours[]>([])
+  useEffect(() => {
+    (parcoursOnce ??= fetch(contenusUrl('parcours.json'), { cache: 'no-cache' })
+      .then(r => (r.ok ? r.json() : { parcours: [] })).then(d => (Array.isArray(d.parcours) ? d.parcours : [])).catch(() => [])).then(setP)
+  }, [])
+  return p
+}
+
 let poisOnce: Promise<Pois | null> | null = null
 /** Lieux utiles, chargés une seule fois (null tant qu'ils ne sont pas arrivés ou s'ils manquent). */
 export function usePois(): Pois | null {

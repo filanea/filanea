@@ -4,7 +4,7 @@ import { Map as MLMap, LngLatBounds, type GeoJSONSource, type LngLatBoundsLike, 
 import type * as GeoJSON from 'geojson'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { distinctRoutes, hoursLabel, stationLabel, type Kind, type Network, type Poi, type Pois } from './net'
+import { distinctRoutes, hoursLabel, stationLabel, type Kind, type Network, type Parcours, type Poi, type Pois } from './net'
 import type { Journey } from './router'
 import { Icon, Pill } from './ui'
 import { loadShapes, rideGeometry } from './geometry'
@@ -27,11 +27,14 @@ export interface MapProps {
   /** Fond de carte : plan (OSM vectoriel), satellite (IGN) ou vélo (CyclOSM). */
   basemap: Basemap
   /** Types de lignes visibles sur la carte, 'gares' pour les gares SNCF, 'lieux' pour les lieux utiles. */
-  kinds: (Kind | 'gares' | 'lieux')[]
+  kinds: (Kind | 'gares' | 'lieux' | 'parcours')[]
   /** Lieux utiles (OpenStreetMap), affichés quand 'lieux' est dans kinds. */
   pois: Pois | null
   /** « Y aller » depuis la fiche d'un lieu. */
   onPoi: (p: Poi) => void
+  parcours: Parcours[]
+  parcoursId: string | null
+  onParcours: (id: string) => void
   /** Catégories de lieux masquées (légende). */
   poiHidden: string[]
 }
@@ -109,6 +112,9 @@ export function MapView(props: MapProps) {
   const pending = useRef<(() => void)[]>([])
   const onPlace = useRef(props.onPlace)
   onPlace.current = props.onPlace
+  const onParcours = useRef(props.onParcours)
+  onParcours.current = props.onParcours
+  const parcoursFitted = useRef<string | null>(null)
   const onReady = useRef(props.onReady)
   onReady.current = props.onReady
   const [hover, setHover] = useState<Hover | null>(null)
@@ -165,6 +171,7 @@ export function MapView(props: MapProps) {
         m.addSource(`basemap-${id}`, { type: 'raster', tiles: b.tiles, tileSize: b.tileSize, maxzoom: b.maxzoom })
       }
       m.addSource('pois', { type: 'geojson', data: EMPTY })
+      m.addSource('parcours', { type: 'geojson', data: EMPTY })
       m.addSource('journey', { type: 'geojson', data: EMPTY })
       m.addSource('user', { type: 'geojson', data: EMPTY })
 
@@ -173,6 +180,11 @@ export function MapView(props: MapProps) {
         m.addLayer({ id: `basemap-${id}`, type: 'raster', source: `basemap-${id}`, layout: { visibility: 'none' },
           paint: { 'raster-opacity': id === 'velo' ? 0.95 : 1 } })
       }
+      // sous les lignes de bus, en plus large, pour ne jamais les masquer ; parcours à pied (pointillé) et à vélo (trait plein fin) : le motif distingue l'usage autant que la couleur
+      m.addLayer({ id: 'parcours-casing', type: 'line', source: 'parcours', layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': '#fff', 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 4, 15, 13] } })
+      for (const u of ['velo', 'pied', 'mixte']) m.addLayer({ id: `parcours-${u}`, type: 'line', source: 'parcours', filter: ['==', ['get', 'usage'], u], layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': ['match', ['get', 'usage'], 'velo', '#047857', 'pied', '#b45309', '#6d28d9'] as any, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 3.5, 15, 9], ...(u === 'pied' ? { 'line-dasharray': [0.1, 1.5] } : u === 'mixte' ? { 'line-dasharray': [3, 2] } : {}) } })
       m.addLayer({ id: 'lines-casing', type: 'line', source: 'lines-display', layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: { 'line-color': '#ffffff', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 2, 15, 7], 'line-opacity': 0.9 } })
       m.addLayer({ id: 'lines-show', type: 'line', source: 'lines-display', layout: { 'line-cap': 'round', 'line-join': 'round' },
@@ -265,6 +277,8 @@ export function MapView(props: MapProps) {
         const poi = m.getLayoutProperty('pois', 'visibility') !== 'none'
           ? m.queryRenderedFeatures([[x - 7, y - 7], [x + 7, y + 7]], { layers: ['pois'] })[0] : undefined
         if (poi) { setHover({ x, y, items: [], pinned: true, poi: poi.properties!.i as number }); return }
+        const pc = m.queryRenderedFeatures([[x - 8, y - 8], [x + 8, y + 8]], { layers: ['parcours-casing'] })[0]
+        if (pc) { setHover(null); onParcours.current(pc.properties!.id as string); return }
         const items = linesAt(m, x, y, 10)
         setHover(items.length ? { x, y, items, pinned: true } : null)
       })
@@ -348,7 +362,7 @@ export function MapView(props: MapProps) {
       const m = map.current!
       const r = props.previewRoute ?? props.highlightRoute ?? -1
       // la puce « Trains » ('gares') pilote à la fois les gares et les lignes TER
-      const lineKinds = props.kinds.filter((k): k is Kind => k !== 'gares' && k !== 'lieux').concat(props.kinds.includes('gares') ? ['train'] : [])
+      const lineKinds = props.kinds.filter((k): k is Kind => k !== 'gares' && k !== 'lieux' && k !== 'parcours').concat(props.kinds.includes('gares') ? ['train'] : [])
       for (const l of ['pois', 'pois-label']) m.setLayoutProperty(l, 'visibility', props.kinds.includes('lieux') ? 'visible' : 'none')
       const kinds = ['literal', lineKinds] as any
       const vis = props.kinds.includes('gares') ? 'visible' : 'none'
@@ -428,6 +442,25 @@ export function MapView(props: MapProps) {
       m.fitBounds(b as LngLatBoundsLike, { maxZoom: 16, duration: 600 })
     })
   }, [props.journey])
+
+  // parcours : visibilité, mise en évidence et cadrage de celui qui est ouvert
+  useEffect(() => {
+    whenReady(() => {
+      const m = map.current!
+      const sel = props.parcoursId
+      ;(m.getSource('parcours') as GeoJSONSource).setData({ type: 'FeatureCollection', features: props.parcours.filter(p => sel === p.id || props.kinds.includes('parcours'))
+        .map(p => ({ type: 'Feature', properties: { id: p.id, usage: p.usage }, geometry: { type: 'LineString', coordinates: p.coords } })) })
+      const op: any = sel ? ['case', ['==', ['get', 'id'], sel], 1, 0.25] : 1
+      for (const l of ['casing', 'velo', 'pied', 'mixte']) m.setPaintProperty(`parcours-${l}`, 'line-opacity', op)
+      if (sel || parcoursFitted.current) { m.setPaintProperty('lines-show', 'line-opacity', sel ? 0.25 : KIND_OPACITY); m.setPaintProperty('lines-casing', 'line-opacity', sel ? 0 : 0.9); m.setPaintProperty('lines-arrows', 'icon-opacity', sel ? 0 : 0.9) }
+      if (sel && parcoursFitted.current !== sel) {
+        const b = new LngLatBounds()
+        props.parcours.find(p => p.id === sel)?.coords.forEach(c => b.extend(c))
+        if (!b.isEmpty()) m.fitBounds(b as LngLatBoundsLike, { maxZoom: 16, duration: 600 })
+      }
+      parcoursFitted.current = sel
+    })
+  }, [props.parcours, props.parcoursId, props.kinds.join(',')])
 
   // fond de carte
   useEffect(() => {

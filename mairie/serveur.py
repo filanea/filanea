@@ -27,6 +27,7 @@ import datetime as dt
 import hashlib
 import html
 import json
+import math
 import os
 import re
 import secrets
@@ -37,6 +38,7 @@ import sys
 import threading
 import time
 import urllib.parse
+import urllib.request
 from email.message import EmailMessage
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -93,6 +95,7 @@ def init_db():
           CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, email TEXT, expire INTEGER);
           CREATE TABLE IF NOT EXISTS messages (id TEXT PRIMARY KEY, commune TEXT, data TEXT, cree TEXT, modifie TEXT, auteur TEXT);
           CREATE TABLE IF NOT EXISTS lieux (id TEXT PRIMARY KEY, commune TEXT, data TEXT, cree TEXT, modifie TEXT, auteur TEXT);
+          CREATE TABLE IF NOT EXISTS parcours (id TEXT PRIMARY KEY, commune TEXT, data TEXT, cree TEXT, modifie TEXT, auteur TEXT);
           CREATE TABLE IF NOT EXISTS masques (commune TEXT, cle TEXT, PRIMARY KEY (commune, cle));
           CREATE TABLE IF NOT EXISTS journal (ts TEXT, email TEXT, action TEXT, details TEXT);
         """)
@@ -148,14 +151,18 @@ def publier(territoire):
     with db() as c:
         msgs = [dict(json.loads(r["data"]), id=r["id"], commune=r["commune"]) for r in c.execute(f"SELECT * FROM messages WHERE commune IN ({q})", slugs)]
         ajouts = [dict(json.loads(r["data"]), id=r["id"], commune=r["commune"]) for r in c.execute(f"SELECT * FROM lieux WHERE commune IN ({q})", slugs)]
+        parcours = [dict(json.loads(r["data"]), id=r["id"], commune=r["commune"]) for r in c.execute(f"SELECT * FROM parcours WHERE commune IN ({q}) ORDER BY json_extract(data,'$.nom')", slugs)]
         masques = [dict(commune=r["commune"], cle=r["cle"]) for r in c.execute(f"SELECT * FROM masques WHERE commune IN ({q})", slugs)]
     msgs = sorted((m for m in msgs if m["fin"] >= jour), key=lambda m: (m["debut"], m["titre"]))
     noms = {s: communes()[s]["nom"] for s in slugs}
     for m in msgs + ajouts:
         m["commune_nom"] = noms.get(m["commune"], m["commune"])
+    # seuls les parcours publiés sortent, sans ce qui ne sert qu'à l'éditeur (étapes, tronçons, routes)
+    parcours = [{k: p[k] for k in ("id", "commune", "nom", "texte", "usage", "metres", "forme", "coords", "verifie_le")} | {"commune_nom": noms.get(p["commune"], "")} for p in parcours if p["publie"]]
     gen = dt.datetime.now(PARIS).isoformat(timespec="seconds")
     ecrire_json(os.path.join(CONTENUS_DIR, territoire, "messages.json"), {"version": 1, "generated_at": gen, "messages": msgs})
     ecrire_json(os.path.join(CONTENUS_DIR, territoire, "lieux.json"), {"version": 1, "generated_at": gen, "ajouts": ajouts, "masques": masques})
+    ecrire_json(os.path.join(CONTENUS_DIR, territoire, "parcours.json"), {"version": 1, "generated_at": gen, "parcours": parcours})
 
 
 def publier_tout():
@@ -228,6 +235,116 @@ def valider_lieu(d, ctx):
     return {"nom": texte(d, "nom", 90), "cat": cat, "lat": round(lat, 6), "lon": round(lon, 6),
             "adresse": texte(d, "adresse", 160, requis=False), "horaires": texte(d, "horaires", 200, requis=False),
             "tel": texte(d, "tel", 30, requis=False), "web": lien(d, "web")}
+
+
+# ------------------------------------------------------------------ parcours à pied et à vélo
+
+ROUTAGE = {"pied": "https://routing.openstreetmap.de/routed-foot/route/v1/foot/", "velo": "https://routing.openstreetmap.de/routed-bike/route/v1/bike/"}
+MAX_ETAPES, MAX_POINTS, MAX_METRES = 60, 1200, 60000
+
+
+def point(v, ctx):
+    """[lon, lat] fini et dans le territoire (un parcours peut déborder de la commune)."""
+    if not (isinstance(v, (list, tuple)) and len(v) == 2 and all(isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) for x in v)):
+        raise Refus(400, "coordonnées invalides")
+    b = ctx["bbox"]
+    if not (b[0] - 0.05 <= v[0] <= b[2] + 0.05 and b[1] - 0.05 <= v[1] <= b[3] + 0.05):
+        raise Refus(400, "un point sort du territoire")
+    return [round(v[0], 6), round(v[1], 6)]
+
+
+def metres(a, b):
+    return math.hypot((b[0] - a[0]) * 111320 * math.cos(math.radians(a[1])), (b[1] - a[1]) * 110540)
+
+
+def simplifier(c, tol=2.0):
+    """Douglas-Peucker, tolérance en mètres."""
+    if len(c) < 3:
+        return c
+    kx = 111320 * math.cos(math.radians(c[0][1]))
+    p = [(x * kx, y * 110540) for x, y in c]
+    garde, pile = {0, len(c) - 1}, [(0, len(c) - 1)]
+    while pile:
+        i, j = pile.pop()
+        dx, dy = p[j][0] - p[i][0], p[j][1] - p[i][1]
+        n2, pire, k = dx * dx + dy * dy, tol, None
+        for q in range(i + 1, j):
+            t = max(0, min(1, ((p[q][0] - p[i][0]) * dx + (p[q][1] - p[i][1]) * dy) / n2)) if n2 else 0
+            d = math.hypot(p[q][0] - p[i][0] - t * dx, p[q][1] - p[i][1] - t * dy)
+            if d > pire:
+                pire, k = d, q
+        if k is not None:
+            garde.add(k)
+            pile += [(i, k), (k, j)]
+    return [c[i] for i in sorted(garde)]
+
+
+def forme(c, longueur):
+    """« boucle » : le parcours revient à son départ en entourant une surface ; sinon « aller-retour » ou « simple »."""
+    if metres(c[0], c[-1]) > 40:
+        return "simple"
+    kx = 111320 * math.cos(math.radians(c[0][1]))
+    p = [((x - c[0][0]) * kx, (y - c[0][1]) * 110540) for x, y in c]
+    aire = abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(p, p[1:]))) / 2
+    return "boucle" if aire > 0.008 * longueur ** 2 else "aller-retour"
+
+
+def valider_parcours(d, ctx):
+    usage = d.get("usage")
+    if usage not in ("pied", "velo", "mixte"):
+        raise Refus(400, "usage inconnu")
+    etapes, troncons = d.get("etapes"), d.get("troncons")
+    if not isinstance(etapes, list) or not 2 <= len(etapes) <= MAX_ETAPES:
+        raise Refus(400, f"il faut de 2 à {MAX_ETAPES} points")
+    if not isinstance(troncons, list) or len(troncons) != len(etapes) - 1:
+        raise Refus(400, "tracé incomplet")
+    etapes, propres, coords = [point(e, ctx) for e in etapes], [], []
+    for t in troncons:
+        if not isinstance(t, dict) or not isinstance(t.get("coords"), list) or not 2 <= len(t["coords"]) <= 4000:
+            raise Refus(400, "tracé incomplet")
+        c = simplifier([point(x, ctx) for x in t["coords"]])
+        routes = [x[:60] for x in (t.get("routes") or []) if isinstance(x, str)][:10]
+        if coords and metres(coords[-1], c[0]) > 150:
+            raise Refus(400, "le tracé n'est pas continu")
+        propres.append({"coords": c, "libre": bool(t.get("libre")), "routes": routes})
+        coords += c if not coords or coords[-1] != c[0] else c[1:]
+    if len(coords) > MAX_POINTS:
+        raise Refus(400, "tracé trop détaillé : faites-en deux parcours")
+    longueur = sum(metres(a, b) for a, b in zip(coords, coords[1:]))
+    if not 50 <= longueur <= MAX_METRES:
+        raise Refus(400, "longueur hors limites (50 m à 60 km)")
+    verifie_le = date_iso(d, "verifie_le") if d.get("verifie_le") else ""
+    if verifie_le > today().isoformat():
+        raise Refus(400, "la date de vérification est dans le futur")
+    publie = bool(d.get("publie"))
+    if publie and not verifie_le:
+        raise Refus(400, "indiquez quand le parcours a été vérifié sur le terrain avant de le publier")
+    return {"nom": texte(d, "nom", 80), "texte": texte(d, "texte", 400, requis=False), "usage": usage, "publie": publie, "verifie_le": verifie_le,
+            "etapes": etapes, "troncons": propres, "coords": coords, "metres": round(longueur), "forme": forme(coords, longueur)}
+
+
+def suivre_chemins(d, ctx):
+    """Tracé par les chemins entre deux points (service public OSRM de FOSSGIS), avec les routes numérotées empruntées."""
+    profil = "velo" if d.get("usage") == "velo" else "pied"
+    a, b = point(d.get("a"), ctx), point(d.get("b"), ctx)
+    url = f"{ROUTAGE[profil]}{a[0]},{a[1]};{b[0]},{b[1]}?overview=full&geometries=geojson&steps=true"
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "filanea-mairie"}), timeout=10) as rep:
+            doc = json.loads(rep.read(2_000_000))
+        route = doc["routes"][0]
+        coords = [[round(x, 6), round(y, 6)] for x, y in route["geometry"]["coordinates"]]
+        refs = {}
+        for s in route["legs"][0]["steps"]:
+            for ref in (s.get("ref") or "").split(";"):
+                if re.match(r"^[DNA] ?\d", ref.strip()):
+                    refs[ref.strip()] = refs.get(ref.strip(), 0) + s["distance"]
+        ecarts = [w["distance"] for w in doc["waypoints"]]
+    except (OSError, ValueError, KeyError, IndexError, TypeError) as e:
+        log("suivi des chemins impossible", repr(e))
+        raise Refus(502, "calcul du chemin indisponible")
+    if max(ecarts) > 80 or len(coords) < 2:
+        raise Refus(422, "aucun chemin connu à cet endroit")
+    return {"coords": coords, "routes": [f"{k} ({round(m / 10) * 10:.0f} m)" for k, m in refs.items() if m >= 30]}
 
 
 def contexte(slug):
@@ -381,7 +498,7 @@ def limiter(cle, n, secondes):
 
 # ------------------------------------------------------------------ HTTP
 
-ROUTES = re.compile(r"^/api/mairie/communes/([a-z0-9-]+)/(contexte|messages|lieux|masques|stats)(?:/([A-Za-z0-9_-]{6,40}))?$")
+ROUTES = re.compile(r"^/api/mairie/communes/([a-z0-9-]+)/(contexte|messages|lieux|masques|stats|parcours|trace)(?:/([A-Za-z0-9_-]{6,40}))?$")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -410,9 +527,12 @@ class Handler(BaseHTTPRequestHandler):
         if n and "application/json" not in (self.headers.get("Content-Type") or ""):
             raise Refus(415, "JSON attendu")
         try:
-            return json.loads(self.rfile.read(n) or b"{}")
+            d = json.loads(self.rfile.read(n) or b"{}")
         except ValueError:
             raise Refus(400, "JSON invalide")
+        if not isinstance(d, dict):
+            raise Refus(400, "objet JSON attendu")
+        return d
 
     def compte(self):
         c = cookies.SimpleCookie(self.headers.get("Cookie") or "")
@@ -551,6 +671,31 @@ class Handler(BaseHTTPRequestHandler):
                 with LOCK, db() as c:
                     c.execute("DELETE FROM lieux WHERE id=? AND commune=?", (ident, slug))
                     journal(c, a["email"], "lieu supprimé", f"{slug} {ident}")
+                publier(t)
+                return self.envoyer(200, {"ok": True})
+        if quoi == "trace" and methode == "POST":
+            limiter("trace:" + a["email"], 120, 60)
+            return self.envoyer(200, suivre_chemins(self.corps(), ctx))
+        if quoi == "parcours":
+            if methode == "GET":
+                with db() as c:
+                    rows = c.execute("SELECT * FROM parcours WHERE commune=? ORDER BY modifie DESC", (slug,)).fetchall()
+                return self.envoyer(200, {"parcours": [dict(json.loads(r["data"]), id=r["id"], modifie=r["modifie"], auteur=r["auteur"]) for r in rows]})
+            if methode in ("POST", "PUT"):
+                doc = valider_parcours(self.corps(), ctx)
+                with LOCK, db() as c:
+                    if methode == "POST":
+                        ident = secrets.token_urlsafe(9)
+                        c.execute("INSERT INTO parcours VALUES (?,?,?,?,?,?)", (ident, slug, json.dumps(doc, ensure_ascii=False), now, now, a["email"]))
+                    elif not c.execute("UPDATE parcours SET data=?, modifie=?, auteur=? WHERE id=? AND commune=?", (json.dumps(doc, ensure_ascii=False), now, a["email"], ident, slug)).rowcount:
+                        raise Refus(404, "parcours introuvable")
+                    journal(c, a["email"], f"parcours {methode}", f"{slug} {ident} {doc['nom']}{' (publié)' if doc['publie'] else ''}")
+                publier(t)
+                return self.envoyer(200, {"ok": True, "id": ident})
+            if methode == "DELETE" and ident:
+                with LOCK, db() as c:
+                    c.execute("DELETE FROM parcours WHERE id=? AND commune=?", (ident, slug))
+                    journal(c, a["email"], "parcours supprimé", f"{slug} {ident}")
                 publier(t)
                 return self.envoyer(200, {"ok": True})
         if quoi == "masques" and methode == "POST":

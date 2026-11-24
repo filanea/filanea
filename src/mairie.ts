@@ -27,6 +27,7 @@ const fmtMois = (m: string) => { const [y, k] = m.split('-').map(Number); return
 const ICONES: Record<string, string> = {
   alert: 'M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z',
   pin: 'M12 21s-7-6.2-7-11a7 7 0 1 1 14 0c0 4.8-7 11-7 11Zm0-8a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z',
+  trace: 'M6 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm12-10a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM6 15V9a3 3 0 0 1 6 0v6a3 3 0 0 0 6 0V9',
   chart: 'M4 20V10m6 10V4m6 16v-7m4 7H3',
   code: 'm9 18-6-6 6-6m6 0 6 6-6 6',
   check: 'M20 6 9 17l-5-5',
@@ -102,7 +103,7 @@ function connexion(info?: string) {
 let moi: Moi
 let commune: Commune
 let ctx: Contexte
-let onglet: 'messages' | 'lieux' | 'stats' | 'encart' = 'messages'
+let onglet: 'messages' | 'lieux' | 'parcours' | 'stats' | 'encart' = 'messages'
 
 async function demarrer() {
   const m = location.hash.match(/jeton=([A-Za-z0-9_-]+)/)
@@ -119,7 +120,7 @@ async function demarrer() {
     <span class="m-avatar" aria-hidden="true">${esc((moi.nom || moi.email).replace(/^(mairie|ville|commune)\s+(d'|de\s+|du\s+)?/i, '').slice(0, 1).toUpperCase())}</span><span class="m-email">${esc(moi.email)}</span><button class="m-btn small" id="m-deco">Se déconnecter</button>`
   $('#m-deco', compteEl).onclick = async () => { await api('/deconnexion', { body: {} }).catch(() => {}); connexion('Vous êtes déconnecté.') }
   const sel = $<HTMLSelectElement>('#m-commune', compteEl)
-  if (sel) sel.onchange = () => { commune = moi.communes.find(c => c.slug === sel.value)!; localStorage.setItem('maillage-mairie-commune', commune.slug); charger() }
+  if (sel) sel.onchange = () => { if (!quitterDessin()) { sel.value = commune.slug; return }; commune = moi.communes.find(c => c.slug === sel.value)!; localStorage.setItem('maillage-mairie-commune', commune.slug); charger() }
   charger()
 }
 
@@ -136,7 +137,7 @@ async function charger() {
 }
 
 function rendre() {
-  const tabs: [typeof onglet, string, string][] = [['messages', 'Messages', 'alert'], ['lieux', 'Lieux utiles', 'pin'], ['stats', 'Statistiques', 'chart'], ['encart', 'Encart', 'code']]
+  const tabs: [typeof onglet, string, string][] = [['messages', 'Messages', 'alert'], ['lieux', 'Lieux utiles', 'pin'], ['parcours', 'Parcours', 'trace'], ['stats', 'Statistiques', 'chart'], ['encart', 'Encart', 'code']]
   const n = ctx.lignes.length
   app.innerHTML = `
     <section class="m-hero" aria-labelledby="t-commune">
@@ -153,7 +154,7 @@ function rendre() {
     <div class="m-tabs" role="tablist" aria-label="Rubriques">${tabs.map(([k, l, i]) => `<button role="tab" id="tab-${k}" data-t="${k}" aria-controls="m-vue" aria-selected="${k === onglet}" tabindex="${k === onglet ? 0 : -1}">${ic(i)}${l}</button>`).join('')}</div>
     <div id="m-vue" role="tabpanel" aria-labelledby="tab-${onglet}"></div>`
   const boutons = $$<HTMLButtonElement>('[data-t]')
-  const choisir = (k: string, focus = false) => { onglet = k as typeof onglet; rendre(); if (focus) $<HTMLButtonElement>(`#tab-${k}`).focus() }
+  const choisir = (k: string, focus = false) => { if (!quitterDessin()) return; onglet = k as typeof onglet; rendre(); if (focus) $<HTMLButtonElement>(`#tab-${k}`).focus() }
   boutons.forEach((b, i) => {
     b.onclick = () => choisir(b.dataset.t!)
     b.onkeydown = e => {
@@ -162,7 +163,20 @@ function rendre() {
     }
   })
   const vue = $('#m-vue')
-  ;({ messages: vueMessages, lieux: vueLieux, stats: vueStats, encart: vueEncart })[onglet](vue)
+  app.classList.toggle('large', onglet === 'parcours')
+  ;({ messages: vueMessages, lieux: vueLieux, parcours: vueDessin, stats: vueStats, encart: vueEncart })[onglet](vue)
+}
+
+let dessin: typeof import('./mairieParcours') | null = null
+/** Faux si un dessin non enregistré doit être gardé à l'écran. */
+function quitterDessin() {
+  if (dessin?.modifie() && !confirm('Quitter sans enregistrer le parcours en cours ?')) return false
+  dessin?.fermer()
+  return true
+}
+async function vueDessin(vue: HTMLElement) {
+  dessin = await import('./mairieParcours')
+  if (vue.isConnected) await dessin.vueParcours(vue, { slug: commune.slug, nom: ctx.nom, api, statut, esc })
 }
 
 // ------------------------------------------------------------------ messages
