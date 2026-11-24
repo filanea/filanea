@@ -1,4 +1,4 @@
-# Contribuer à Maillage
+# Contribuer à Filanea
 
 Merci de votre intérêt. Le projet est jeune et maintenu par une seule personne : les contributions courtes et ciblées
 ont le plus de chances d'être intégrées rapidement.

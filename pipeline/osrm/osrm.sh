@@ -53,7 +53,7 @@ case "${1:-}" in
   prepare-genf)
     # l'extrait Rhône-Alpes s'arrête à la frontière : les lignes TPG du Pays de Gex finissent à Genève
     # (aéroport, Cornavin, Meyrin). Extrait BBBike « Genf » : 5,92–6,52 E × 46,02–46,48 N (~65 Mo).
-    [ -f "$DATA/genf.osm.pbf" ] || curl -L --retry 3 -A "maillage-pipeline/0.1" -o "$DATA/genf.osm.pbf" https://download.bbbike.org/osm/bbbike/Genf/Genf.osm.pbf
+    [ -f "$DATA/genf.osm.pbf" ] || curl -L --retry 3 -A "filanea-pipeline/0.1" -o "$DATA/genf.osm.pbf" https://download.bbbike.org/osm/bbbike/Genf/Genf.osm.pbf
     cp pipeline/osrm/bus.lua "$DATA/bus.lua"
     docker run --rm -t -v "$DATA:/data" "$IMAGE" osrm-extract -p /data/bus.lua /data/genf.osm.pbf
     docker run --rm -t -v "$DATA:/data" "$IMAGE" osrm-partition /data/genf.osrm

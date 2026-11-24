@@ -1,4 +1,4 @@
-# Maillage (démonstrateur transports) : site statique privé servi par nginx derrière le proxy Traefik de Coolify.
+# Filanea (démonstrateur transports) : site statique privé servi par nginx derrière le proxy Traefik de Coolify.
 # Publication : demonstrateur/deploy/deploy-vps.sh depuis le Mac (build Vite, rsync → site/).
 # Relancer : cd /srv/sites/maillage && sudo docker compose -f compose.yml -f compose.domain.yml up -d
 # (copie versionnée : local-sites/perso/maillage/demonstrateur/deploy/)

@@ -1,5 +1,5 @@
 [Unit]
-Description=Maillage : retour aux données de la publication précédente
+Description=Filanea : retour aux données de la publication précédente
 Wants=network-online.target
 After=network-online.target docker.service
 OnFailure=maillage-alerte@%n.service

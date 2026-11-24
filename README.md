@@ -2,7 +2,7 @@
 
 <img src=".github/images/logo.svg" width="72" height="72" alt="">
 
-# Maillage
+# Filanea
 
 **L'information voyageur des petites villes et des territoires ruraux,<br>construite à partir des données ouvertes.**
 
@@ -15,7 +15,7 @@
 
 [Fonctions](#fonctions) · [Démarrer](#démarrer) · [Comment ça marche](#comment-ça-marche) · [Contribuer](#contribuer) · [Licence](#licence)
 
-<img src=".github/images/apercu.png" alt="Quatre écrans de Maillage sur téléphone : prochains départs autour de soi sur la carte, fiche d'une ligne avec ses horaires, recherche d'itinéraire porte à porte, encart des prochains départs pour le site d'une mairie" width="100%">
+<img src=".github/images/apercu.png" alt="Quatre écrans de Filanea sur téléphone : prochains départs autour de soi sur la carte, fiche d'une ligne avec ses horaires, recherche d'itinéraire porte à porte, encart des prochains départs pour le site d'une mairie" width="100%">
 
 </div>
 
@@ -23,7 +23,7 @@
 
 Les grands réseaux métropolitains (TPG, TCL, RATP…) ont de bonnes applications. Autour d'eux, l'information reste
 morcelée : cars régionaux, transport à la demande, lignes locales, lieux de la commune, travaux annoncés par la mairie.
-**Maillage** réunit tous les réseaux d'un territoire, à partir des horaires publiés en open data (GTFS), dans un service
+**Filanea** réunit tous les réseaux d'un territoire, à partir des horaires publiés en open data (GTFS), dans un service
 web mobile que la commune intègre à son site et où elle publie ses propres messages. Il complète l'application du grand
 réseau, sans la remplacer : temps réel, billets et réservation restent chez lui.
 

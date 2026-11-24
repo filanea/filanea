@@ -1,5 +1,5 @@
 [Unit]
-Description=Maillage : mise à jour des horaires si nécessaire, puis contrôle des échéances
+Description=Filanea : mise à jour des horaires si nécessaire, puis contrôle des échéances
 Wants=network-online.target
 After=network-online.target docker.service
 OnFailure=maillage-alerte@%n.service

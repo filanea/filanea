@@ -1,5 +1,5 @@
 [Unit]
-Description=Maillage : mise à jour forcée des horaires (téléchargement, tracés, lieux, encarts)
+Description=Filanea : mise à jour forcée des horaires (téléchargement, tracés, lieux, encarts)
 Wants=network-online.target
 After=network-online.target docker.service
 OnFailure=maillage-alerte@%n.service

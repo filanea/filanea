@@ -185,12 +185,12 @@ export function MapView(props: MapProps) {
       // couche de détection, invisible (opacité nulle, toujours interrogeable) : le survol et le toucher lisent les tracés complets (sens, variantes)
       m.addLayer({ id: 'lines', type: 'line', source: 'lines', layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: { 'line-color': '#000000', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 6, 15, 12], 'line-opacity': 0 } })
-      m.addImage('maillage-arrow', arrowImage(), { pixelRatio: 2 }) // nom propre : le fond de carte a déjà une icône « arrow »
+      m.addImage('filanea-arrow', arrowImage(), { pixelRatio: 2 }) // nom propre : le fond de carte a déjà une icône « arrow »
       // sens de circulation, uniquement là où l'aller et le retour diffèrent ; discret
       m.addLayer({ id: 'lines-arrows', type: 'symbol', source: 'oneway', minzoom: 13.5,
         layout: {
           'symbol-placement': 'line', 'symbol-spacing': ['interpolate', ['linear'], ['zoom'], 13.5, 260, 17, 180],
-          'icon-image': 'maillage-arrow', 'icon-size': ['interpolate', ['linear'], ['zoom'], 13.5, 0.5, 17, 0.72],
+          'icon-image': 'filanea-arrow', 'icon-size': ['interpolate', ['linear'], ['zoom'], 13.5, 0.5, 17, 0.72],
           'icon-allow-overlap': false, 'icon-padding': 6, 'icon-rotation-alignment': 'map', 'icon-keep-upright': false,
         },
         paint: { 'icon-opacity': 0.9 } })
@@ -201,7 +201,7 @@ export function MapView(props: MapProps) {
       m.addLayer({ id: 'lines-focus-arrows', type: 'symbol', source: 'oneway', filter: ['==', ['get', 'route'], -1],
         layout: {
           'symbol-placement': 'line', 'symbol-spacing': ['interpolate', ['linear'], ['zoom'], 9, 140, 16, 110],
-          'icon-image': 'maillage-arrow', 'icon-size': ['interpolate', ['linear'], ['zoom'], 9, 0.45, 15, 0.7],
+          'icon-image': 'filanea-arrow', 'icon-size': ['interpolate', ['linear'], ['zoom'], 9, 0.45, 15, 0.7],
           'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-rotation-alignment': 'map', 'icon-keep-upright': false,
         },
         paint: {} })
@@ -243,7 +243,7 @@ export function MapView(props: MapProps) {
         layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': 6 } })
       m.addLayer({ id: 'journey-arrows', type: 'symbol', source: 'journey', filter: ['==', ['get', 'type'], 'ride'],
         layout: {
-          'symbol-placement': 'line', 'symbol-spacing': 160, 'icon-image': 'maillage-arrow',
+          'symbol-placement': 'line', 'symbol-spacing': 160, 'icon-image': 'filanea-arrow',
           'icon-size': ['interpolate', ['linear'], ['zoom'], 9, 0.45, 15, 0.65],
           'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-rotation-alignment': 'map', 'icon-keep-upright': false,
         },

@@ -1,4 +1,4 @@
--- Profil « bus » pour le recalage des tracés Maillage, dérivé du profil voiture d'OSRM :
+-- Profil « bus » pour le recalage des tracés Filanea, dérivé du profil voiture d'OSRM :
 -- autorise les voies réservées aux bus / transports publics (access=bus|psv, highway=busway).
 -- Car profile
 

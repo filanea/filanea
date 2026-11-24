@@ -36,6 +36,6 @@ OSRM de FOSSGIS. Leurs conditions d'utilisation s'appliquent.
 
 ## Nom et marque
 
-La licence AGPL porte sur le code. Elle ne donne aucun droit sur le nom « Maillage », sur l'identité visuelle du
+La licence AGPL porte sur le code. Elle ne donne aucun droit sur le nom « Filanea », sur l'identité visuelle du
 service ni sur les noms des réseaux présentés (CoqueliGO, TPG, etc.), qui restent à leurs titulaires. Un service
 dérivé doit porter un autre nom. Ce projet est indépendant et n'est affilié à aucun des réseaux présentés.

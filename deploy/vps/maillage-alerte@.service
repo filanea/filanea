@@ -1,5 +1,5 @@
 [Unit]
-Description=Maillage : e-mail d'alerte après l'échec de %i
+Description=Filanea : e-mail d'alerte après l'échec de %i
 
 [Service]
 Type=oneshot

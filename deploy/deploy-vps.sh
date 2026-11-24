@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Publie Maillage sur le VPS OVH (app.filanea.fr). Le VPS construit et publie lui-même le site
+# Publie Filanea sur le VPS OVH (app.filanea.fr). Le VPS construit et publie lui-même le site
 # (deploy/vps/publier.sh) : ce script lui envoie le code puis lance la publication et affiche le journal.
 #
 #   ./deploy/deploy-vps.sh            code : envoie l'état de travail (même non commité) et republie le site
