@@ -11,6 +11,7 @@ Données © contributeurs OpenStreetMap, ODbL.
 """
 import argparse
 import datetime as dt
+import http.client
 import json
 import math
 import os
@@ -24,6 +25,8 @@ import urllib.request
 OVERPASS = "https://overpass-api.de/api/interpreter"
 RADIUS_M = 1000
 CACHE_DAYS = 7
+CACHE_MAX_DAYS = 60  # au-delà, un cache périmé ne remplace plus Overpass en panne
+ESSAIS = 3
 
 # catégorie → (libellé, couleur sur la carte)
 CATEGORIES = {
@@ -78,11 +81,7 @@ def haversine(a_lat, a_lon, b_lat, b_lon):
     return 2 * r * math.asin(math.sqrt(h))
 
 
-def overpass(query, cache_path):
-    if os.path.exists(cache_path) and time.time() - os.path.getmtime(cache_path) < CACHE_DAYS * 86400:
-        log(f"cache {cache_path}")
-        with open(cache_path, encoding="utf-8") as fh:
-            return json.load(fh)
+def overpass_telecharge(query):
     body = urllib.parse.urlencode({"data": query}).encode()
     try:
         req = urllib.request.Request(OVERPASS, data=body, headers={"User-Agent": "filanea-pipeline/0.1"})  # sans client nommé : 406
@@ -95,9 +94,39 @@ def overpass(query, cache_path):
         raw = subprocess.run(["curl", "-fsS", "--retry", "3", "--retry-all-errors", "-A", "filanea-pipeline/0.1",
                               "--data-urlencode", f"data={query}", OVERPASS], capture_output=True, check=True, timeout=400).stdout
     data = json.loads(raw)
+    # dépassement de temps côté serveur : réponse 200, mais partielle
+    if "error" in str(data.get("remark", "")).lower() or not data.get("elements"):
+        raise ValueError(f"réponse Overpass incomplète ({data.get('remark') or 'vide'})")
+    return data
+
+
+def overpass(query, cache_path):
+    en_cache = os.path.exists(cache_path)
+    if en_cache and time.time() - os.path.getmtime(cache_path) < CACHE_DAYS * 86400:
+        log(f"cache {cache_path}")
+        with open(cache_path, encoding="utf-8") as fh:
+            return json.load(fh)
+    for essai in range(1, ESSAIS + 1):
+        try:
+            data = overpass_telecharge(query)
+            break
+        except (OSError, http.client.HTTPException, ValueError, subprocess.SubprocessError) as e:
+            log(f"Overpass, essai {essai}/{ESSAIS} : {e}")
+            if essai < ESSAIS:
+                time.sleep(30 * essai)
+                continue
+            # les lieux changent peu : mieux vaut un cache ancien que bloquer la mise à jour des horaires.
+            # Le fichier garde sa date : nouvel essai à la prochaine construction.
+            if not en_cache or time.time() - os.path.getmtime(cache_path) > CACHE_MAX_DAYS * 86400:
+                raise
+            log(f"Overpass indisponible : cache ancien {cache_path}")
+            with open(cache_path, encoding="utf-8") as fh:
+                return json.load(fh)
     os.makedirs(os.path.dirname(cache_path), exist_ok=True)
-    with open(cache_path, "w", encoding="utf-8") as fh:
+    # écriture atomique : une coupure ne laisse jamais un cache tronqué
+    with open(cache_path + ".part", "w", encoding="utf-8") as fh:
         json.dump(data, fh)
+    os.replace(cache_path + ".part", cache_path)
     return data
 
 
