@@ -4,9 +4,10 @@
 #   publier.sh              code seul : reconstruit le site avec les données déjà en ligne
 #                           (bascule d'elle-même en mise à jour des données si le pipeline a changé)
 #   publier.sh --donnees    met à jour les horaires (téléchargement des flux, tracés, lieux, encarts)
-#   publier.sh --quotidien  tâche du matin : met à jour les données si un flux a publié une nouvelle
-#                           version, si la dernière mise à jour date de 7 jours ou si le pipeline a changé ;
-#                           puis vérifie qu'aucun flux n'expire bientôt (échec → e-mail)
+#   publier.sh --quotidien  tâche du matin : met à jour les données si un flux (hors trains, repris chaque
+#                           semaine) a publié une nouvelle version, si la dernière mise à jour date de 7 jours
+#                           ou si le pipeline a changé ; puis vérifie qu'aucun flux n'expire bientôt
+#                           (e-mail à la première alerte, puis rappels 7 jours et 1 jour avant l'échéance)
 #   publier.sh --retour     revient aux données de la publication précédente
 #
 # Lancé par systemd (deploy/vps/*.service ; journal : journalctl -u maillage-publication -u maillage-donnees)
@@ -20,7 +21,8 @@
 #   cache/      graphes OSRM (préparés sur le Mac) et caches du pipeline
 #   donnees/    données en ligne · donnees.prec/ : publication précédente (--retour)
 #   donnees.pipeline  version du pipeline des données en ligne (sa date = dernière mise à jour)
-#   a-signaler.txt    changements de la dernière mise à jour, envoyés par e-mail puis effacés (alerte.sh)
+#   a-signaler.txt    changements notables de la dernière mise à jour, envoyés par e-mail puis effacés (alerte.sh)
+#   echeances-signalees.json  alertes d'échéance déjà envoyées (pas de nouvel e-mail avant le rappel suivant)
 #   site/       servi par nginx (conteneur maillage-web)
 set -eu
 BASE="${BASE:-/srv/sites/maillage}"
@@ -165,6 +167,6 @@ if [ "${1:-}" = "--quotidien" ]; then
   # flux qui expirent sans nouvelle version, fenêtre d'horaires trop courte : échec → e-mail
   log "Contrôle des échéances"
   # code 4 : site et données à jour, mais un flux expire bientôt (alerte.sh envoie alors un e-mail distinct)
-  python3 -I pipeline/check_data.py "$BASE/donnees" --days 21 --offline || exit 4
+  python3 -I pipeline/check_data.py "$BASE/donnees" --days 21 --offline --etat "$BASE/echeances-signalees.json" || exit 4
 fi
 log "Terminé"

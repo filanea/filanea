@@ -8,7 +8,10 @@ encart de commune absent. Les données en ligne restent alors inchangées.
 
 Usage : python3 -I pipeline/controle_publication.py <nouvelles données> [<données en ligne>] [--changements fichier.txt]
 Code de sortie 1 en cas de refus. Avec --changements, écrit un résumé lisible des différences
-(nouvelles versions de flux, nombre de lignes, d'arrêts, de courses), vide s'il n'y en a pas.
+(nouvelles versions de flux, nombre de lignes, d'arrêts, de courses), envoyé par e-mail (deploy/vps/alerte.sh).
+Il reste vide, donc sans e-mail, si rien de notable n'a changé : seuls comptent une ligne de bus ou de car
+ajoutée ou supprimée et une nouvelle version d'un flux autre que les trains (la SNCF republie chaque jour,
+et ses variations de courses ou d'arrêts ne demandent aucune action).
 """
 import argparse
 import datetime as dt
@@ -29,6 +32,10 @@ def lire(path):
         return json.load(fh)
 
 
+def lignes_hors_train(net):
+    return {(r[0], r[1]) for r in net["routes"] if len(r) > 4 and r[4] != "train"}
+
+
 def chiffres(net):
     return {"lignes": len(net["routes"]), "arrêts": len(net["stops"]), "courses": len(net["trips"])}
 
@@ -42,6 +49,7 @@ def main():
 
     today = dt.datetime.now(ZoneInfo("Europe/Paris")).date()
     refus, changements = [], []
+    notable = False
     try:
         tenants = lire(os.path.join(args.nouveau, "tenants.json"))
     except Exception as e:
@@ -81,12 +89,18 @@ def main():
                     refus.append(f"{name} : {k} en forte baisse ({old[k]} → {new[k]})")
                 elif new[k] != old[k]:
                     changements.append(f"{name} : {k} {old[k]} → {new[k]}")
+            avant, apres = lignes_hors_train(old_net), lignes_hors_train(net)
+            for nom, ens in (("ligne ajoutée", apres - avant), ("ligne supprimée", avant - apres)):
+                for court, long_ in sorted(ens):
+                    changements.append(f"{name} : {nom} {court} ({long_})")
+                    notable = True
             old_feeds = {f["id"]: f for f in old_net.get("feeds", [])}
             for f in net.get("feeds", []):
                 o = old_feeds.get(f["id"])
                 if o and (o.get("last_modified"), o.get("end")) != (f.get("last_modified"), f.get("end")):
                     fin = f" (valable jusqu'au {dt.date.fromisoformat(f['end']):%d/%m/%Y})" if f.get("end") else ""
                     changements.append(f"{name} : nouvelle version du flux « {f.get('name', f['id'])} »{fin}")
+                    notable = notable or f.get("kind") != "train"
 
     # encarts des communes : chaque encart déclaré doit avoir été construit
     reg = os.path.join(os.path.dirname(os.path.abspath(__file__)), "encarts.json")
@@ -97,9 +111,9 @@ def main():
 
     if args.changements:
         with open(args.changements, "w", encoding="utf-8") as fh:
-            fh.write("".join(c + "\n" for c in changements))
+            fh.write("".join(c + "\n" for c in changements) if notable else "")
     if changements:
-        print("Changements par rapport à la version en ligne :")
+        print("Changements par rapport à la version en ligne" + ("" if notable else " (rien de notable : pas d'e-mail)") + " :")
         for c in changements:
             print("  -", c)
     if refus:
