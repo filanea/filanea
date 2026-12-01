@@ -38,9 +38,16 @@
   "feeds": [
     {
       "id": "urbain", "kind": "urbain", "name": "Réseau urbain du Pays de Gex (lignes TPG)",
-      "url": "https://www.data.gouv.fr/api/1/datasets/r/95c73b12-d117-4faf-bb6f-abfe3c95eee1",
-      "page": "https://transport.data.gouv.fr/datasets/transports-publics-urbains-sur-le-territoire-de-la-ca-du-pays-de-gex-1",
-      "licence": "Licence Ouverte v2",
+      "_note": "Lignes TPG tirées de l'horaire national suisse (horaires 2026 et 2027), publié chaque semaine. Le flux de Pays de Gex Agglo sur transport.data.gouv.fr (CAPG_GTFS_2026, https://transport.data.gouv.fr/datasets/transports-publics-urbains-sur-le-territoire-de-la-ca-du-pays-de-gex-1) s'arrête le 12/12/2026 et la version 2026 n'y avait été publiée que fin février.",
+      "url": "https://data.opentransportdata.swiss/dataset/timetable-2027-gtfs2020/permalink",
+      "page": "https://data.opentransportdata.swiss/fr/dataset/timetable-2027-gtfs2020",
+      "licence": "opentransportdata.swiss (usage libre, source à citer)",
+      "extract": {
+        "sources": ["https://data.opentransportdata.swiss/dataset/timetable-2026-gtfs2020/permalink", "https://data.opentransportdata.swiss/dataset/timetable-2027-gtfs2020/permalink"],
+        "lat": 46.27, "lon": 6.099, "radius_km": 20,
+        "route_types": ["3", "700"], "agency_contains": "transports publics genevois",
+        "short_names": ["40", "52", "60", "61", "64", "66", "67", "68", "69"], "fusion_lignes": true
+      },
       "route_colors": {
         "60": "1D4ED8", "61": "C2185B", "40": "0E7490", "52": "15803D", "64": "B45309",
         "66": "7C3AED", "67": "BE123C", "68": "0F766E", "69": "4D7C0F"

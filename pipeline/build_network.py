@@ -12,7 +12,7 @@ Usage :
     python3 -I pipeline/build_network.py pipeline/tenants/coqueligo.json \
         --cache .cache --out public/data [--today 2026-11-13]
 """
-import argparse, csv, datetime as dt, io, json, math, os, re, shutil, subprocess, sys, time, urllib.error, urllib.request, zipfile
+import argparse, csv, datetime as dt, hashlib, io, json, math, os, re, shutil, subprocess, sys, time, urllib.error, urllib.request, zipfile
 from collections import Counter, defaultdict
 from difflib import SequenceMatcher
 
@@ -1058,15 +1058,25 @@ def main():
             ex = feed["extract"]
             srcs = []
             for k, u in enumerate(ex["sources"]):
-                sp = os.path.join(args.cache, f"{fid}-source{k}.zip")
+                # téléchargement partagé entre les flux tirés de la même source (trains et bus suisses)
+                sp = os.path.join(args.cache, f"source-{hashlib.sha1(u.encode()).hexdigest()[:12]}.zip")
                 download(u, sp, max_age_h=ex.get("max_age_h", 72))
                 srcs.append(sp)
-            if not os.path.exists(path) or any(os.path.getmtime(sp) > os.path.getmtime(path) for sp in srcs):
+            # réglages de l'extrait : le refaire s'ils changent (ou si le fichier vient d'un autre flux du même nom)
+            reglages = json.dumps(ex, sort_keys=True)
+            rpath = path + ".extrait.json"
+            ancien = open(rpath, encoding="utf-8").read() if os.path.exists(rpath) else None
+            if not os.path.exists(path) or ancien != reglages or any(os.path.getmtime(sp) > os.path.getmtime(path) for sp in srcs):
                 import importlib.util
                 spec = importlib.util.spec_from_file_location("extract_gtfs", os.path.join(os.path.dirname(os.path.abspath(__file__)), "extract_gtfs.py"))
                 mod = importlib.util.module_from_spec(spec)
                 spec.loader.exec_module(mod)
-                mod.extract(srcs, path, ex["lat"], ex["lon"], ex["radius_km"])
+                mod.extract(srcs, path, ex["lat"], ex["lon"], ex["radius_km"],
+                            route_types=ex.get("route_types", mod.RAIL_TYPES),
+                            agency_contains=ex.get("agency_contains"), short_names=ex.get("short_names"),
+                            fusion_lignes=ex.get("fusion_lignes", False))
+                with open(rpath, "w", encoding="utf-8") as fh:
+                    fh.write(reglages)
             meta = {"last_modified": None}
         else:
             meta = download(feed["url"], path)
