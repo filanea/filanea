@@ -6,7 +6,7 @@ import './mairie.css'
 type Commune = { slug: string; nom: string; territoire: string }
 type Moi = { email: string; nom: string; communes: Commune[] }
 type Ligne = { code: string; nom: string; couleur: string; texte: string }
-type Contexte = { slug: string; nom: string; territoire: string; reseau: string; bbox: number[]; center: [number, number] | null; lignes: Ligne[]; arrets: string[]; categories: { id: string; label: string }[] }
+type Contexte = { slug: string; nom: string; commune_ban: string; territoire: string; reseau: string; bbox: number[]; center: [number, number] | null; lignes: Ligne[]; arrets: string[]; categories: { id: string; label: string }[] }
 type Message = { id?: string; titre: string; texte: string; debut: string; fin: string; gravite: 'info' | 'perturbation'; lignes: string[]; arrets: string[]; lien: string; modifie?: string; auteur?: string }
 type Lieu = { id?: string; nom: string; cat: string; lat: number; lon: number; adresse: string; horaires: string; tel: string; web: string }
 type Osm = { cle: string; nom: string; cat: string; type: string; lat: number; lon: number; masque: boolean }
@@ -247,6 +247,101 @@ async function vueMessages(vue: HTMLElement, edition?: Message) {
   }))
 }
 
+// ------------------------------------------------------------------ adresses (Base adresse nationale, Géoplateforme de l'IGN)
+
+type Adresse = { geometry: { coordinates: [number, number] }; properties: { label: string; name: string; city: string; postcode?: string } }
+const GEOCODAGE = 'https://data.geopf.fr/geocodage/search'
+const sansAccent = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+const codesInsee = new Map<string, Promise<string | null>>()
+
+/** Code INSEE de la commune : les recherches d'adresses s'y limitent (la BAN ne fait sinon que favoriser les résultats proches). */
+function codeInsee(): Promise<string | null> {
+  const nom = ctx.commune_ban || ctx.nom
+  let p = codesInsee.get(nom)
+  if (!p) {
+    const c = ctx.center ?? [0, 0]
+    p = fetch(`${GEOCODAGE}?q=${encodeURIComponent(nom)}&type=municipality&limit=5&lat=${c[1]}&lon=${c[0]}`)
+      .then(r => r.ok ? r.json() : Promise.reject(r.status))
+      .then(r => (r.features as any[]).find(ft => sansAccent(ft.properties.name) === sansAccent(nom))?.properties.citycode ?? null)
+      .catch(() => { codesInsee.delete(nom); return null })
+    codesInsee.set(nom, p)
+  }
+  return p
+}
+
+async function chercherAdresses(q: string, limit: number): Promise<Adresse[]> {
+  const insee = await codeInsee()
+  const c = ctx.center ?? [0, 0]
+  const p = new URLSearchParams({ q, limit: String(limit), autocomplete: '1' })
+  if (insee) p.set('citycode', insee)
+  else { p.set('q', `${q} ${ctx.commune_ban || ctx.nom}`); p.set('lat', String(c[1])); p.set('lon', String(c[0])) }
+  const r = await fetch(`${GEOCODAGE}?${p}`)
+  if (!r.ok) throw new Error(String(r.status))
+  return (await r.json()).features ?? []
+}
+
+/** Champ adresse avec suggestions (motif « combobox » : flèches, Entrée, Échap) ; le choix fixe la position du lieu. */
+function champAdresse(vue: HTMLElement, f: HTMLFormElement) {
+  const inp = f.elements.namedItem('adresse') as HTMLInputElement
+  const liste = $('#adr-liste', vue) as HTMLUListElement
+  const geo = $('#geo', vue), nb = $('#adr-nb', vue)
+  let sugg: Adresse[] = [], actif = -1, minuteur = 0, tour = 0
+  const fermer = () => { liste.hidden = true; inp.setAttribute('aria-expanded', 'false'); inp.removeAttribute('aria-activedescendant'); actif = -1 }
+  const placer = (ft: Adresse) => {
+    const [lon, lat] = ft.geometry.coordinates
+    f.lat.value = String(lat); f.lon.value = String(lon)
+    geo.innerHTML = `Position trouvée : ${esc(ft.properties.label)} · <a href="https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=18/${lat}/${lon}" target="_blank" rel="noopener">vérifier sur la carte</a>`
+  }
+  const choisir = (i: number) => { const ft = sugg[i]; if (!ft) return; inp.value = ft.properties.name; placer(ft); fermer() }
+  const surligner = (i: number) => {
+    actif = i
+    liste.querySelectorAll('[role=option]').forEach((li, k) => li.setAttribute('aria-selected', String(k === i)))
+    if (i >= 0) { inp.setAttribute('aria-activedescendant', `adr-${i}`); liste.children[i]?.scrollIntoView({ block: 'nearest' }) }
+    else inp.removeAttribute('aria-activedescendant')
+  }
+  const introuvable = () => `Aucune adresse trouvée à ${ctx.nom} : vérifiez l'orthographe (nom de rue, sans le code postal).`
+  inp.addEventListener('input', () => {
+    // l'adresse a changé : l'ancienne position ne vaut plus
+    f.lat.value = ''; f.lon.value = ''; geo.textContent = ''
+    clearTimeout(minuteur)
+    const q = inp.value.trim()
+    if (q.length < 3) { fermer(); return }
+    minuteur = window.setTimeout(async () => {
+      const n = ++tour
+      let r: Adresse[]
+      try { r = await chercherAdresses(q, 6) } catch { if (n === tour) { fermer(); geo.textContent = 'Service d\'adresses indisponible, réessayez.' } return }
+      if (n !== tour) return
+      sugg = r
+      if (!r.length) { fermer(); nb.textContent = ''; geo.textContent = introuvable(); return }
+      liste.innerHTML = r.map((ft, i) => `<li id="adr-${i}" role="option" aria-selected="false"><strong>${esc(ft.properties.name)}</strong> <span>${esc(`${ft.properties.postcode ?? ''} ${ft.properties.city}`.trim())}</span></li>`).join('')
+      liste.hidden = false; inp.setAttribute('aria-expanded', 'true'); surligner(-1)
+      nb.textContent = `${r.length} adresse${r.length > 1 ? 's' : ''} suggérée${r.length > 1 ? 's' : ''}`
+    }, 250)
+  })
+  inp.addEventListener('keydown', ev => {
+    if (liste.hidden) return
+    if (ev.key === 'ArrowDown') { ev.preventDefault(); surligner((actif + 1) % sugg.length) }
+    else if (ev.key === 'ArrowUp') { ev.preventDefault(); surligner(actif <= 0 ? sugg.length - 1 : actif - 1) }
+    else if (ev.key === 'Enter' && actif >= 0) { ev.preventDefault(); choisir(actif) }
+    else if (ev.key === 'Escape') { ev.preventDefault(); fermer() }
+  })
+  // mousedown : le choix se fait avant que le champ ne perde le focus
+  liste.addEventListener('mousedown', ev => {
+    const li = (ev.target as HTMLElement).closest('[role=option]')
+    if (li) { ev.preventDefault(); choisir(Number(li.id.slice(4))) }
+  })
+  inp.addEventListener('blur', () => window.setTimeout(fermer, 100))
+  $('#b-geo', vue).onclick = async () => {
+    const q = inp.value.trim()
+    if (!q) { geo.textContent = 'Saisissez d\'abord une adresse.'; inp.focus(); return }
+    geo.textContent = 'Recherche…'
+    try {
+      sugg = await chercherAdresses(q, 1)
+      if (sugg[0]) placer(sugg[0]); else geo.textContent = introuvable()
+    } catch { geo.textContent = 'Service d\'adresses indisponible, réessayez.' }
+  }
+}
+
 // ------------------------------------------------------------------ lieux utiles
 
 async function vueLieux(vue: HTMLElement, edition?: Lieu) {
@@ -261,7 +356,11 @@ async function vueLieux(vue: HTMLElement, edition?: Lieu) {
           <label class="m-field"><span>Nom</span><input type="text" name="nom" maxlength="90" required placeholder="Ex. : Marché du samedi" /></label>
           <label class="m-field"><span>Catégorie</span><select name="cat" required>${ctx.categories.map(c => `<option value="${esc(c.id)}">${esc(c.label)}</option>`).join('')}</select></label>
         </div>
-        <label class="m-field"><span>Adresse <small>(pour trouver la position)</small></span><input type="text" name="adresse" maxlength="160" placeholder="Ex. : place de la Mairie" /></label>
+        <div class="m-field m-adr"><label for="adresse">Adresse <small>(à ${esc(ctx.nom)} : choisissez une suggestion)</small></label>
+          <input type="text" id="adresse" name="adresse" maxlength="160" placeholder="Ex. : 12 rue de Genève" autocomplete="off"
+            role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="adr-liste" aria-describedby="geo" />
+          <ul id="adr-liste" class="m-sugg" role="listbox" aria-label="Adresses suggérées" hidden></ul>
+          <span id="adr-nb" class="m-sr" aria-live="polite"></span></div>
         <div class="m-actions" style="margin-top:0"><button class="m-btn small" type="button" id="b-geo">Trouver la position</button><span id="geo" class="m-geo" aria-live="polite"></span></div>
         <input type="hidden" name="lat" /><input type="hidden" name="lon" />
         <div class="m-row">
@@ -284,21 +383,10 @@ async function vueLieux(vue: HTMLElement, edition?: Lieu) {
   const e = edition
   if (e) { for (const k of ['nom', 'cat', 'adresse', 'horaires', 'tel', 'web'] as const) (f.elements.namedItem(k) as HTMLInputElement).value = e[k]; f.lat.value = String(e.lat); f.lon.value = String(e.lon); $('#geo', vue).textContent = `Position : ${e.lat.toFixed(5)}, ${e.lon.toFixed(5)}`; f.scrollIntoView({ behavior: 'smooth' }) }
   const annuler = $('#b-annuler', vue); if (annuler) annuler.onclick = () => vueLieux(vue)
-  $('#b-geo', vue).onclick = async () => {
-    const q = `${f.adresse.value} ${ctx.nom}`.trim()
-    const c = ctx.center ?? [0, 0]
-    try {
-      const r = await (await fetch(`https://api-adresse.data.gouv.fr/search/?q=${encodeURIComponent(q)}&limit=1&lat=${c[1]}&lon=${c[0]}`)).json()
-      const ft = r.features?.[0]
-      if (!ft) { $('#geo', vue).textContent = 'Adresse introuvable : précisez-la.'; return }
-      const [lon, lat] = ft.geometry.coordinates
-      f.lat.value = String(lat); f.lon.value = String(lon)
-      $('#geo', vue).innerHTML = `Trouvé : ${esc(ft.properties.label)} · <a href="https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=18/${lat}/${lon}" target="_blank" rel="noopener">vérifier sur la carte</a>`
-    } catch { $('#geo', vue).textContent = 'Service d\'adresses indisponible, réessayez.' }
-  }
+  champAdresse(vue, f)
   f.onsubmit = async ev => {
     ev.preventDefault()
-    if (!f.lat.value) { statut('Cliquez d\'abord sur « Trouver la position ».'); return }
+    if (!f.lat.value) { statut('Choisissez une adresse dans les suggestions, ou cliquez sur « Trouver la position ».'); return }
     const fd = new FormData(f)
     const body = Object.fromEntries(['nom', 'cat', 'adresse', 'horaires', 'tel', 'web', 'lat', 'lon'].map(k => [k, String(fd.get(k) ?? '').trim()]))
     try {

@@ -78,7 +78,7 @@ const ADDRESS_RADIUS_M = 60_000
 export async function searchAddress(q: string, near: { lat: number; lon: number }, signal?: AbortSignal): Promise<Suggestion[] | null> {
   if (q.trim().length < 3) return []
   // la BAN ne fait que favoriser les résultats proches : on en demande plus et on écarte ceux hors du territoire
-  const url = `https://api-adresse.data.gouv.fr/search/?q=${encodeURIComponent(q)}&limit=20&lat=${near.lat}&lon=${near.lon}`
+  const url = `https://data.geopf.fr/geocodage/search?q=${encodeURIComponent(q)}&limit=20&lat=${near.lat}&lon=${near.lon}`
   try {
     const res = await fetch(url, { signal })
     if (!res.ok) return []
