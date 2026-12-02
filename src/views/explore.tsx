@@ -12,7 +12,8 @@ import { LOCATION_META, type SavedLocation } from '../store'
 import { lineScheme, schemeWorthShowing, shareLabel, type Scheme, type Variant } from '../lineScheme'
 import type { Favorites } from '../store'
 import { ParcoursList } from './parcours'
-import type { Parcours } from '../net'
+import { EvenementsList } from './evenements'
+import type { Evenement, Parcours } from '../net'
 
 type Now = { date: string; sec: number }
 type Pos = { lat: number; lon: number; simulated: boolean; reason?: string; at?: string }
@@ -85,9 +86,10 @@ function LocationCard({ net, loc, now, pos, onGo }: { net: Network; loc: SavedLo
   )
 }
 
-export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLocation, onManageLocations, parcours, onParcours }: {
+export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLocation, onManageLocations, parcours, onParcours, evenements, onEvenement }: {
   net: Network; now: Now; pos: Pos; fav: Favorites; onPlace: (i: number) => void; onRoute: (i: number) => void; onSearch: () => void
   onGoLocation: (l: SavedLocation) => void; onManageLocations: () => void; parcours: Parcours[]; onParcours: (id: string) => void
+  evenements: Evenement[]; onEvenement: (id: string) => void
 }) {
   const [showTrains, setShowTrains] = useState(false)
   // une pastille par numéro de ligne (le GTFS SNCF a plusieurs « routes » pour un même numéro)
@@ -134,6 +136,8 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
         )}
       </section>
 
+      <EvenementsList evts={evenements} today={now.date} onOpen={onEvenement} />
+
       <ParcoursList parcours={parcours} onOpen={onParcours} />
 
       <section>
@@ -160,7 +164,8 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
   )
 }
 
-export function PlaceCard({ net, place, now, dist, onOpen }: { net: Network; place: number; now: Now; dist?: number; onOpen: (i: number) => void }) {
+/** `autreJour` : départs d'un autre jour (fiche d'un événement) : heures fixes, sans compte à rebours ni temps réel. */
+export function PlaceCard({ net, place, now, dist, onOpen, autreJour = false }: { net: Network; place: number; now: Now; dist?: number; onOpen: (i: number) => void; autreJour?: boolean }) {
   const p = net.places[place]
   const groups = useMemo(() => grouped(net, p.stops, now, 30).slice(0, 4), [net, place, now.sec, now.date])
   const rt = useBusRealtime(net)
@@ -176,7 +181,7 @@ export function PlaceCard({ net, place, now, dist, onOpen }: { net: Network; pla
           <Pill route={net.routes[g.route]} small />
           <span class="dep-head">{g.headsign}</span>
           {g.booking && <span class="badge-tad" title="Sur réservation">Résa</span>}
-          <span class="dep-times">{g.items.map((d, k) => <Fragment key={k}>{k > 0 && <span class="then">puis</span>}<BusWhen st={busStatus(rt, d)} abs={d.abs} now={now} theoretical={k === 0 || busStatus(rt, g.items[0]) != null} /></Fragment>)}</span>
+          <span class="dep-times">{g.items.map((d, k) => <Fragment key={k}>{k > 0 && <span class="then">puis</span>}{autreJour ? <span class="when">{fmtHM(d.abs)}</span> : <BusWhen st={busStatus(rt, d)} abs={d.abs} now={now} theoretical={k === 0 || busStatus(rt, g.items[0]) != null} />}</Fragment>)}</span>
         </DepRow>
       ))}
     </button>

@@ -333,6 +333,22 @@ export function useParcours(): Parcours[] {
   return p
 }
 
+export interface Evenement {
+  id: string; titre: string; texte: string; cat: string; cat_label: string; debut: string; fin: string; heure_debut: string; heure_fin: string
+  lieu: string; adresse: string; lat: number; lon: number; prix: string; lien: string; commune_nom?: string
+}
+let evtOnce: Promise<Evenement[]> | null = null
+/** Événements publiés par les mairies (contenus/<territoire>/evenements.json), pas encore terminés, du plus proche au plus lointain. */
+export function useEvenements(): Evenement[] {
+  const [e, setE] = useState<Evenement[]>([])
+  useEffect(() => {
+    (evtOnce ??= fetch(contenusUrl('evenements.json'), { cache: 'no-cache' })
+      .then(r => (r.ok ? r.json() : { evenements: [] })).then(d => (Array.isArray(d.evenements) ? d.evenements : [])).catch(() => []))
+      .then((l: Evenement[]) => setE(l.filter(x => x.fin >= parisNow().date)))
+  }, [])
+  return e
+}
+
 let poisOnce: Promise<Pois | null> | null = null
 /** Lieux utiles, chargés une seule fois (null tant qu'ils ne sont pas arrivés ou s'ils manquent). */
 export function usePois(): Pois | null {

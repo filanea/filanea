@@ -6,7 +6,8 @@ Petit serveur HTTP sans dépendance (bibliothèque standard), derrière nginx (`
   (une seule utilisation), qui ouvre une session de 30 jours (cookie HttpOnly, Secure, SameSite=Strict).
 - Comptes autorisés : fichier `comptes.json` (géré par l'éditeur, voir deploy/mairie-compte.sh).
 - Ce que publie la mairie est écrit en fichiers statiques (`contenus/<territoire>/messages.json`,
-  `lieux.json`) lus par l'application et l'encart : le serveur n'est jamais sur le chemin des voyageurs.
+  `lieux.json`, `parcours.json`, `evenements.json`) lus par l'application et l'encart : le serveur
+  n'est jamais sur le chemin des voyageurs.
 
 Configuration (variables d'environnement) :
   ESPACE_DIR    données de l'espace (espace.db, comptes.json)        [défaut : ./espace]
@@ -96,6 +97,7 @@ def init_db():
           CREATE TABLE IF NOT EXISTS messages (id TEXT PRIMARY KEY, commune TEXT, data TEXT, cree TEXT, modifie TEXT, auteur TEXT);
           CREATE TABLE IF NOT EXISTS lieux (id TEXT PRIMARY KEY, commune TEXT, data TEXT, cree TEXT, modifie TEXT, auteur TEXT);
           CREATE TABLE IF NOT EXISTS parcours (id TEXT PRIMARY KEY, commune TEXT, data TEXT, cree TEXT, modifie TEXT, auteur TEXT);
+          CREATE TABLE IF NOT EXISTS evenements (id TEXT PRIMARY KEY, commune TEXT, data TEXT, cree TEXT, modifie TEXT, auteur TEXT);
           CREATE TABLE IF NOT EXISTS masques (commune TEXT, cle TEXT, PRIMARY KEY (commune, cle));
           CREATE TABLE IF NOT EXISTS journal (ts TEXT, email TEXT, action TEXT, details TEXT);
         """)
@@ -142,7 +144,7 @@ def communes_du_compte(compte):
 # ------------------------------------------------------------------ publication des fichiers statiques
 
 def publier(territoire):
-    """Réécrit contenus/<territoire>/messages.json et lieux.json (toutes les communes du territoire)."""
+    """Réécrit les fichiers publiés de contenus/<territoire>/ (toutes les communes du territoire)."""
     slugs = [s for s, e in communes().items() if e["territoire"] == territoire]
     if not slugs:
         return
@@ -153,13 +155,18 @@ def publier(territoire):
         ajouts = [dict(json.loads(r["data"]), id=r["id"], commune=r["commune"]) for r in c.execute(f"SELECT * FROM lieux WHERE commune IN ({q})", slugs)]
         parcours = [dict(json.loads(r["data"]), id=r["id"], commune=r["commune"]) for r in c.execute(f"SELECT * FROM parcours WHERE commune IN ({q}) ORDER BY json_extract(data,'$.nom')", slugs)]
         masques = [dict(commune=r["commune"], cle=r["cle"]) for r in c.execute(f"SELECT * FROM masques WHERE commune IN ({q})", slugs)]
+        evts = [dict(json.loads(r["data"]), id=r["id"], commune=r["commune"]) for r in c.execute(f"SELECT * FROM evenements WHERE commune IN ({q})", slugs)]
     msgs = sorted((m for m in msgs if m["fin"] >= jour), key=lambda m: (m["debut"], m["titre"]))
     noms = {s: communes()[s]["nom"] for s in slugs}
     for m in msgs + ajouts:
         m["commune_nom"] = noms.get(m["commune"], m["commune"])
     # seuls les parcours publiés sortent, sans ce qui ne sert qu'à l'éditeur (étapes, tronçons, routes)
     parcours = [{k: p[k] for k in ("id", "commune", "nom", "texte", "usage", "metres", "forme", "coords", "verifie_le")} | {"commune_nom": noms.get(p["commune"], "")} for p in parcours if p["publie"]]
+    # événements publiés et pas encore terminés, du plus proche au plus lointain
+    evts = sorted(({k: v for k, v in e.items() if k != "publie"} | {"commune_nom": noms.get(e["commune"], ""), "cat_label": EVT_CATEGORIES.get(e["cat"], "")}
+                   for e in evts if e["publie"] and e["fin"] >= jour), key=lambda e: (e["debut"], e["heure_debut"] or "00:00", e["titre"]))
     gen = dt.datetime.now(PARIS).isoformat(timespec="seconds")
+    ecrire_json(os.path.join(CONTENUS_DIR, territoire, "evenements.json"), {"version": 1, "generated_at": gen, "evenements": evts})
     ecrire_json(os.path.join(CONTENUS_DIR, territoire, "messages.json"), {"version": 1, "generated_at": gen, "messages": msgs})
     ecrire_json(os.path.join(CONTENUS_DIR, territoire, "lieux.json"), {"version": 1, "generated_at": gen, "ajouts": ajouts, "masques": masques})
     ecrire_json(os.path.join(CONTENUS_DIR, territoire, "parcours.json"), {"version": 1, "generated_at": gen, "parcours": parcours})
@@ -235,6 +242,50 @@ def valider_lieu(d, ctx):
     return {"nom": texte(d, "nom", 90), "cat": cat, "lat": round(lat, 6), "lon": round(lon, 6),
             "adresse": texte(d, "adresse", 160, requis=False), "horaires": texte(d, "horaires", 200, requis=False),
             "tel": texte(d, "tel", 30, requis=False), "web": lien(d, "web")}
+
+
+# ------------------------------------------------------------------ événements
+
+EVT_CATEGORIES = {"fete": "Fête et animation", "culture": "Culture et spectacle", "sport": "Sport", "marche": "Marché et brocante",
+                  "enfants": "Enfants et familles", "nature": "Nature et balade", "citoyen": "Vie citoyenne", "autre": "Autre"}
+
+
+def heure(d, k):
+    v = d.get(k) or ""
+    if not v:
+        return ""
+    if not isinstance(v, str) or not re.match(r"^([01]\d|2[0-3]):[0-5]\d$", v):
+        raise Refus(400, f"heure « {k} » invalide")
+    return v
+
+
+def valider_evenement(d, ctx):
+    cat = d.get("cat")
+    if cat not in EVT_CATEGORIES:
+        raise Refus(400, "catégorie inconnue")
+    debut = date_iso(d, "debut")
+    fin = date_iso(d, "fin") if d.get("fin") else debut
+    h_debut, h_fin = heure(d, "heure_debut"), heure(d, "heure_fin")
+    if fin < debut:
+        raise Refus(400, "la date de fin précède la date de début")
+    if fin == debut and h_debut and h_fin and h_fin <= h_debut:
+        raise Refus(400, "l'heure de fin précède l'heure de début")
+    if (dt.date.fromisoformat(fin) - dt.date.fromisoformat(debut)).days > 92:
+        raise Refus(400, "durée trop longue : 3 mois au plus")
+    if dt.date.fromisoformat(debut) > today() + dt.timedelta(days=550):
+        raise Refus(400, "date trop lointaine : 18 mois au plus")
+    publie = bool(d.get("publie"))
+    if publie and fin < today().isoformat():
+        raise Refus(400, "l'événement est déjà passé")
+    try:
+        lat, lon = float(d.get("lat")), float(d.get("lon"))
+    except (TypeError, ValueError):
+        raise Refus(400, "indiquez où a lieu l'événement")
+    point([lon, lat], ctx)
+    return {"titre": texte(d, "titre", 90), "texte": texte(d, "texte", 600, requis=False), "cat": cat,
+            "debut": debut, "fin": fin, "heure_debut": h_debut, "heure_fin": h_fin,
+            "lieu": texte(d, "lieu", 90), "adresse": texte(d, "adresse", 160, requis=False), "lat": round(lat, 6), "lon": round(lon, 6),
+            "prix": texte(d, "prix", 60, requis=False), "lien": lien(d, "lien"), "publie": publie}
 
 
 # ------------------------------------------------------------------ parcours à pied et à vélo
@@ -364,7 +415,8 @@ def contexte(slug):
     return {"slug": slug, "nom": e["nom"], "commune_ban": e.get("commune_osm") or e["nom"], "territoire": t, "reseau": net.get("tenant", {}).get("name", t),
             "bbox": net.get("tenant", {}).get("bbox", [-180, -90, 180, 90]), "center": net.get("tenant", {}).get("center"),
             "lignes": lignes, "lignes_codes": {l["code"] for l in lignes}, "arrets": arrets, "arrets_noms": set(arrets),
-            "osm": osm, "categories": pois.get("categories", [])}
+            "osm": osm, "categories": pois.get("categories", []),
+            "evt_categories": [{"id": k, "label": v} for k, v in EVT_CATEGORIES.items()]}
 
 
 def cle_lieu(nom, lat, lon):
@@ -499,7 +551,7 @@ def limiter(cle, n, secondes):
 
 # ------------------------------------------------------------------ HTTP
 
-ROUTES = re.compile(r"^/api/mairie/communes/([a-z0-9-]+)/(contexte|messages|lieux|masques|stats|parcours|trace)(?:/([A-Za-z0-9_-]{6,40}))?$")
+ROUTES = re.compile(r"^/api/mairie/communes/([a-z0-9-]+)/(contexte|messages|lieux|masques|stats|parcours|trace|evenements)(?:/([A-Za-z0-9_-]{6,40}))?$")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -697,6 +749,28 @@ class Handler(BaseHTTPRequestHandler):
                 with LOCK, db() as c:
                     c.execute("DELETE FROM parcours WHERE id=? AND commune=?", (ident, slug))
                     journal(c, a["email"], "parcours supprimé", f"{slug} {ident}")
+                publier(t)
+                return self.envoyer(200, {"ok": True})
+        if quoi == "evenements":
+            if methode == "GET":
+                with db() as c:
+                    rows = c.execute("SELECT * FROM evenements WHERE commune=? ORDER BY json_extract(data,'$.debut'), json_extract(data,'$.heure_debut')", (slug,)).fetchall()
+                return self.envoyer(200, {"evenements": [dict(json.loads(r["data"]), id=r["id"], modifie=r["modifie"], auteur=r["auteur"]) for r in rows]})
+            if methode in ("POST", "PUT"):
+                doc = valider_evenement(self.corps(), ctx)
+                with LOCK, db() as c:
+                    if methode == "POST":
+                        ident = secrets.token_urlsafe(9)
+                        c.execute("INSERT INTO evenements VALUES (?,?,?,?,?,?)", (ident, slug, json.dumps(doc, ensure_ascii=False), now, now, a["email"]))
+                    elif not c.execute("UPDATE evenements SET data=?, modifie=?, auteur=? WHERE id=? AND commune=?", (json.dumps(doc, ensure_ascii=False), now, a["email"], ident, slug)).rowcount:
+                        raise Refus(404, "événement introuvable")
+                    journal(c, a["email"], f"événement {methode}", f"{slug} {ident} {doc['titre']}{' (publié)' if doc['publie'] else ''}")
+                publier(t)
+                return self.envoyer(200, {"ok": True, "id": ident})
+            if methode == "DELETE" and ident:
+                with LOCK, db() as c:
+                    c.execute("DELETE FROM evenements WHERE id=? AND commune=?", (ident, slug))
+                    journal(c, a["email"], "événement supprimé", f"{slug} {ident}")
                 publier(t)
                 return self.envoyer(200, {"ok": True})
         if quoi == "masques" and methode == "POST":
