@@ -159,11 +159,23 @@ class SuivreLesChemins(unittest.TestCase):
         self.assertEqual(r["routes"], ["D 1005 (520 m)", "D 35 (120 m)"])  # D 78 : moins de 30 m, ignorée
         self.assertEqual(len(r["coords"]), 2)  # 200 points alignés → 2
 
-    def test_mixte_suit_les_chemins_a_pied(self):
+    def test_mixte_suit_les_chemins_a_velo(self):
         coords = ligne(ORNEX, 500, 5)
         with mock.patch.object(S.urllib.request, "urlopen", return_value=self.reponse(coords, [])) as u:
             S.suivre_chemins({"usage": "mixte", "a": coords[0], "b": coords[-1]}, CTX)
-        self.assertIn("routed-foot", u.call_args[0][0].full_url)
+        self.assertIn("routed-bike", u.call_args[0][0].full_url)
+
+    def test_moteur_du_territoire(self):
+        coords = ligne(ORNEX, 500, 5)
+        with mock.patch.dict(S.CHEMINS, {"paysdegex": {"pied": "http://chemins-pied:5000/", "velo": "http://chemins-velo:5000"}}):
+            for usage, attendu in (("pied", "http://chemins-pied:5000/route/v1/foot/"), ("velo", "http://chemins-velo:5000/route/v1/bike/")):
+                with mock.patch.object(S.urllib.request, "urlopen", return_value=self.reponse(coords, [])) as u:
+                    S.suivre_chemins({"usage": usage, "a": coords[0], "b": coords[-1]}, dict(CTX, territoire="paysdegex"))
+                self.assertTrue(u.call_args[0][0].full_url.startswith(attendu), u.call_args[0][0].full_url)
+            # territoire sans moteur : serveur public
+            with mock.patch.object(S.urllib.request, "urlopen", return_value=self.reponse(coords, [])) as u:
+                S.suivre_chemins({"usage": "pied", "a": coords[0], "b": coords[-1]}, dict(CTX, territoire="coqueligo"))
+            self.assertIn("routing.openstreetmap.de/routed-foot/route/v1/foot/", u.call_args[0][0].full_url)
 
     def test_point_loin_de_tout_chemin(self):
         coords = ligne(ORNEX, 500, 5)
