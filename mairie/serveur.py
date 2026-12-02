@@ -242,7 +242,8 @@ def contexte(slug):
     arrets = sorted({s["name"] for s in w.get("stops", [])} | set(e.get("poles", [])))
     osm = [{"cle": cle_lieu(p[0], p[4], p[5]), "nom": p[0], "cat": p[1], "type": p[2], "lat": p[4], "lon": p[5]}
            for p in pois.get("pois", []) if p[3] == e["nom"]]
-    return {"slug": slug, "nom": e["nom"], "territoire": t, "reseau": net.get("tenant", {}).get("name", t),
+    # « commune_ban » : nom de la commune pour la Base adresse nationale (« Ma Commune », l'encart de démonstration, est à Annonay)
+    return {"slug": slug, "nom": e["nom"], "commune_ban": e.get("commune_osm") or e["nom"], "territoire": t, "reseau": net.get("tenant", {}).get("name", t),
             "bbox": net.get("tenant", {}).get("bbox", [-180, -90, 180, 90]), "center": net.get("tenant", {}).get("center"),
             "lignes": lignes, "lignes_codes": {l["code"] for l in lignes}, "arrets": arrets, "arrets_noms": set(arrets),
             "osm": osm, "categories": pois.get("categories", [])}

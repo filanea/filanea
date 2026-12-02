@@ -188,3 +188,13 @@ pre.m-code { background: #14201f; color: #e6efed; padding: 14px; border-radius: 
   h1 { font-size: 24px; }
 }
 @media (prefers-reduced-motion: reduce) { .m-statut { transition: none; } }
+
+/* Champ adresse et ses suggestions */
+.m-adr { position: relative; }
+.m-adr > label { font-weight: 600; font-size: 14px; }
+.m-sugg { position: absolute; z-index: 5; top: 100%; left: 0; right: 0; margin: 4px 0 0; padding: 4px 0; list-style: none;
+  background: var(--surface); border: 1px solid var(--line-strong); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.12); max-height: 260px; overflow-y: auto; }
+.m-sugg [role=option] { padding: 10px 14px; cursor: pointer; font-size: 15px; }
+.m-sugg [role=option] span { color: var(--muted); font-size: 13px; }
+.m-sugg [role=option]:hover, .m-sugg [role=option][aria-selected=true] { background: var(--brand-soft); }
+.m-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
