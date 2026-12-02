@@ -6,7 +6,8 @@ import './mairie.css'
 type Commune = { slug: string; nom: string; territoire: string }
 type Moi = { email: string; nom: string; communes: Commune[] }
 type Ligne = { code: string; nom: string; couleur: string; texte: string }
-type Contexte = { slug: string; nom: string; commune_ban: string; territoire: string; reseau: string; bbox: number[]; center: [number, number] | null; lignes: Ligne[]; arrets: string[]; categories: { id: string; label: string }[] }
+type Contexte = { slug: string; nom: string; commune_ban: string; territoire: string; reseau: string; bbox: number[]; center: [number, number] | null; lignes: Ligne[]; arrets: string[]; categories: { id: string; label: string }[]; evt_categories: { id: string; label: string }[] }
+type Evenement = { id?: string; titre: string; texte: string; cat: string; debut: string; fin: string; heure_debut: string; heure_fin: string; lieu: string; adresse: string; lat: number; lon: number; prix: string; lien: string; publie: boolean; modifie?: string }
 type Message = { id?: string; titre: string; texte: string; debut: string; fin: string; gravite: 'info' | 'perturbation'; lignes: string[]; arrets: string[]; lien: string; modifie?: string; auteur?: string }
 type Lieu = { id?: string; nom: string; cat: string; lat: number; lon: number; adresse: string; horaires: string; tel: string; web: string }
 type Osm = { cle: string; nom: string; cat: string; type: string; lat: number; lon: number; masque: boolean }
@@ -38,6 +39,7 @@ const ICONES: Record<string, string> = {
   click: 'M9 9l11 4-5 2-2 5-4-11ZM5 3v3M3 5h3M3.5 9.5 5 8M9.5 3.5 8 5',
   percent: 'M19 5 5 19M7 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm10 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z',
   info: 'M12 16v-4m0-4h.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
+  agenda: 'M8 3v4m8-4v4M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm3 8h2m4 0h2m-8 4h2',
 }
 const ic = (n: string, cls = '') => `<svg class="ic${cls ? ' ' + cls : ''}" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONES[n]}"/></svg>`
 const vide = (n: string, t: string) => `<div class="m-empty">${ic(n, 'lg')}<span>${t}</span></div>`
@@ -103,7 +105,7 @@ function connexion(info?: string) {
 let moi: Moi
 let commune: Commune
 let ctx: Contexte
-let onglet: 'messages' | 'lieux' | 'parcours' | 'stats' | 'encart' = 'messages'
+let onglet: 'messages' | 'lieux' | 'evenements' | 'parcours' | 'stats' | 'encart' = 'messages'
 
 async function demarrer() {
   const m = location.hash.match(/jeton=([A-Za-z0-9_-]+)/)
@@ -137,7 +139,7 @@ async function charger() {
 }
 
 function rendre() {
-  const tabs: [typeof onglet, string, string][] = [['messages', 'Messages', 'alert'], ['lieux', 'Lieux utiles', 'pin'], ['parcours', 'Parcours', 'trace'], ['stats', 'Statistiques', 'chart'], ['encart', 'Encart', 'code']]
+  const tabs: [typeof onglet, string, string][] = [['messages', 'Messages', 'alert'], ['lieux', 'Lieux utiles', 'pin'], ['evenements', 'Événements', 'agenda'], ['parcours', 'Parcours', 'trace'], ['stats', 'Statistiques', 'chart'], ['encart', 'Encart', 'code']]
   const n = ctx.lignes.length
   app.innerHTML = `
     <section class="m-hero" aria-labelledby="t-commune">
@@ -164,7 +166,7 @@ function rendre() {
   })
   const vue = $('#m-vue')
   app.classList.toggle('large', onglet === 'parcours')
-  ;({ messages: vueMessages, lieux: vueLieux, parcours: vueDessin, stats: vueStats, encart: vueEncart })[onglet](vue)
+  ;({ messages: vueMessages, lieux: vueLieux, evenements: vueEvenements, parcours: vueDessin, stats: vueStats, encart: vueEncart })[onglet](vue)
 }
 
 let dessin: typeof import('./mairieParcours') | null = null
@@ -354,6 +356,114 @@ function champAdresse(vue: HTMLElement, f: HTMLFormElement) {
       if (sugg[0]) placer(sugg[0]); else geo.textContent = introuvable()
     } catch { geo.textContent = 'Service d\'adresses indisponible, réessayez.' }
   }
+}
+
+// ------------------------------------------------------------------ événements
+
+/** « sam. 14 juin, 14 h 30 – 18 h » ; « du ven. 13 au dim. 15 juin » */
+function quandEvt(e: Evenement) {
+  const h = (x: string) => x.replace(':', ' h ').replace(/ h 00$/, ' h')
+  if (e.fin !== e.debut) return `du ${fmtDate(e.debut)} au ${fmtDate(e.fin)}${e.heure_debut ? `, à partir de ${h(e.heure_debut)}` : ''}`
+  return `${fmtDate(e.debut)}${e.heure_debut ? `, ${h(e.heure_debut)}${e.heure_fin ? ` – ${h(e.heure_fin)}` : ''}` : ''}`
+}
+
+async function vueEvenements(vue: HTMLElement, edition?: Evenement) {
+  const [{ evenements }, lieux] = await Promise.all([
+    api<{ evenements: Evenement[] }>(`/communes/${commune.slug}/evenements`),
+    api<{ ajouts: Lieu[]; osm: Osm[] }>(`/communes/${commune.slug}/lieux`).catch(() => ({ ajouts: [] as Lieu[], osm: [] as Osm[] })),
+  ])
+  // lieux proposés : ceux ajoutés par la mairie, puis ceux d'OpenStreetMap, sans doublon de nom
+  const choix: { nom: string; lat: number; lon: number; adresse: string }[] = []
+  for (const l of [...lieux.ajouts.map(l => ({ nom: l.nom, lat: l.lat, lon: l.lon, adresse: l.adresse })), ...lieux.osm.filter(o => !o.masque).map(o => ({ nom: o.nom, lat: o.lat, lon: o.lon, adresse: '' }))])
+    if (!choix.some(c => c.nom === l.nom)) choix.push(l)
+  choix.sort((a, b) => a.nom.localeCompare(b.nom, 'fr'))
+  const catLabel = (c: string) => ctx.evt_categories.find(x => x.id === c)?.label ?? c
+  const avenir = evenements.filter(e => e.fin >= auj()), passes = evenements.filter(e => e.fin < auj()).reverse().slice(0, 10)
+  const item = (e: Evenement) => {
+    const [cls, lab] = !e.publie ? ['off', 'Brouillon'] : e.debut <= auj() && e.fin >= auj() ? ['ok', 'Aujourd’hui'] : e.fin < auj() ? ['off', 'Passé'] : ['', 'Publié']
+    return `<li class="m-item"><div class="t"><span class="m-badge ${cls}">${lab}</span><span class="m-badge">${esc(catLabel(e.cat))}</span>
+      <strong>${esc(e.titre)}</strong><span class="m-small m-muted">${esc(quandEvt(e))} · ${esc(e.lieu)}${e.prix ? ' · ' + esc(e.prix) : ''}</span></div>
+      <div class="m-actions"><button class="m-btn small" data-edit="${e.id}">Modifier</button>${e.fin < auj() ? `<button class="m-btn small" data-copie="${e.id}">Reprendre</button>` : ''}<button class="m-btn small danger" data-del="${e.id}">Supprimer</button></div></li>`
+  }
+  vue.innerHTML = `
+    <p class="m-intro">Les événements apparaissent sur la carte de l'application et dans sa liste « À venir », avec l'itinéraire pour s'y rendre en bus, à pied ou à vélo. Ils disparaissent d'eux-mêmes une fois terminés.</p>
+    <section class="m-card" aria-labelledby="t-evt">
+      <h2 id="t-evt">${edition?.id ? 'Modifier l’événement' : 'Nouvel événement'}</h2>
+      <form id="f-evt">
+        <div class="m-row">
+          <label class="m-field"><span>Titre <small>(90 caractères au plus)</small></span><input type="text" name="titre" maxlength="90" required placeholder="Ex. : Fête de la musique" /></label>
+          <label class="m-field"><span>Catégorie</span><select name="cat" required>${ctx.evt_categories.map(c => `<option value="${esc(c.id)}">${esc(c.label)}</option>`).join('')}</select></label>
+        </div>
+        <div class="m-row">
+          <label class="m-field"><span>Date</span><input type="date" name="debut" required /></label>
+          <label class="m-field"><span>Heure de début <small>(facultatif)</small></span><input type="time" name="heure_debut" /></label>
+          <label class="m-field"><span>Heure de fin <small>(facultatif)</small></span><input type="time" name="heure_fin" /></label>
+        </div>
+        <label class="m-check"><input type="checkbox" id="plusieurs" /> Sur plusieurs jours</label>
+        <label class="m-field" id="champ-fin" hidden><span>Dernier jour</span><input type="date" name="fin" /></label>
+        <fieldset><legend>Où ?</legend>
+          <label class="m-field"><span>Choisir un lieu de la commune <small>(facultatif)</small></span><select id="lieu-choix"><option value="">— Autre lieu : saisir le nom et l'adresse —</option>${choix.map((c, i) => `<option value="${i}">${esc(c.nom)}</option>`).join('')}</select></label>
+          <label class="m-field"><span>Nom du lieu</span><input type="text" name="lieu" maxlength="90" required placeholder="Ex. : Salle René Lavergne" /></label>
+          <div class="m-field m-adr"><label for="adresse">Adresse <small>(à ${esc(ctx.nom)} : choisissez une suggestion)</small></label>
+            <input type="text" id="adresse" name="adresse" maxlength="160" placeholder="Ex. : 12 rue de Genève" autocomplete="off"
+              role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="adr-liste" aria-describedby="geo" />
+            <ul id="adr-liste" class="m-sugg" role="listbox" aria-label="Adresses suggérées" hidden></ul>
+            <span id="adr-nb" class="m-sr" aria-live="polite"></span></div>
+          <div class="m-actions" style="margin-top:0"><button class="m-btn small" type="button" id="b-geo">Trouver la position</button><span id="geo" class="m-geo" aria-live="polite"></span></div>
+          <input type="hidden" name="lat" /><input type="hidden" name="lon" />
+        </fieldset>
+        <label class="m-field"><span>Description <small>(facultatif, 600 caractères au plus)</small></span><textarea name="texte" maxlength="600" placeholder="Ex. : concerts dans le parc, buvette, animations pour les enfants."></textarea></label>
+        <div class="m-row">
+          <label class="m-field"><span>Tarif <small>(facultatif)</small></span><input type="text" name="prix" maxlength="60" placeholder="Ex. : Gratuit · 5 € · Sur inscription" /></label>
+          <label class="m-field"><span>Lien <small>(facultatif, https://)</small></span><input type="url" name="lien" placeholder="https://…" /></label>
+        </div>
+        <div class="m-actions"><button class="m-btn primary" type="submit" data-publier="1">${ic('check')}Publier</button><button class="m-btn" type="submit" data-publier="0">Enregistrer en brouillon</button>${edition ? '<button class="m-btn" type="button" id="b-annuler">Annuler</button>' : ''}</div>
+      </form>
+    </section>
+    <h2>À venir <span class="m-count">${avenir.length}</span></h2>
+    ${avenir.length ? `<ul class="m-list m-card">${avenir.map(item).join('')}</ul>` : vide('agenda', 'Aucun événement à venir. Fête, marché, concert, réunion publique ? Ajoutez-le ci-dessus : il apparaîtra sur la carte avec l’itinéraire pour s’y rendre.')}
+    ${passes.length ? `<h2>Passés <span class="m-count">${passes.length}</span></h2><ul class="m-list m-card">${passes.map(item).join('')}</ul>` : ''}`
+  const f = $<HTMLFormElement>('#f-evt', vue)
+  const el = (n: string) => f.elements.namedItem(n) as HTMLInputElement
+  const plusieurs = $<HTMLInputElement>('#plusieurs', vue), champFin = $('#champ-fin', vue)
+  const majFin = () => { champFin.hidden = !plusieurs.checked; el('fin').required = plusieurs.checked; if (plusieurs.checked && !el('fin').value) el('fin').value = el('debut').value }
+  plusieurs.onchange = majFin
+  if (edition) {
+    for (const k of ['titre', 'texte', 'cat', 'debut', 'heure_debut', 'heure_fin', 'lieu', 'adresse', 'prix', 'lien'] as const) el(k).value = edition[k]
+    el('fin').value = edition.fin; plusieurs.checked = edition.fin !== edition.debut
+    if (edition.lat) { el('lat').value = String(edition.lat); el('lon').value = String(edition.lon); $('#geo', vue).textContent = `Position : ${edition.lat.toFixed(5)}, ${edition.lon.toFixed(5)}` }
+    f.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  } else el('debut').value = auj()
+  majFin()
+  champAdresse(vue, f)
+  $<HTMLSelectElement>('#lieu-choix', vue).onchange = ev => {
+    const c = choix[Number((ev.target as HTMLSelectElement).value)]
+    if (!c) return
+    el('lieu').value = c.nom; el('adresse').value = c.adresse; el('lat').value = String(c.lat); el('lon').value = String(c.lon)
+    $('#geo', vue).innerHTML = `Position : ${esc(c.nom)} · <a href="https://www.openstreetmap.org/?mlat=${c.lat}&mlon=${c.lon}#map=18/${c.lat}/${c.lon}" target="_blank" rel="noopener">vérifier sur la carte</a>`
+  }
+  const annuler = $('#b-annuler', vue); if (annuler) annuler.onclick = () => vueEvenements(vue)
+  f.onsubmit = async ev => {
+    ev.preventDefault()
+    const publie = (ev.submitter as HTMLButtonElement | null)?.dataset.publier !== '0'
+    if (!el('lat').value) { statut('Indiquez où a lieu l’événement : choisissez un lieu de la commune, ou une adresse dans les suggestions.'); el('adresse').focus(); return }
+    const fd = new FormData(f)
+    const v = (k: string) => String(fd.get(k) ?? '').trim()
+    const body = { titre: v('titre'), texte: v('texte'), cat: v('cat'), debut: v('debut'), fin: plusieurs.checked ? v('fin') : v('debut'), heure_debut: v('heure_debut'), heure_fin: v('heure_fin'),
+      lieu: v('lieu'), adresse: v('adresse'), lat: Number(v('lat')), lon: Number(v('lon')), prix: v('prix'), lien: v('lien'), publie }
+    try {
+      await api(`/communes/${commune.slug}/evenements${edition?.id ? '/' + edition.id : ''}`, { method: edition?.id ? 'PUT' : 'POST', body })
+      statut(publie ? `« ${body.titre} » est publié : visible dans une minute au plus.` : `« ${body.titre} » est enregistré en brouillon.`)
+      vueEvenements(vue)
+    } catch (err) { statut((err as Error).message) }
+  }
+  $$('[data-edit]', vue).forEach(b => (b.onclick = () => vueEvenements(vue, evenements.find(e => e.id === b.dataset.edit))))
+  // reprendre un événement passé (marché, fête annuelle) : même fiche, nouvelle date à choisir
+  $$('[data-copie]', vue).forEach(b => (b.onclick = () => { const e = evenements.find(x => x.id === b.dataset.copie)!; vueEvenements(vue, { ...e, id: undefined, debut: auj(), fin: auj(), publie: false }) }))
+  $$('[data-del]', vue).forEach(b => (b.onclick = async () => {
+    if (!confirm('Supprimer cet événement ?')) return
+    try { await api(`/communes/${commune.slug}/evenements/${b.dataset.del}`, { method: 'DELETE' }); statut('Événement supprimé.'); vueEvenements(vue) } catch (err) { statut((err as Error).message) }
+  }))
 }
 
 // ------------------------------------------------------------------ lieux utiles

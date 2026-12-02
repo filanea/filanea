@@ -4,7 +4,7 @@ import { Map as MLMap, LngLatBounds, type GeoJSONSource, type LngLatBoundsLike, 
 import type * as GeoJSON from 'geojson'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { distinctRoutes, hoursLabel, stationLabel, type Kind, type Network, type Parcours, type Poi, type Pois } from './net'
+import { distinctRoutes, hoursLabel, stationLabel, type Evenement, type Kind, type Network, type Parcours, type Poi, type Pois } from './net'
 import type { Journey } from './router'
 import { Icon, Pill } from './ui'
 import { loadShapes, rideGeometry } from './geometry'
@@ -27,7 +27,7 @@ export interface MapProps {
   /** Fond de carte : plan (OSM vectoriel), satellite (IGN) ou vélo (CyclOSM). */
   basemap: Basemap
   /** Types de lignes visibles sur la carte, 'gares' pour les gares SNCF, 'lieux' pour les lieux utiles. */
-  kinds: (Kind | 'gares' | 'lieux' | 'parcours')[]
+  kinds: (Kind | 'gares' | 'lieux' | 'parcours' | 'evenements')[]
   /** Lieux utiles (OpenStreetMap), affichés quand 'lieux' est dans kinds. */
   pois: Pois | null
   /** « Y aller » depuis la fiche d'un lieu. */
@@ -35,6 +35,10 @@ export interface MapProps {
   parcours: Parcours[]
   parcoursId: string | null
   onParcours: (id: string) => void
+  /** Événements des mairies, affichés quand 'evenements' est dans kinds (celui qui est ouvert, toujours). */
+  evenements: Evenement[]
+  evenementId: string | null
+  onEvenement: (id: string) => void
   /** Catégories de lieux masquées (légende). */
   poiHidden: string[]
 }
@@ -102,6 +106,23 @@ function arrowImage(px = 48) {
   return g.getImageData(0, 0, px, px)
 }
 
+/** Pastille d'un événement : calendrier blanc sur fond framboise. */
+function evenementImage(px = 56) {
+  const c = document.createElement('canvas')
+  c.width = c.height = px
+  const g = c.getContext('2d')!
+  const r = px * 0.44
+  g.beginPath(); g.arc(px / 2, px / 2, r, 0, Math.PI * 2); g.fillStyle = '#be185d'; g.fill()
+  g.lineWidth = px * 0.06; g.strokeStyle = '#ffffff'; g.stroke()
+  const [x, y, w, h] = [px * 0.3, px * 0.33, px * 0.4, px * 0.34]
+  g.lineWidth = px * 0.055; g.lineJoin = 'round'; g.lineCap = 'round'
+  g.strokeRect(x, y, w, h)
+  g.beginPath(); g.moveTo(x, y + h * 0.33); g.lineTo(x + w, y + h * 0.33)
+  g.moveTo(x + w * 0.28, y - px * 0.05); g.lineTo(x + w * 0.28, y + px * 0.04)
+  g.moveTo(x + w * 0.72, y - px * 0.05); g.lineTo(x + w * 0.72, y + px * 0.04); g.stroke()
+  return g.getImageData(0, 0, px, px)
+}
+
 /** Opacité des tracés selon leur type (réutilisée pour les flèches). */
 const KIND_OPACITY: any = ['match', ['get', 'kind'], 'scolaire', 0.3, 'region', 0.35, 'train', 0.7, 0.9]
 
@@ -114,6 +135,8 @@ export function MapView(props: MapProps) {
   onPlace.current = props.onPlace
   const onParcours = useRef(props.onParcours)
   onParcours.current = props.onParcours
+  const onEvenement = useRef(props.onEvenement)
+  onEvenement.current = props.onEvenement
   const parcoursFitted = useRef<string | null>(null)
   const onReady = useRef(props.onReady)
   onReady.current = props.onReady
@@ -172,6 +195,7 @@ export function MapView(props: MapProps) {
       }
       m.addSource('pois', { type: 'geojson', data: EMPTY })
       m.addSource('parcours', { type: 'geojson', data: EMPTY })
+      m.addSource('evenements', { type: 'geojson', data: EMPTY })
       m.addSource('journey', { type: 'geojson', data: EMPTY })
       m.addSource('user', { type: 'geojson', data: EMPTY })
 
@@ -262,6 +286,10 @@ export function MapView(props: MapProps) {
         paint: {} })
       m.addLayer({ id: 'journey-stops', type: 'circle', source: 'journey', filter: ['==', ['geometry-type'], 'Point'],
         paint: { 'circle-radius': 6, 'circle-color': '#ffffff', 'circle-stroke-width': 3, 'circle-stroke-color': ['get', 'color'] } })
+      // événements : au-dessus du réseau et des lieux, sous la position de l'utilisateur
+      m.addImage('filanea-evenement', evenementImage(), { pixelRatio: 2 })
+      m.addLayer({ id: 'evenements', type: 'symbol', source: 'evenements',
+        layout: { 'icon-image': 'filanea-evenement', 'icon-size': ['case', ['get', 'sel'], 1.3, 1], 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'symbol-sort-key': ['case', ['get', 'sel'], 1, 0] } })
       m.addLayer({ id: 'user-halo', type: 'circle', source: 'user', paint: { 'circle-radius': 18, 'circle-color': '#2563eb', 'circle-opacity': 0.15 } })
       m.addLayer({ id: 'user', type: 'circle', source: 'user',
         paint: { 'circle-radius': 7, 'circle-color': ['case', ['get', 'simulated'], '#9ca3af', '#2563eb'], 'circle-stroke-color': '#fff', 'circle-stroke-width': 2.5 } })
@@ -272,6 +300,8 @@ export function MapView(props: MapProps) {
         const st = m.getLayer('stations') && m.getLayoutProperty('stations', 'visibility') !== 'none'
           ? m.queryRenderedFeatures([[x - 9, y - 9], [x + 9, y + 9]], { layers: ['stations'] })[0] : undefined
         if (st) { setHover({ x, y, items: [], pinned: true, station: st.properties!.i as number }); return }
+        const evt = m.queryRenderedFeatures([[x - 10, y - 10], [x + 10, y + 10]], { layers: ['evenements'] })[0]
+        if (evt) { setHover(null); onEvenement.current(evt.properties!.id as string); return }
         const place = m.queryRenderedFeatures([[x - 6, y - 6], [x + 6, y + 6]], { layers: ['places'] })[0]
         if (place) { setHover(null); onPlace.current(place.properties!.i as number); return }
         const poi = m.getLayoutProperty('pois', 'visibility') !== 'none'
@@ -292,6 +322,7 @@ export function MapView(props: MapProps) {
           const st = m.getLayoutProperty('stations', 'visibility') !== 'none'
             ? m.queryRenderedFeatures([[x - 8, y - 8], [x + 8, y + 8]], { layers: ['stations'] })[0] : undefined
           if (st) { m.getCanvas().style.cursor = 'pointer'; setHover({ x, y, items: [], pinned: false, station: st.properties!.i as number }); return }
+          if (m.queryRenderedFeatures([[x - 9, y - 9], [x + 9, y + 9]], { layers: ['evenements'] }).length) { m.getCanvas().style.cursor = 'pointer'; setHover(null); return }
           const onPlaceHit = m.queryRenderedFeatures([[x - 5, y - 5], [x + 5, y + 5]], { layers: ['places'] }).length > 0
           const poi = !onPlaceHit && m.getLayoutProperty('pois', 'visibility') !== 'none'
             ? m.queryRenderedFeatures([[x - 6, y - 6], [x + 6, y + 6]], { layers: ['pois'] })[0] : undefined
@@ -362,7 +393,7 @@ export function MapView(props: MapProps) {
       const m = map.current!
       const r = props.previewRoute ?? props.highlightRoute ?? -1
       // la puce « Trains » ('gares') pilote à la fois les gares et les lignes TER
-      const lineKinds = props.kinds.filter((k): k is Kind => k !== 'gares' && k !== 'lieux' && k !== 'parcours').concat(props.kinds.includes('gares') ? ['train'] : [])
+      const lineKinds = props.kinds.filter((k): k is Kind => k !== 'gares' && k !== 'lieux' && k !== 'parcours' && k !== 'evenements').concat(props.kinds.includes('gares') ? ['train'] : [])
       for (const l of ['pois', 'pois-label']) m.setLayoutProperty(l, 'visibility', props.kinds.includes('lieux') ? 'visible' : 'none')
       const kinds = ['literal', lineKinds] as any
       const vis = props.kinds.includes('gares') ? 'visible' : 'none'
@@ -461,6 +492,15 @@ export function MapView(props: MapProps) {
       parcoursFitted.current = sel
     })
   }, [props.parcours, props.parcoursId, props.kinds.join(',')])
+
+  // événements : ceux à venir si le filtre « Agenda » est actif, celui qui est ouvert dans tous les cas
+  useEffect(() => {
+    whenReady(() => {
+      const sel = props.evenementId
+      ;(map.current!.getSource('evenements') as GeoJSONSource).setData({ type: 'FeatureCollection', features: props.evenements.filter(e => e.id === sel || props.kinds.includes('evenements'))
+        .map(e => ({ type: 'Feature', properties: { id: e.id, sel: e.id === sel }, geometry: { type: 'Point', coordinates: [e.lon, e.lat] } })) })
+    })
+  }, [props.evenements, props.evenementId, props.kinds.join(',')])
 
   // fond de carte
   useEffect(() => {
