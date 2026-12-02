@@ -344,7 +344,8 @@ def suivre_chemins(d, ctx):
         raise Refus(502, "calcul du chemin indisponible")
     if max(ecarts) > 80 or len(coords) < 2:
         raise Refus(422, "aucun chemin connu à cet endroit")
-    return {"coords": coords, "routes": [f"{k} ({round(m / 10) * 10:.0f} m)" for k, m in refs.items() if m >= 30]}
+    # simplifié dès maintenant (comme à l'enregistrement) : un long parcours tient dans la limite d'envoi de 64 Ko
+    return {"coords": simplifier(coords), "routes": [f"{k} ({round(m / 10) * 10:.0f} m)" for k, m in refs.items() if m >= 30]}
 
 
 def contexte(slug):
