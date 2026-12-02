@@ -42,6 +42,7 @@
       "url": "https://data.opentransportdata.swiss/dataset/timetable-2027-gtfs2020/permalink",
       "page": "https://data.opentransportdata.swiss/fr/dataset/timetable-2027-gtfs2020",
       "licence": "opentransportdata.swiss (usage libre, source à citer)",
+      "credit": "TPG, horaire national suisse (opentransportdata.swiss)",
       "extract": {
         "sources": ["https://data.opentransportdata.swiss/dataset/timetable-2026-gtfs2020/permalink", "https://data.opentransportdata.swiss/dataset/timetable-2027-gtfs2020/permalink"],
         "lat": 46.27, "lon": 6.099, "radius_km": 20,
@@ -54,21 +55,21 @@
       }
     },
     {
-      "id": "region", "kind": "region", "name": "Cars Région (agrégat Oùra)",
+      "id": "region", "credit": "Région Auvergne-Rhône-Alpes, agrégat Oùra (ODbL)", "kind": "region", "name": "Cars Région (agrégat Oùra)",
       "url": "https://www.data.gouv.fr/api/1/datasets/r/231acea2-40cf-4c06-b2eb-646274e0b853",
       "page": "https://transport.data.gouv.fr/datasets/agregat-oura",
       "licence": "ODbL",
       "filter": { "exclude_agency_contains": ["transports publics genevois"], "serving_radius_km": 12 }
     },
     {
-      "id": "train", "kind": "train", "name": "TER (SNCF) en correspondance",
+      "id": "train", "credit": "SNCF Open Data (ODbL)", "kind": "train", "name": "TER (SNCF) en correspondance",
       "url": "https://www.data.gouv.fr/api/1/datasets/r/9ae758ec-cd7a-40cd-a890-bb3963224942",
       "page": "https://transport.data.gouv.fr/datasets/horaires-sncf",
       "licence": "ODbL",
       "filter": { "stop_id_contains": "OCETrain TER-", "near_existing_stops_m": 500 }
     },
     {
-      "id": "train-ch", "kind": "train", "name": "Trains suisses (CFF) en correspondance",
+      "id": "train-ch", "credit": "CFF, horaire national suisse (opentransportdata.swiss)", "kind": "train", "name": "Trains suisses (CFF) en correspondance",
       "url": "https://data.opentransportdata.swiss/dataset/timetable-2026-gtfs2020/permalink",
       "page": "https://data.opentransportdata.swiss/fr/dataset/timetable-2026-gtfs2020",
       "licence": "opentransportdata.swiss (usage libre, source à citer)",
@@ -94,7 +95,7 @@
     "Accessibilité des arrêts : non renseignée.",
     "Couleurs des lignes : absentes du flux, couleurs indicatives choisies pour l'affichage."
   ],
-  "credits": "Bus : Pays de Gex Agglo / TPG (Licence Ouverte). Cars Région : agrégat Oùra (ODbL). Trains : SNCF Open Data (ODbL).",
+  "credits": "Bus TPG : horaire national suisse (opentransportdata.swiss). Cars Région : agrégat Oùra (ODbL). Trains : SNCF Open Data (ODbL) et horaire national suisse (opentransportdata.swiss).",
   "links": {
     "tickets": "https://www.tpg.ch/fr/tarifs-titres-de-transport",
     "website": "https://www.paysdegexagglo.fr/",
