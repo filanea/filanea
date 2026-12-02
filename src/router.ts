@@ -342,12 +342,13 @@ function shift(j: Journey, base: number): Journey {
  */
 export function planArriveBy(net: Network, origin: Point, dest: Point, date: string, deadline: number, opt: RouterOptions): PlanResult {
   const maxWalk = opt.maxWalk ?? 1200
+  const walk = arriveByWalk(origin, dest, deadline)
   for (const span of [3, 8, 16]) {
     const t0 = Math.max(0, deadline - span * 3600)
     const { conns, tripDates } = getConnections(net, date, opt)
     const found: Journey[] = []
     const seen = new Set<string>()
-    let t = t0
+    let t = t0, aPied = false
     for (let k = 0; k < 40; k++) {
       const j = scan(net, conns, tripDates, origin, dest, t, maxWalk, false)
       if (!j || j.arr > deadline) {
@@ -359,19 +360,25 @@ export function planArriveBy(net: Network, origin: Point, dest: Point, date: str
         t = first.dep + 60
         continue
       }
+      // trajet à pied seulement : à partir de t, marcher est le plus rapide ; aucun bus plus tardif ne fera mieux
+      const ride = j.legs.find(l => l.type === 'ride')
+      if (!ride) { aPied = true; break }
       if (!seen.has(j.key)) { seen.add(j.key); found.push(j) }
-      t = j.legs.find(l => l.type === 'ride')!.dep + 60
+      t = ride.dep + 60
     }
     if (found.length) {
       const PER_TRANSFER = 20 * 60
       // à arrivée garantie, on préfère partir tard et avec peu de correspondances
-      const kept = found.filter(j => !found.some(o => o !== j && o.dep >= j.dep && o.transfers <= j.transfers && (o.dep > j.dep || o.transfers < j.transfers)))
+      // une option qui part avant la marche directe (elle aussi à l'heure) ne sert à rien
+      const kept = found.filter(j => !(walk && walk.dep >= j.dep))
+        .filter((j, _, all) => !all.some(o => o !== j && o.dep >= j.dep && o.transfers <= j.transfers && (o.dep > j.dep || o.transfers < j.transfers)))
         .sort((a, b) => (b.dep - PER_TRANSFER * b.transfers) - (a.dep - PER_TRANSFER * a.transfers))
         .slice(0, 4)
-      return { journeys: kept, directWalk: arriveByWalk(origin, dest, deadline), notes: [] }
+      if (kept.length || walk) return { journeys: kept, directWalk: walk, notes: [] }
     }
+    // la marche suffit : chercher des bus encore plus tôt ne donnerait que des options inutiles (bus de nuit…)
+    if (aPied) break
   }
-  const walk = arriveByWalk(origin, dest, deadline)
   return { journeys: [], directWalk: walk, notes: walk ? [] : ["Aucun trajet n'arrive à l'heure demandée ce jour-là."] }
 }
 

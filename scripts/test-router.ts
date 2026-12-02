@@ -81,6 +81,19 @@ for (const [from, to, deadline] of [['Varagnes', 'Roiffieux - Village', 8.5 * 36
   check(r.journeys.every(j => j.arr <= deadline), `trajet arrivant après l'heure demandée (${from} → ${to})`)
 }
 
+// « Arriver avant » entre deux points proches (événement à 500 m) : marche directe, jamais d'erreur
+{
+  const a = net.places[0], b = net.places.find(p => p !== a && distance(a.lat, a.lon, p.lat, p.lon) > 200 && distance(a.lat, a.lon, p.lat, p.lon) < 600)!
+  let ok = true
+  try {
+    const deadline0 = 14 * 3600
+    const r = planArriveBy(net, { lat: a.lat, lon: a.lon, label: a.name }, { lat: b.lat, lon: b.lon, label: b.name }, DATE, deadline0, { includeScolaire: false, includeTad: true, now })
+    check(!!r.directWalk || r.journeys.length > 0, `« arriver avant » à pied : aucune option (${a.name} → ${b.name})`)
+    check(r.journeys.every(j => j.dep > deadline0 - 3 * 3600 && (!r.directWalk || j.dep > r.directWalk.dep)), `« arriver avant » à pied : bus parti trop tôt (${a.name} → ${b.name})`)
+  } catch (e) { ok = false; console.log('  ', e) }
+  check(ok, `« arriver avant » entre deux points proches : erreur (${a.name} → ${b.name})`)
+}
+
 // --- trains en correspondance
 for (const st of net.stations) {
   // sur 7 jours à partir du début de la fenêtre : certaines gares n'ont qu'une desserte ponctuelle (Saint-Péray)
