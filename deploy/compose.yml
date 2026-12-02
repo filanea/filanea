@@ -46,6 +46,8 @@ services:
       ORIGIN: https://app.filanea.fr
       MAIL: msmtp
       BRAND_FILE: /maillage/depot/demonstrateur/brand.json
+      # moteurs de calcul des chemins de l'éditeur de parcours, par territoire (sinon : serveurs publics de FOSSGIS)
+      CHEMINS: '{"paysdegex": {"pied": "http://maillage-chemins-pied:5000", "velo": "http://maillage-chemins-velo:5000"}}'
     volumes:
       - ./depot/demonstrateur/mairie:/app:ro
       - ./espace:/espace
@@ -73,6 +75,33 @@ services:
       - ./depot/demonstrateur/tempsreel:/app:ro
       # index temps-reel.json et network.json de chaque territoire (dossier parent : donnees/ est renommé à chaque mise à jour)
       - .:/maillage:ro
+    networks: [interne]
+  # Calcul des chemins à pied et à vélo de l'éditeur de parcours (Pays de Gex + Genève) : joignables seulement par
+  # le service « mairie ». Graphes préparés sur le Mac (pipeline/osrm/osrm.sh prepare-chemins), copiés dans cache/osrm.
+  # Même image que les moteurs du pipeline (format des graphes) ; environ 150 Mo de mémoire chacun.
+  chemins-pied:
+    image: ghcr.io/project-osrm/osrm-backend@sha256:e1929ae2818226284d7ef007329098a30851c11528ab3712bc9c8d68da78278b
+    container_name: maillage-chemins-pied
+    restart: unless-stopped
+    command: ["osrm-routed", "--algorithm", "mld", "--max-viaroute-size", "100", "/data/gex-pied.osrm"]
+    mem_limit: 400m
+    logging:
+      driver: json-file
+      options: { max-size: "5m", max-file: "2" }
+    volumes:
+      - ./cache/osrm:/data:ro
+    networks: [interne]
+  chemins-velo:
+    image: ghcr.io/project-osrm/osrm-backend@sha256:e1929ae2818226284d7ef007329098a30851c11528ab3712bc9c8d68da78278b
+    container_name: maillage-chemins-velo
+    restart: unless-stopped
+    command: ["osrm-routed", "--algorithm", "mld", "--max-viaroute-size", "100", "/data/gex-velo.osrm"]
+    mem_limit: 400m
+    logging:
+      driver: json-file
+      options: { max-size: "5m", max-file: "2" }
+    volumes:
+      - ./cache/osrm:/data:ro
     networks: [interne]
 networks:
   coolify:

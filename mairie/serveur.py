@@ -290,7 +290,17 @@ def valider_evenement(d, ctx):
 
 # ------------------------------------------------------------------ parcours à pied et à vélo
 
-ROUTAGE = {"pied": "https://routing.openstreetmap.de/routed-foot/route/v1/foot/", "velo": "https://routing.openstreetmap.de/routed-bike/route/v1/bike/"}
+# Calcul des chemins : moteurs OSRM à nous par territoire (variable CHEMINS, JSON : {"paysdegex": {"pied": "http://…:5000",
+# "velo": "…"}}, voir compose.yml) ; à défaut, serveurs publics de démonstration de FOSSGIS (usage limité, sans garantie).
+ROUTAGE_PUBLIC = {"pied": "https://routing.openstreetmap.de/routed-foot", "velo": "https://routing.openstreetmap.de/routed-bike"}
+try:
+    CHEMINS = json.loads(os.environ.get("CHEMINS") or "{}")
+except ValueError:
+    CHEMINS = {}
+
+
+def moteur(territoire, profil):
+    return (CHEMINS.get(territoire) or {}).get(profil) or ROUTAGE_PUBLIC[profil]
 MAX_ETAPES, MAX_POINTS, MAX_METRES = 60, 1200, 60000
 
 
@@ -375,10 +385,11 @@ def valider_parcours(d, ctx):
 
 
 def suivre_chemins(d, ctx):
-    """Tracé par les chemins entre deux points (service public OSRM de FOSSGIS), avec les routes numérotées empruntées."""
-    profil = "velo" if d.get("usage") == "velo" else "pied"
+    """Tracé par les chemins entre deux points (moteur OSRM du territoire), avec les routes numérotées empruntées.
+    « Les deux » suit le profil vélo : un chemin praticable à vélo l'est presque toujours à pied, l'inverse non (sentiers)."""
+    profil = "pied" if d.get("usage") == "pied" else "velo"
     a, b = point(d.get("a"), ctx), point(d.get("b"), ctx)
-    url = f"{ROUTAGE[profil]}{a[0]},{a[1]};{b[0]},{b[1]}?overview=full&geometries=geojson&steps=true"
+    url = f"{moteur(ctx.get('territoire'), profil).rstrip('/')}/route/v1/{'foot' if profil == 'pied' else 'bike'}/{a[0]},{a[1]};{b[0]},{b[1]}?overview=full&geometries=geojson&steps=true"
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "filanea-mairie"}), timeout=10) as rep:
             doc = json.loads(rep.read(2_000_000))

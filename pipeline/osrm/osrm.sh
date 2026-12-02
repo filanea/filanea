@@ -7,6 +7,8 @@
 #   pipeline/osrm/osrm.sh start-rail     # serveur rail sur http://localhost:5056
 #   pipeline/osrm/osrm.sh prepare-genf   # graphe bus de la région genevoise (Pays de Gex + Genève, extrait BBBike)
 #   pipeline/osrm/osrm.sh start-genf     # serveur sur http://localhost:5057
+#   pipeline/osrm/osrm.sh prepare-chemins   # graphes à pied et à vélo du même extrait (parcours dessinés par les mairies)
+#   pipeline/osrm/osrm.sh start-chemins     # serveurs sur http://localhost:5058 (à pied) et 5059 (à vélo)
 #   pipeline/osrm/osrm.sh stop
 #
 # Nécessite Docker. Données dans .cache/osrm (non versionné).
@@ -33,7 +35,7 @@ case "${1:-}" in
     echo "OSRM : http://localhost:5055"
     ;;
   stop)
-    docker rm -f "$NAME" "$NAME-rail" "$NAME-genf" 2>/dev/null || true
+    docker rm -f "$NAME" "$NAME-rail" "$NAME-genf" "$NAME-chemins-pied" "$NAME-chemins-velo" 2>/dev/null || true
     ;;
   prepare-rail)
     # même extrait OSM, profil « rail » (voies ferrées) ; lien physique pour un graphe nommé à part
@@ -65,6 +67,26 @@ case "${1:-}" in
       osrm-routed --algorithm mld --max-matching-size 2000 --max-viaroute-size 2000 /data/genf.osrm
     echo "OSRM Genève : http://localhost:5057"
     ;;
+  prepare-chemins)
+    # parcours des mairies (espace mairie, « suivre les chemins ») : profils standard d'OSRM à pied et à vélo,
+    # sur l'extrait Genève (Pays de Gex compris). Graphes « gex-pied » et « gex-velo », servis en permanence sur le VPS.
+    [ -f "$DATA/genf.osm.pbf" ] || curl -L --retry 3 -A "filanea-pipeline/0.1" -o "$DATA/genf.osm.pbf" https://download.bbbike.org/osm/bbbike/Genf/Genf.osm.pbf
+    for m in pied:foot velo:bicycle; do
+      g="gex-${m%%:*}"; profil="${m#*:}"
+      ln -f "$DATA/genf.osm.pbf" "$DATA/$g.osm.pbf"
+      docker run --rm -t -v "$DATA:/data" "$IMAGE" osrm-extract -p "/opt/$profil.lua" "/data/$g.osm.pbf"
+      docker run --rm -t -v "$DATA:/data" "$IMAGE" osrm-partition "/data/$g.osrm"
+      docker run --rm -t -v "$DATA:/data" "$IMAGE" osrm-customize "/data/$g.osrm"
+    done
+    ;;
+  start-chemins)
+    for m in pied:5058 velo:5059; do
+      docker rm -f "$NAME-chemins-${m%%:*}" >/dev/null 2>&1 || true
+      docker run -d --name "$NAME-chemins-${m%%:*}" -p "${m#*:}:5000" -v "$DATA:/data" "$IMAGE" \
+        osrm-routed --algorithm mld "/data/gex-${m%%:*}.osrm" >/dev/null
+    done
+    echo "OSRM chemins : http://localhost:5058 (à pied), http://localhost:5059 (à vélo)"
+    ;;
   *)
-    echo "usage : $0 prepare|start|prepare-rail|start-rail|prepare-genf|start-genf|stop" >&2; exit 1 ;;
+    echo "usage : $0 prepare|start|prepare-rail|start-rail|prepare-genf|start-genf|prepare-chemins|start-chemins|stop" >&2; exit 1 ;;
 esac

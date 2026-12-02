@@ -39,7 +39,7 @@
 .p-etapes li.vide { color: var(--muted); padding-left: 0; }
 .p-etapes small { color: var(--muted); }
 .p-alerte { margin: 12px 0 0; padding: 12px 14px; border-radius: 10px; background: var(--warn-bg); color: var(--warn); font-size: 14px; }
-.p-fin { position: sticky; bottom: -20px; background: var(--surface); padding: 12px 0 14px; margin-bottom: -14px; border-top: 1px solid var(--line); }
+.p-fin { position: sticky; z-index: 2; bottom: -20px; background: var(--surface); padding: 12px 0 14px; margin-bottom: -14px; border-top: 1px solid var(--line); }
 @media (max-width: 560px) {
   .p-outils { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 12px; }
   .p-outils > * { flex: none; }
