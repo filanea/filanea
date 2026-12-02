@@ -1081,7 +1081,8 @@ def main():
         else:
             meta = download(feed["url"], path)
         g = Gtfs(path)
-        rep = {"id": fid, "name": feed["name"], "kind": kind, "licence": feed["licence"],
+        # « credit » : mention courte de la source, reprise par l'encart (sinon : territoire et licence)
+        rep = {"id": fid, "name": feed["name"], "kind": kind, "licence": feed["licence"], "credit": feed.get("credit"),
                "page": feed["page"], "url": feed["url"], "last_modified": meta.get("last_modified"),
                "fixes": Counter(), "checks": {}}
         log(f"== flux {fid}")

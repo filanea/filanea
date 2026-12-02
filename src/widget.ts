@@ -13,6 +13,8 @@ interface WRoute { short: string; long: string; color: string; text: string; kin
 interface WStop { name: string; lat: number; lon: number; deps: [number, number, number, string][] }
 interface WData {
   name: string; generated_at: string; window_start: string; window_days: number; valid_until?: string | null; operator_url?: string | null; territory?: string | null
+  /** mention de la source de chaque flux affiché (encarts construits depuis décembre 2026) */
+  sources?: string[]
   routes: WRoute[]; services: string[]; stops: WStop[]
   /** lieux de la commune (OpenStreetMap) : [nom, catégorie, type, lat, lon] */
   lieux?: [string, string, string, number, number][]
@@ -102,8 +104,9 @@ function rowsHtml(data: WData, groups: ReturnType<typeof groupsOf>, max = 99) {
       </li>`).join('')
 }
 
-// source des horaires : la collectivité du territoire (encarts construits avant son ajout : mention générique)
-const source = (data: WData) => (data.territory ? `${esc(data.territory)} (Licence Ouverte)` : 'données ouvertes (Licence Ouverte)')
+// source des horaires : celle de chaque flux affiché ; encarts plus anciens : la collectivité du territoire
+const source = (data: WData) => data.sources?.length ? data.sources.map(esc).join(' · ')
+  : data.territory ? `${esc(data.territory)} (Licence Ouverte)` : 'données ouvertes (Licence Ouverte)'
 const credit = (data: WData) => `<p class="w-muted w-credit">Horaires théoriques, sans retards en temps réel. Données : ${source(data)} · <a href="./a-propos.html" target="_blank" rel="noopener">${BRAND.name}, service indépendant</a>.</p>`
 const linkHtml = (href: string, label: string, cls = 'w-link') =>
   `<a class="${cls}" href="${esc(href)}" target="_blank" rel="noopener">${label}<span class="sr"> (nouvel onglet)</span> ↗</a>`

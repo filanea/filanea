@@ -73,6 +73,9 @@ def main():
         # au lieu d'afficher « aucun départ »
         "valid_until": min((f["end"] for f in net["feeds"] if f.get("end") and f["kind"] in {r["kind"] for r in routes}), default=None),
         "operator_url": (net["tenant"].get("links") or {}).get("operator"),
+        # sources des horaires affichés : une mention par flux utilisé (l'horaire suisse demande d'être cité)
+        "sources": list(dict.fromkeys(f.get("credit") or f"{net['tenant'].get('territory') or f['name']} ({f['licence']})"
+                                      for f in net["feeds"] if f["kind"] in {r["kind"] for r in routes})),
         "routes": routes,
         "services": services,
         "stops": [{"name": wanted[pl], "lat": places[pl][1], "lon": places[pl][2], "deps": out_stops[pl]} for pl in wanted],
