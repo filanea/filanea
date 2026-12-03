@@ -123,6 +123,80 @@ def ecrire_json(path, doc):
     os.replace(tmp, path)
 
 
+# ------------------------------------------------------------------ agenda au format iCalendar (RFC 5545)
+
+ICAL_FUSEAU = """BEGIN:VTIMEZONE
+TZID:Europe/Paris
+BEGIN:STANDARD
+DTSTART:19701025T030000
+RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU
+TZOFFSETFROM:+0200
+TZOFFSETTO:+0100
+TZNAME:CET
+END:STANDARD
+BEGIN:DAYLIGHT
+DTSTART:19700329T020000
+RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU
+TZOFFSETFROM:+0100
+TZOFFSETTO:+0200
+TZNAME:CEST
+END:DAYLIGHT
+END:VTIMEZONE"""
+
+
+def ical_texte(v):
+    return str(v).replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\r\n", "\\n").replace("\n", "\\n")
+
+
+def ical_plier(ligne):
+    """Lignes de 75 octets au plus, suite précédée d'une espace (sans couper un caractère UTF-8)."""
+    out, cour = [], ""
+    for c in ligne:
+        if len((cour + c).encode()) > (75 if not out else 74):
+            out.append(cour)
+            cour = ""
+        cour += c
+    out.append(cour)
+    return "\r\n ".join(out)
+
+
+def ical(evts, nom_cal, origin, territoire, slug):
+    """Calendrier d'une commune : un VEVENT par événement publié (journée entière sans heure de début)."""
+    stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    l = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Filanea//Agenda des communes//FR", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
+         f"X-WR-CALNAME:{ical_texte(nom_cal)}", "X-WR-TIMEZONE:Europe/Paris", "REFRESH-INTERVAL;VALUE=DURATION:PT6H", *ICAL_FUSEAU.splitlines()]
+    for e in evts:
+        d0, d1 = e["debut"].replace("-", ""), e["fin"].replace("-", "")
+        if e.get("heure_debut"):
+            debut = f"DTSTART;TZID=Europe/Paris:{d0}T{e['heure_debut'].replace(':', '')}00"
+            if e.get("heure_fin"):
+                fin = f"DTEND;TZID=Europe/Paris:{d1}T{e['heure_fin'].replace(':', '')}00"
+            else:  # sans heure de fin : deux heures par défaut, ou jusqu'à minuit du dernier jour
+                h0 = dt.datetime.fromisoformat(f"{e['fin'] if e['fin'] != e['debut'] else e['debut']}T{e['heure_debut']}")
+                fin = f"DTEND;TZID=Europe/Paris:{(h0 + dt.timedelta(hours=2)).strftime('%Y%m%dT%H%M%S')}"
+        else:
+            debut = f"DTSTART;VALUE=DATE:{d0}"
+            fin = f"DTEND;VALUE=DATE:{(dt.date.fromisoformat(e['fin']) + dt.timedelta(days=1)).strftime('%Y%m%d')}"
+        lieu = ", ".join(x for x in (e.get("lieu"), e.get("adresse"), e.get("commune_nom")) if x)
+        desc = "\n\n".join(x for x in (e.get("texte"), e.get("prix") and f"Tarif : {e['prix']}",
+                                         f"Comment y aller : {origin}/?reseau={territoire}&src=ical&commune={slug}&evenement={e['id']}") if x)
+        l += ["BEGIN:VEVENT", f"UID:{e['id']}@filanea", f"DTSTAMP:{stamp}", debut, fin, f"SUMMARY:{ical_texte(e['titre'])}",
+              f"LOCATION:{ical_texte(lieu)}", f"GEO:{e['lat']};{e['lon']}", f"DESCRIPTION:{ical_texte(desc)}",
+              f"CATEGORIES:{ical_texte(e.get('cat_label') or 'Événement')}"]
+        if e.get("lien"):
+            l.append(f"URL:{e['lien']}")
+        l.append("END:VEVENT")
+    l.append("END:VCALENDAR")
+    return "\r\n".join(ical_plier(x) for x in l) + "\r\n"
+
+
+def ecrire_texte(path, texte):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".tmp", "w", encoding="utf-8", newline="") as fh:
+        fh.write(texte)
+    os.replace(path + ".tmp", path)
+
+
 def comptes():
     doc = lire_json(os.path.join(ESPACE_DIR, "comptes.json"), {"comptes": []})
     return {a["email"].strip().lower(): a for a in doc.get("comptes", []) if a.get("email")}
@@ -167,6 +241,11 @@ def publier(territoire):
                    for e in evts if e["publie"] and e["fin"] >= jour), key=lambda e: (e["debut"], e["heure_debut"] or "00:00", e["titre"]))
     gen = dt.datetime.now(PARIS).isoformat(timespec="seconds")
     ecrire_json(os.path.join(CONTENUS_DIR, territoire, "evenements.json"), {"version": 1, "generated_at": gen, "evenements": evts})
+    # un calendrier par commune, auquel s'abonner (agenda du téléphone, site de la commune)
+    for s_ in slugs:
+        nom = noms.get(s_, s_)
+        ecrire_texte(os.path.join(CONTENUS_DIR, territoire, f"agenda-{s_}.ics"),
+                     ical([e for e in evts if e["commune"] == s_], f"Agenda {'d’' if nom[:1].lower() in 'aeiouyhéèêâîô' else 'de '}{nom}", ORIGIN, territoire, s_))
     ecrire_json(os.path.join(CONTENUS_DIR, territoire, "messages.json"), {"version": 1, "generated_at": gen, "messages": msgs})
     ecrire_json(os.path.join(CONTENUS_DIR, territoire, "lieux.json"), {"version": 1, "generated_at": gen, "ajouts": ajouts, "masques": masques})
     ecrire_json(os.path.join(CONTENUS_DIR, territoire, "parcours.json"), {"version": 1, "generated_at": gen, "parcours": parcours})

@@ -187,6 +187,14 @@ function Shell({ net }: { net: Network }) {
     setTab('trip')
     if (snap === 'peek') setSnap('half')
   }
+  // lien direct vers un événement (encart « Agenda », calendrier iCal) : ?evenement=<id>, ouvert une fois les événements chargés
+  const evtDemande = useRef(new URLSearchParams(location.search).get('evenement'))
+  useEffect(() => {
+    const id = evtDemande.current
+    if (!id || !evenements.length) return
+    evtDemande.current = null
+    if (evenements.some(e => e.id === id)) openEvenement(id)
+  }, [evenements])
   // arrivée depuis l'encart « Comment venir » : ?vers=lat,lon,nom → itinéraire déjà rempli jusqu'au lieu
   useEffect(() => {
     const v = new URLSearchParams(location.search).get('vers')

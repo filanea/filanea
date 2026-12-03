@@ -576,7 +576,8 @@ async function vueEncart(vue: HTMLElement) {
       <fieldset><legend>Format</legend><div class="m-formats">
         <label class="m-format"><input type="radio" name="fmt" value="complet" checked /><span class="m-schema" aria-hidden="true"><i class="b"></i><i></i><i></i><i class="s"></i><i></i></span><strong>Complet</strong><span>Tous les départs des arrêts de la commune, pour la page « Transports ».</span></label>
         <label class="m-format"><input type="radio" name="fmt" value="compact" /><span class="m-schema" aria-hidden="true"><i class="b"></i><i class="s"></i></span><strong>Compact</strong><span>Un bandeau court, pour l'accueil ou une colonne.</span></label>
-        <label class="m-format"><input type="radio" name="fmt" value="venir" /><span class="m-schema" aria-hidden="true"><i class="b"></i><i class="s"></i><i></i></span><strong>Comment venir</strong><span>Arrêts à pied et départs vers un lieu, pour sa page.</span></label></div></fieldset>
+        <label class="m-format"><input type="radio" name="fmt" value="venir" /><span class="m-schema" aria-hidden="true"><i class="b"></i><i class="s"></i><i></i></span><strong>Comment venir</strong><span>Arrêts à pied et départs vers un lieu, pour sa page.</span></label>
+        <label class="m-format"><input type="radio" name="fmt" value="agenda" /><span class="m-schema" aria-hidden="true"><i class="b"></i><i></i><i class="s"></i><i></i></span><strong>Agenda</strong><span>Les événements à venir publiés ici, avec « Comment y aller », pour la page « Agenda ».</span></label></div></fieldset>
       <label class="m-field" id="c-lieu" hidden><span>Lieu</span><select name="lieu">${lieux.map(l => `<option>${esc(l)}</option>`).join('')}</select></label>
       <label class="m-field"><span>Couleur de la commune <small>(liens et bouton)</small></span><input type="color" name="couleur" value="#3348d6" style="width:80px;min-height:44px" /></label>
     </section>
@@ -585,6 +586,12 @@ async function vueEncart(vue: HTMLElement) {
     <h2>Code à copier</h2>
     <pre class="m-code" id="code"></pre>
     <div class="m-actions"><button class="m-btn primary" id="b-copier">${ic('code')}Copier le code</button></div>
+    <section class="m-card" aria-labelledby="t-ical">
+      <h2 id="t-ical">${ic('agenda')}Calendrier à partager</h2>
+      <p class="m-small">Vos événements publiés, au format iCal : les habitants s'y abonnent depuis leur téléphone (Google Agenda, Apple Calendrier, Outlook), et votre site peut le reprendre. Il se met à jour à chaque publication.</p>
+      <pre class="m-code" id="ical"></pre>
+      <div class="m-actions"><button class="m-btn" id="b-ical">${ic('code')}Copier l'adresse</button></div>
+    </section>
     <p class="m-small m-muted">Plusieurs encarts sur une même page : le script final n'est à coller qu'une fois. Votre site doit être autorisé à afficher l'encart : écrivez à ${BRAND.contact} si l'aperçu fonctionne ici mais pas chez vous.</p>`
   const maj = () => {
     const fmt = ($<HTMLInputElement>('input[name=fmt]:checked', vue)).value
@@ -598,8 +605,8 @@ async function vueEncart(vue: HTMLElement) {
     if (couleur.toLowerCase() !== '3348d6') p.set('couleur', couleur)
     p.set('id', id)
     const src = `${origin}/widget.html?${p.toString()}`
-    const titre = fmt === 'venir' ? `Venir en bus : ${lieu}` : fmt === 'compact' ? `Prochains bus à ${commune.nom}` : `Prochains départs des bus à ${commune.nom}`
-    const hauteur = fmt === 'compact' ? 170 : fmt === 'venir' ? 420 : 560
+    const titre = fmt === 'venir' ? `Venir en bus : ${lieu}` : fmt === 'compact' ? `Prochains bus à ${commune.nom}` : fmt === 'agenda' ? `Agenda ${/^[aeiouyhàâéèêîô]/i.test(commune.nom) ? 'd’' : 'de '}${commune.nom}` : `Prochains départs des bus à ${commune.nom}`
+    const hauteur = fmt === 'compact' ? 170 : fmt === 'venir' ? 420 : fmt === 'agenda' ? 520 : 560
     const largeur = fmt === 'venir' ? 520 : 720
     $<HTMLIFrameElement>('#apercu', vue).src = src
     $<HTMLIFrameElement>('#apercu', vue).style.height = hauteur + 'px'
@@ -624,6 +631,8 @@ async function vueEncart(vue: HTMLElement) {
   })
   $$('input, select', vue).forEach(i => (i.oninput = maj))
   $('#b-copier', vue).onclick = async () => { try { await navigator.clipboard.writeText($('#code', vue).textContent ?? ''); statut('Code copié.') } catch { statut('Copie impossible : sélectionnez le code à la main.') } }
+  $('#ical', vue).textContent = `${origin}/contenus/${commune.territoire}/agenda-${commune.slug}.ics`
+  $('#b-ical', vue).onclick = async () => { try { await navigator.clipboard.writeText($('#ical', vue).textContent ?? ''); statut('Adresse du calendrier copiée.') } catch { statut('Copie impossible : sélectionnez l’adresse à la main.') } }
   maj()
 }
 

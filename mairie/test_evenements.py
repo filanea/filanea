@@ -107,5 +107,35 @@ class Publication(unittest.TestCase):
         self.assertEqual(pub[0]["commune_nom"], S.communes()[slug]["nom"])
 
 
+class Calendrier(unittest.TestCase):
+    def test_ical(self):
+        evts = [dict(S.valider_evenement(evt(titre="Fête; musique, été", texte="Ligne 1\nLigne 2 " + "x" * 120), CTX), id="a1", commune="ornex", commune_nom="Ornex", cat_label="Fête et animation"),
+                dict(S.valider_evenement(evt(titre="Marché", debut=J(3), fin=J(5), heure_debut="", heure_fin=""), CTX), id="b2", commune="ornex", commune_nom="Ornex", cat_label="Marché")]
+        txt = S.ical(evts, "Agenda d’Ornex", "https://app.filanea.fr", "paysdegex", "ornex")
+        lignes = txt.split("\r\n")
+        self.assertEqual(lignes[0], "BEGIN:VCALENDAR")
+        self.assertTrue(txt.endswith("END:VCALENDAR\r\n"))
+        self.assertNotIn("\n", txt.replace("\r\n", ""))  # aucune fin de ligne nue
+        self.assertTrue(all(len(x.encode()) <= 75 for x in lignes))
+        deplie = txt.replace("\r\n ", "")
+        self.assertIn("SUMMARY:Fête\\; musique\\, été", deplie)
+        self.assertIn("DTSTART;TZID=Europe/Paris:" + J(10).replace("-", "") + "T180000", deplie)
+        self.assertIn("DTEND;VALUE=DATE:" + J(6).replace("-", ""), deplie)  # journée entière : fin exclusive
+        self.assertIn("evenement=a1", deplie)
+        self.assertEqual(deplie.count("BEGIN:VEVENT"), 2)
+
+    def test_publication_ecrit_le_calendrier(self):
+        S.init_db()
+        slug = next(s for s, e in S.communes().items() if e["territoire"] == "paysdegex")
+        with S.db() as c:
+            c.execute("DELETE FROM evenements")
+            c.execute("INSERT INTO evenements VALUES (?,?,?,?,?,?)", ("x1-id", slug, json.dumps(S.valider_evenement(evt(), CTX)), "", "", "test"))
+        S.publier("paysdegex")
+        with open(os.path.join(os.environ["CONTENUS_DIR"], "paysdegex", f"agenda-{slug}.ics"), encoding="utf-8", newline="") as fh:
+            txt = fh.read()
+        self.assertIn("UID:x1-id@filanea", txt)
+        self.assertIn("X-WR-CALNAME:Agenda", txt)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
