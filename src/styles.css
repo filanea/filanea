@@ -1,11 +1,17 @@
+/* Figtree (SIL OFL 1.1), hébergée avec l'application : aucun appel à un service tiers */
+@font-face { font-family: 'Figtree'; font-style: normal; font-weight: 400 800; font-display: swap; src: url('./fonts/figtree-latin.woff2') format('woff2'); }
+
 :root {
-  --bg: #f4f2ee;
+  /* charte Filanea (comme la vitrine) : neutres bleutés, encre marine, outremer, soleil */
+  --bg: #f3f4fa;
   --surface: #ffffff;
-  --surface-2: #f1efea;
-  --text: #16201f;
-  --muted: #5d6866;
-  --line: #e2ded6;
-  --line-strong: #8a857c; /* bordure d'un contrôle : 3:1 au moins sur surface, bg et surface-2 */
+  --surface-2: #f0f2fa;
+  --text: #151b3d;
+  --muted: #4f5677;
+  --line: #dde1f3;
+  --line-strong: #767c9c; /* bordure d'un contrôle : 3:1 au moins sur surface, bg et surface-2 */
+  --nuit: #1a2366;
+  --ciel: #e3e7fb;
   --brand: #3348d6; /* bleu outremer */
   --soleil: #ffc83d; /* point de l'arrêt dans le logo ; jamais en texte */
   --brand-ink: #ffffff;
@@ -15,10 +21,10 @@
   --warn-ink: #7a4a00;
   --tad: #6b4fa0;
   --tad-bg: #f1ecfa;
-  --focus: #16201f; /* anneau de focus encre, doublé d'un liseré blanc : visible sur les fonds clairs comme sur brand */
+  --focus: #151b3d; /* anneau de focus encre, doublé d'un liseré blanc : visible sur les fonds clairs comme sur brand */
   --radius: 14px;
-  --shadow: 0 -6px 24px rgba(15, 30, 30, 0.14);
-  --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --shadow: 0 -6px 24px rgba(21, 27, 61, 0.14);
+  --font: 'Figtree', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   color-scheme: light;
 }
 /* Thème sombre désactivé à la demande : l'application reste en clair. */
@@ -44,8 +50,8 @@ code { font-size: 0.9em; }
 .map { position: absolute; inset: 0; }
 .topbar { position: absolute; top: max(12px, env(safe-area-inset-top)); left: 12px; right: 12px; display: flex; justify-content: space-between; align-items: center; pointer-events: none; z-index: 3; }
 .topbar > * { pointer-events: auto; }
-.brand { display: inline-flex; align-items: center; gap: 8px; background: var(--surface); padding: 7px 12px 7px 9px; border-radius: 999px; font-weight: 700; letter-spacing: -0.01em; box-shadow: 0 2px 10px rgba(0,0,0,.12); }
-.brand em { font-style: normal; font-weight: 500; color: var(--muted); font-size: 13px; }
+.brand { display: inline-flex; align-items: center; gap: 8px; background: var(--surface); padding: 7px 12px 7px 9px; border-radius: 999px; font-weight: 800; letter-spacing: -0.035em; color: var(--brand); box-shadow: 0 2px 10px rgba(21, 27, 61, .12); }
+.brand em { font-style: normal; font-weight: 600; letter-spacing: 0; color: var(--muted); font-size: 13px; }
 .brand-mark { width: 20px; height: 20px; flex: none; background: url("/marque/icone-petite.svg") center / contain no-repeat; }
 .icon-btn { width: 44px; height: 44px; display: inline-grid; place-items: center; border-radius: 12px; color: var(--text); flex: none; }
 .icon-btn:hover { background: var(--surface-2); }
@@ -394,14 +400,20 @@ table.quality td { padding: 5px 4px; border-bottom: 1px solid var(--line); }
 /* ------------------------------------------------ accueil : choix du territoire */
 .picker { max-width: 640px; margin: 0 auto; padding: 24px 16px 40px; min-height: 100%; box-sizing: border-box; overflow-y: auto; }
 .picker-head { padding: 8px 0 20px; }
-.picker-head h1 { font-size: 26px; line-height: 1.2; letter-spacing: -0.02em; margin: 20px 0 8px; color: var(--brand); }
+.picker-head h1 { font-size: 30px; line-height: 1.1; letter-spacing: -0.04em; font-weight: 800; margin: 22px 0 10px; color: var(--nuit); }
+.picker-head h1 em { font-style: normal; color: var(--brand); background: linear-gradient(var(--soleil), var(--soleil)) 0 90% / 100% .14em no-repeat; }
 .picker-head p { margin: 0; color: var(--muted); font-size: 16px; line-height: 1.45; }
-.picker-list { list-style: none; margin: 0 0 20px; padding: 0; display: grid; gap: 12px; }
+/* les territoires comme les arrêts d'une ligne (signature de la vitrine) */
+.picker-list { list-style: none; margin: 0 0 20px; padding: 0 0 0 30px; display: grid; gap: 12px; position: relative; }
+.picker-list::before { content: ''; position: absolute; left: 8px; top: 28px; bottom: 28px; width: 4px; border-radius: 2px; background: var(--brand); }
+.picker-list li { position: relative; }
+.picker-list li::before { content: ''; position: absolute; left: -30px; top: 20px; width: 20px; height: 20px; box-sizing: border-box; border-radius: 50%; border: 5px solid var(--brand); background: var(--surface); }
+.picker-list li:last-child::before { background: var(--soleil); }
 .picker-card { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: center; padding: 16px; background: var(--surface);
   border: 1px solid var(--line); border-radius: var(--radius); color: var(--text); text-decoration: none; min-height: 44px; }
 .picker-card:hover, .picker-card:focus-visible { border-color: var(--brand); box-shadow: 0 4px 16px rgba(51, 72, 214, .14); }
 .picker-card svg { grid-column: 2; grid-row: 1 / span 3; transform: rotate(180deg); color: var(--brand); }
-.picker-name { font-size: 19px; font-weight: 700; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.picker-name { font-size: 20px; font-weight: 800; letter-spacing: -0.02em; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
 .picker-name small { font-size: 14px; font-weight: 500; color: var(--muted); }
 .picker-tag { font-size: 15px; }
 .picker-meta { font-size: 13px; color: var(--muted); }

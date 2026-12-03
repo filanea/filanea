@@ -1,18 +1,21 @@
-/* Espace mairie : mêmes neutres chauds et même bleu que l'application (charte Filanea),
+/* Figtree (SIL OFL 1.1), hébergée avec l'application */
+@font-face { font-family: 'Figtree'; font-style: normal; font-weight: 400 800; font-display: swap; src: url('./fonts/figtree-latin.woff2') format('woff2'); }
+
+/* Espace mairie : mêmes couleurs que l'application et la vitrine (charte Filanea : neutres bleutés, outremer, soleil),
    écrans aérés, lisibles, utilisables au clavier et sur téléphone. */
 :root {
   color-scheme: light;
-  --text: #16201f; --muted: #5d6866; --line: #e2ded6; --line-strong: #8a857c;
-  --bg: #f4f2ee; --surface: #fff; --surface-2: #f1efea;
+  --text: #151b3d; --muted: #4f5677; --line: #dde1f3; --line-strong: #767c9c;
+  --bg: #f3f4fa; --surface: #fff; --surface-2: #f0f2fa;
   --brand: #3348d6; --brand-ink: #fff; --brand-soft: #e3e7fb; --brand-2: #2638b0;
-  --accent: #c2410c; --focus: #16201f;
+  --accent: #c2410c; --focus: #151b3d;
   --warn: #9a3412; --warn-bg: #fdeee6; --ok: #166534; --ok-bg: #e3f4e8; --info: #1e40af; --info-bg: #e8f0fb;
   --encart-info-bg: #f3f6f6; --encart-warn: #b45309; --encart-warn-bg: #fdf1e6;
-  --radius: 14px; --shadow: 0 1px 2px rgba(15, 30, 30, .05), 0 6px 20px rgba(15, 30, 30, .05);
+  --radius: 14px; --shadow: 0 1px 2px rgba(21, 27, 61, .05), 0 6px 20px rgba(21, 27, 61, .06);
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html, body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; -webkit-font-smoothing: antialiased; }
+html, body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 'Figtree', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; -webkit-font-smoothing: antialiased; }
 a { color: var(--brand); text-underline-offset: 3px; }
 button, input, select, textarea { font: inherit; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; box-shadow: 0 0 0 2px #fff; border-radius: 6px; }
@@ -21,9 +24,9 @@ button, input, select, textarea { font: inherit; }
 
 /* ---------------------------------------------------------------- en-tête */
 .m-top { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px max(16px, env(safe-area-inset-left, 0px)); background: rgba(255, 255, 255, .92); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
-.m-brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 800; font-size: 17px; letter-spacing: -.01em; }
+.m-brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 800; font-size: 19px; letter-spacing: -0.04em; color: var(--brand); }
 .m-mark { width: 26px; height: 26px; flex: none; background: url("/marque/icone-petite.svg") center / contain no-repeat; }
-.m-brand em { font-style: normal; font-weight: 600; font-size: 13px; color: var(--brand); background: var(--brand-soft); padding: 3px 10px; border-radius: 999px; }
+.m-brand em { font-style: normal; font-weight: 600; letter-spacing: 0; font-size: 13px; color: var(--brand); background: var(--brand-soft); padding: 3px 10px; border-radius: 999px; }
 .m-compte { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--muted); flex-wrap: wrap; justify-content: flex-end; }
 .m-avatar { width: 34px; height: 34px; border-radius: 50%; display: inline-grid; place-items: center; background: var(--brand); color: var(--brand-ink); font-weight: 700; font-size: 14px; flex: none; }
 .m-compte .m-email { max-width: 22ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

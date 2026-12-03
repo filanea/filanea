@@ -16,7 +16,7 @@
 }
 .p-outils { position: absolute; top: 12px; left: 12px; right: 12px; display: flex; flex-wrap: wrap; gap: 8px; pointer-events: none; }
 .p-outils > * { pointer-events: auto; }
-.p-seg, .p-outil { background: #fff; border-radius: 12px; box-shadow: 0 2px 10px rgba(15, 30, 30, .16); border: 0; }
+.p-seg, .p-outil { background: #fff; border-radius: 12px; box-shadow: 0 2px 10px rgba(21, 27, 61, .16); border: 0; }
 .p-seg { display: flex; padding: 4px; }
 .p-seg button { border: 0; background: none; border-radius: 9px; min-height: 40px; padding: 0 14px; font-weight: 600; font-size: 14px; color: var(--muted); cursor: pointer; }
 .p-seg button[aria-pressed=true] { background: var(--brand); color: var(--brand-ink); }
