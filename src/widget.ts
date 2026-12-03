@@ -266,7 +266,7 @@ async function renderAgenda() {
         <h2>${esc(e.titre)}</h2>
         <p class="w-muted">${esc(quandEvt(e, today))} · ${esc(e.lieu)}${e.prix ? ` · ${esc(e.prix)}` : ''}</p>
         ${e.texte ? `<p class="w-evt-desc">${esc(e.texte.length > 160 ? e.texte.slice(0, 157).trimEnd() + '…' : e.texte)}</p>` : ''}
-        <p class="w-evt-liens">${linkHtml(aller, 'Comment y aller', 'w-link w-small')}${e.lien ? ` ${linkHtml(e.lien, 'En savoir plus', 'w-link w-small')}` : ''}</p>
+        <p class="w-evt-liens">${linkHtml(aller, `Comment y aller<span class="sr"> : ${esc(e.titre)}</span>`, 'w-link w-small')}${e.lien ? ` ${linkHtml(e.lien, `En savoir plus<span class="sr"> sur ${esc(e.titre)}</span>`, 'w-link w-small')}` : ''}</p>
       </div>
     </li>`
   }).join('')
