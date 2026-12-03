@@ -4,7 +4,7 @@
 
 # Filanea
 
-**L'information voyageur des petites villes et des territoires ruraux,<br>construite à partir des données ouvertes.**
+**La carte de votre commune, reliée à tous ses transports,<br>construite à partir des données ouvertes.**
 
 [![Licence : AGPL v3](https://img.shields.io/badge/licence-AGPL--3.0-0f3d3e)](LICENSE)
 [![Données : ODbL](https://img.shields.io/badge/donn%C3%A9es-ODbL-0f3d3e)](LICENCE-DONNEES.md)
@@ -21,24 +21,26 @@
 
 ---
 
-Les grands réseaux métropolitains (TPG, TCL, RATP…) ont de bonnes applications. Autour d'eux, l'information reste
-morcelée : cars régionaux, transport à la demande, lignes locales, lieux de la commune, travaux annoncés par la mairie.
-**Filanea** réunit tous les réseaux d'un territoire, à partir des horaires publiés en open data (GTFS), dans un service
-web mobile que la commune intègre à son site et où elle publie ses propres messages. Il complète l'application du grand
-réseau, sans la remplacer : temps réel, billets et réservation restent chez lui.
+**Filanea** est la carte d'une commune, tenue par la mairie : ses lieux (repris d'OpenStreetMap et des annuaires
+publics), son agenda, ses balades à pied et à vélo et ses messages, chacun relié à **tous les transports du territoire**
+pour répondre à la même question : comment y aller sans voiture ? Bus urbains, cars régionaux, transport à la demande,
+lignes scolaires et trains sont réunis à partir des horaires publiés en open data (GTFS), dans un service web mobile
+que la commune intègre à son site. Filanea complète l'application des réseaux, sans la remplacer : temps réel officiel,
+billets et réservation restent chez eux.
 
 Le principe : **rendre les services compatibles entre eux**. Arrêts rapprochés d'un réseau à l'autre, itinéraires qui
 enchaînent bus, cars et trains, formats ouverts et standards (GTFS, GTFS-RT, et demain GTFS-Flex et GBFS) pour brancher
 un nouveau service sans développement.
 
 Il s'adresse :
-- **aux communes en bordure d'un grand réseau**, par exemple autour de Genève, de Lyon ou de Paris ;
+- **aux communes**, pour une carte qu'elles tiennent elles-mêmes, et aux intercommunalités pour toutes leurs communes ;
 - **aux petits réseaux** qui n'ont pas encore d'application complète, dont les voyageurs n'ont souvent que des fiches PDF.
 
 - 📱 **Rien à installer** : une page web pensée pour le téléphone, sans compte, sans cookie, sans traceur.
 - 🏘️ **Pensé pour les territoires** : bus urbains, cars régionaux, lignes scolaires, transport à la demande et trains
   réunis sur une même carte.
-- 🏛️ **Au service des communes** : un encart à coller sur le site de la mairie et un espace pour publier des messages.
+- 🏛️ **Au service des communes** : lieux, agenda, balades et messages publiés par la mairie, des encarts à coller sur
+  son site.
 - 🔓 **Ouvert** : code libre, données ouvertes, standards (GTFS, OpenStreetMap).
 
 Le dépôt contient les données de deux territoires de démonstration, construites à partir de leurs données ouvertes
@@ -69,9 +71,17 @@ Service en ligne : [app.filanea.fr](https://app.filanea.fr) (sur invitation pend
 ### 🏛️ Pour les communes
 
 - 🧩 **Encarts** (`widget.html`) à coller sur le site de la mairie : formats complet, compact et « Comment venir » à un
-  lieu, aux couleurs de la commune, hauteur ajustée automatiquement. Démonstration : `demo-encarts.html`.
+  lieu, agenda des événements, aux couleurs de la commune, hauteur ajustée automatiquement. Démonstration :
+  `demo-encarts.html`.
 - ✉️ **Espace mairie** (`mairie.html`) : connexion par lien envoyé par e-mail, messages aux voyageurs, lieux utiles
-  ajoutés ou masqués, statistiques de l'encart, générateur du code d'intégration.
+  ajoutés ou masqués, événements, parcours à pied et à vélo dessinés sur les chemins, statistiques de l'encart,
+  générateur du code d'intégration.
+- 📅 **Agenda** : les événements publiés s'affichent sur la carte, dans l'encart « agenda » et dans un calendrier
+  iCal auquel les habitants s'abonnent ; « comment y aller » prévoit d'arriver pour l'heure du début.
+- 🥾 **Balades** : parcours à pied et à vélo sur la carte, avec les routes départementales signalées et les arrêts le
+  long du trajet.
+- 🏢 **Lieux dès le premier jour** : mairie, écoles, santé, services publics repris d'OpenStreetMap et des annuaires de
+  l'État (Service-Public, éducation, FINESS), avec leurs horaires officiels.
 
 ## Démarrer
 
