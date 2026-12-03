@@ -197,4 +197,3 @@ pre.m-code { background: #14201f; color: #e6efed; padding: 14px; border-radius: 
 .m-sugg [role=option] { padding: 10px 14px; cursor: pointer; font-size: 15px; }
 .m-sugg [role=option] span { color: var(--muted); font-size: 13px; }
 .m-sugg [role=option]:hover, .m-sugg [role=option][aria-selected=true] { background: var(--brand-soft); }
-.m-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

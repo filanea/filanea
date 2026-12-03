@@ -196,7 +196,7 @@ async function vueMessages(vue: HTMLElement, edition?: Message) {
     return `<li class="m-item"><div class="t"><span class="m-badge ${cls}">${lab}</span>${m.gravite === 'perturbation' ? '<span class="m-badge warn">Perturbation</span>' : ''}
       <strong>${esc(m.titre)}</strong><span class="m-small m-muted">du ${fmtDate(m.debut)} au ${fmtDate(m.fin)}${m.lignes.length ? ` · ligne(s) ${m.lignes.map(esc).join(', ')}` : ''}${m.arrets.length ? ` · ${m.arrets.map(esc).join(', ')}` : ''}</span>
       ${m.texte ? `<div class="m-small">${esc(m.texte)}</div>` : ''}</div>
-      <div class="m-actions"><button class="m-btn small" data-edit="${m.id}">Modifier</button>${m.fin >= auj() ? `<button class="m-btn small" data-stop="${m.id}">Terminer aujourd'hui</button>` : ''}<button class="m-btn small danger" data-del="${m.id}">Supprimer</button></div></li>`
+      <div class="m-actions"><button class="m-btn small" data-edit="${m.id}">Modifier<span class="m-sr"> « ${esc(m.titre)} »</span></button>${m.fin >= auj() ? `<button class="m-btn small" data-stop="${m.id}">Terminer aujourd'hui<span class="m-sr"> « ${esc(m.titre)} »</span></button>` : ''}<button class="m-btn small danger" data-del="${m.id}">Supprimer<span class="m-sr"> « ${esc(m.titre)} »</span></button></div></li>`
   }
   vue.innerHTML = `
     <section class="m-card" aria-labelledby="t-form">
@@ -383,7 +383,7 @@ async function vueEvenements(vue: HTMLElement, edition?: Evenement) {
     const [cls, lab] = !e.publie ? ['off', 'Brouillon'] : e.debut <= auj() && e.fin >= auj() ? ['ok', 'Aujourd’hui'] : e.fin < auj() ? ['off', 'Passé'] : ['', 'Publié']
     return `<li class="m-item"><div class="t"><span class="m-badge ${cls}">${lab}</span><span class="m-badge">${esc(catLabel(e.cat))}</span>
       <strong>${esc(e.titre)}</strong><span class="m-small m-muted">${esc(quandEvt(e))} · ${esc(e.lieu)}${e.prix ? ' · ' + esc(e.prix) : ''}</span></div>
-      <div class="m-actions"><button class="m-btn small" data-edit="${e.id}">Modifier</button>${e.fin < auj() ? `<button class="m-btn small" data-copie="${e.id}">Reprendre</button>` : ''}<button class="m-btn small danger" data-del="${e.id}">Supprimer</button></div></li>`
+      <div class="m-actions"><button class="m-btn small" data-edit="${e.id}">Modifier<span class="m-sr"> « ${esc(e.titre)} »</span></button>${e.fin < auj() ? `<button class="m-btn small" data-copie="${e.id}">Reprendre<span class="m-sr"> « ${esc(e.titre)} »</span></button>` : ''}<button class="m-btn small danger" data-del="${e.id}">Supprimer<span class="m-sr"> « ${esc(e.titre)} »</span></button></div></li>`
   }
   vue.innerHTML = `
     <p class="m-intro">Les événements apparaissent sur la carte de l'application et dans sa liste « À venir », avec l'itinéraire pour s'y rendre en bus, à pied ou à vélo. Ils disparaissent d'eux-mêmes une fois terminés.</p>
@@ -497,11 +497,11 @@ async function vueLieux(vue: HTMLElement, edition?: Lieu) {
     </section>
     <h2>Lieux ajoutés par la mairie <span class="m-count">${ajouts.length}</span></h2>
     ${ajouts.length ? `<ul class="m-list m-card">${ajouts.map(l => `<li class="m-item"><div class="t"><span class="m-badge">${esc(catLabel(l.cat))}</span><strong>${esc(l.nom)}</strong><span class="m-small m-muted">${esc(l.adresse || `${l.lat.toFixed(5)}, ${l.lon.toFixed(5)}`)}${l.horaires ? ' · ' + esc(l.horaires) : ''}</span></div>
-      <div class="m-actions"><button class="m-btn small" data-edit="${l.id}">Modifier</button><button class="m-btn small danger" data-del="${l.id}">Supprimer</button></div></li>`).join('')}</ul>` : vide('pin', 'Aucun lieu ajouté pour l’instant. Un marché, une salle, un équipement manque ? Ajoutez-le ci-dessus.')}
+      <div class="m-actions"><button class="m-btn small" data-edit="${l.id}">Modifier<span class="m-sr"> « ${esc(l.nom)} »</span></button><button class="m-btn small danger" data-del="${l.id}">Supprimer<span class="m-sr"> « ${esc(l.nom)} »</span></button></div></li>`).join('')}</ul>` : vide('pin', 'Aucun lieu ajouté pour l’instant. Un marché, une salle, un équipement manque ? Ajoutez-le ci-dessus.')}
     <h2>Lieux issus d'OpenStreetMap et des annuaires publics <span class="m-count">${osm.length}</span></h2>
     <label class="m-field"><span class="m-sr">Filtrer</span><input type="search" id="q-osm" placeholder="Filtrer : mairie, école, pharmacie…" /></label>
     <ul class="m-list m-card" id="l-osm">${osm.map(p => `<li class="m-item" data-n="${esc(p.nom.toLowerCase() + ' ' + p.type.toLowerCase())}"><div class="t"><span class="m-badge ${p.masque ? 'off' : ''}">${esc(catLabel(p.cat))}</span><strong>${esc(p.nom)}</strong><span class="m-small m-muted">${esc(p.type)}${p.masque ? ' · masqué' : ''}</span></div>
-      <div class="m-actions"><button class="m-btn small" data-mask="${esc(p.cle)}" data-v="${p.masque ? '0' : '1'}">${p.masque ? 'Afficher' : 'Masquer'}</button></div></li>`).join('')}</ul>
+      <div class="m-actions"><button class="m-btn small" data-mask="${esc(p.cle)}" data-v="${p.masque ? '0' : '1'}">${p.masque ? 'Afficher' : 'Masquer'}<span class="m-sr"> « ${esc(p.nom)} »</span></button></div></li>`).join('')}</ul>
     <p class="m-small m-muted">Une erreur dans un lieu OpenStreetMap (nom, horaires) se corrige durablement sur openstreetmap.org ; celle d'un service public, dans sa fiche Service-Public.fr (lien « Signaler une erreur » de la fiche). Elle sera reprise à la mise à jour suivante.</p>`
   const f = $<HTMLFormElement>('#f-lieu', vue)
   const e = edition

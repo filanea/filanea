@@ -51,7 +51,7 @@ export function EvenementView({ net, e, now, onBack, onPlace, onGo }: { net: Net
       {e.prix && <p class="evt-lieu"><Icon name="ticket" size={18} /><span>{e.prix}</span></p>}
       <button class="btn primary evt-go" onClick={() => onGo(e)}><Icon name="route" size={18} /> Comment y aller</button>
       {e.texte && <p class="evt-texte">{e.texte}</p>}
-      {e.lien && <p><a href={e.lien} target="_blank" rel="noopener" class="link">Plus d’informations <Icon name="external" size={14} /></a></p>}
+      {e.lien && <p><a href={e.lien} target="_blank" rel="noopener" class="link">Plus d’informations <Icon name="external" size={14} /><span class="sr-only"> (nouvel onglet)</span></a></p>}
       <section>
         <h3 class="section-title"><Icon name="bus" size={16} /> Arrêts à proximité</h3>
         {jourEvt && stops.length > 0 && <p class="muted small">Départs du {jour(jourEvt.date, now.date).replace(/^./, c => c.toLowerCase())} à partir de {heure(fmtHM(jourEvt.sec))}.</p>}

@@ -59,7 +59,7 @@ export function ParcoursView({ net, p, pois, onPoi, now, onBack, onPlace }: { ne
         {lieux.map(({ x }) => <button key={x.i} class="row-btn parcours-row" onClick={() => onPoi(x)}><PoiBadge cat={x.cat} color={pois!.categories.find(c => c.id === x.cat)?.color} size={26} /><span class="loc-body"><strong>{x.name}</strong><span class="muted small">{x.type} · s’y rendre en bus</span></span></button>)}
       </section>}
       <p class="notice"><Icon name="info" size={16} /> Temps indicatifs, sans le dénivelé (4 km/h à pied, 14 km/h à vélo). {p.verifie_le ? `Parcours vérifié sur le terrain le ${new Date(p.verifie_le + 'T12:00:00').toLocaleDateString('fr-FR')}. ` : ''}Restez prudent et respectez le code de la route.</p>
-      <p class="muted small">Parcours proposé par {p.commune_nom ? `la mairie ${/^[aeiouyhàâéèêëîïôöûü]/i.test(p.commune_nom) ? 'd’' : 'de '}${p.commune_nom}` : 'la mairie'}, tracé sur les chemins d’OpenStreetMap · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">contributeurs OpenStreetMap</a>, licence ODbL.</p>
+      <p class="muted small">Parcours proposé par {p.commune_nom ? `la mairie ${/^[aeiouyhàâéèêëîïôöûü]/i.test(p.commune_nom) ? 'd’' : 'de '}${p.commune_nom}` : 'la mairie'}, tracé sur les chemins d’OpenStreetMap · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">contributeurs OpenStreetMap<span class="sr-only"> (nouvel onglet)</span></a>, licence ODbL.</p>
     </div>
   )
 }
