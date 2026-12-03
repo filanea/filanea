@@ -27,7 +27,9 @@ type MapKey = Kind | 'gares' | 'lieux' | 'parcours' | 'evenements'
 const ALL_KINDS: MapKey[] = ['urbain', 'tad', 'scolaire', 'region', 'gares', 'lieux', 'parcours', 'evenements']
 // v3 : ajout des lieux utiles, affichés par défaut (une préférence v2 les aurait masqués)
 // v5 : ajout des événements, affichés par défaut
-const KINDS_KEY = storageKey('map-kinds:v5')
+// v6 : carte allégée par défaut (réseau urbain et lieux) ; le reste s'active par les puces
+const KINDS_KEY = storageKey('map-kinds:v6')
+const DEFAULT_KINDS: MapKey[] = ['urbain', 'lieux']
 
 /** Types de lignes affichés sur la carte, mémorisés sur l'appareil. */
 function useMapKinds() {
@@ -36,7 +38,7 @@ function useMapKinds() {
       const v = JSON.parse(localStorage.getItem(KINDS_KEY) || 'null')
       if (Array.isArray(v)) return ALL_KINDS.filter(k => v.includes(k))
     } catch { /* stockage indisponible */ }
-    return ALL_KINDS
+    return DEFAULT_KINDS
   })
   useEffect(() => { try { localStorage.setItem(KINDS_KEY, JSON.stringify(kinds)) } catch { /* idem */ } }, [kinds])
   const toggle = (k: MapKey) => setKinds(cur => (cur.includes(k) ? cur.filter(x => x !== k) : ALL_KINDS.filter(x => x === k || cur.includes(x))))
