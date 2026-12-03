@@ -43,3 +43,13 @@ body { font: 16px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'He
 .w-msgs { display: grid; gap: 6px; margin: 0 0 10px; }
 .w-msg { border-left: 4px solid var(--accent, #3348d6); background: #f3f6f6; padding: 6px 10px; border-radius: 6px; font-size: 14px; display: flex; flex-direction: column; gap: 2px; }
 .w-msg.warn { border-left-color: #b45309; background: #fdf1e6; }
+/* agenda de la commune */
+.w-evts { list-style: none; margin: 0; padding: 0; }
+.w-evt { display: grid; grid-template-columns: 52px 1fr; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+.w-evt-date { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 56px; border-radius: 10px;
+  background: var(--accent); color: var(--accent-ink, #fff); font-size: 12px; text-transform: uppercase; line-height: 1.1; }
+.w-evt-date b { font-size: 20px; }
+.w-evt h2 { font-size: 16px; margin: 0 0 2px; }
+.w-evt-desc { margin: 4px 0 0; font-size: 14px; }
+.w-evt-liens { margin: 2px 0 0; display: flex; flex-wrap: wrap; gap: 0 16px; }
+.w-vide { padding: 12px 0; }
