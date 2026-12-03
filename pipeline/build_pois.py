@@ -1,19 +1,22 @@
 #!/usr/bin/env python3
-"""Lieux utiles du territoire (mairies, écoles, santé, équipements, commerces…) depuis OpenStreetMap.
+"""Lieux utiles du territoire (mairies, écoles, santé, équipements, commerces…) depuis OpenStreetMap,
+complétés par les annuaires publics (pipeline/lieux_publics.py : Service-Public.fr, éducation, FINESS).
 
 Lit <datadir>/network.json (emprise du réseau, arrêts), interroge l'API Overpass et écrit <datadir>/pois.json :
   {"version": 1, "generated_at", "source", "categories": [{id, label, color}],
-   "pois": [[nom, catégorie, type, commune, lat, lon, {horaires, tel, web, fauteuil}], …]}
+   "pois": [[nom, catégorie, type, commune, lat, lon, {h: horaires, t: tél, w: site, a: fauteuil, s: source publique}], …]}
 Ne garde que les lieux à moins de RADIUS_M d'un arrêt du réseau : ce sont des destinations atteignables.
 
 Usage : python3 -I pipeline/build_pois.py public/data/paysdegex --cache .cache
-Données © contributeurs OpenStreetMap, ODbL.
+Données © contributeurs OpenStreetMap, ODbL ; annuaires publics sous Licence Ouverte.
 """
 import argparse
 import datetime as dt
 import http.client
 import json
 import math
+import re
+import unicodedata
 import os
 import shutil
 import subprocess
@@ -21,6 +24,9 @@ import sys
 import time
 import urllib.parse
 import urllib.request
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from lieux_publics import SOURCES, lieux_publics  # noqa: E402
 
 OVERPASS = "https://overpass-api.de/api/interpreter"
 RADIUS_M = 1000
@@ -257,6 +263,57 @@ def main():
             extra["a"] = tags["wheelchair"]
         out.append([name, cat, label, commune, round(la, 6), round(lo, 6), extra])
 
+    # annuaires publics : un lieu déjà présent dans OSM (même type, tout près) garde son nom et sa position
+    # (clés de masquage des mairies, lieux nommés dans les encarts) et reçoit les horaires, le téléphone et le site
+    # officiels ; les autres sont ajoutés. Même règle de distance au réseau que pour OSM.
+    publics = {"enrichis": 0, "ajoutés": 0, "loin du réseau": 0}
+    GENERIQUES = {"ecole", "primaire", "elementaire", "maternelle", "publique", "privee", "groupe", "scolaire", "intercommunale",
+                  "mairie", "pharmacie", "college", "lycee", "de", "du", "des", "la", "le", "les", "l", "d", "et", "a", "en", "sur"}
+
+    def sans_accent(s):
+        return unicodedata.normalize("NFD", s).encode("ascii", "ignore").decode().lower()
+
+    def mots(s):
+        return {m for m in re.findall(r"[a-z0-9]+", sans_accent(s)) if m not in GENERIQUES and len(m) > 1}
+
+    def meme_lieu(nom, label, commune, la, lo, p):
+        """Le lieu public est-il ce lieu OSM ? Les adresses officielles sont parfois géolocalisées à plusieurs centaines
+        de mètres du bâtiment : au-delà de la proximité immédiate, il faut le même nom ou, pour une mairie, la même commune."""
+        d = haversine(la, lo, p[4], p[5])
+        meme_commune = not commune or not p[3] or sans_accent(commune) == sans_accent(p[3])
+        if label == "Mairie":
+            # une mairie par commune : le nom OSM cite la commune (« Mairie de Ferney-Voltaire »)
+            return d < 1500 and (bool(commune) and sans_accent(commune) in sans_accent(p[0]) or d < 150)
+        a, b = mots(nom) - mots(commune), mots(p[0]) - mots(commune)
+        commun = len(a & b) if a and b else 0
+        # même nom distinctif : dans la même commune, ou sans ambiguïté (deux mots en commun au moins)
+        if commun >= max(1, min(len(a), len(b)) // 2) and d < 1200 and (meme_commune or commun >= 2):
+            return True
+        return d < (400 if label == "Pharmacie" else 150)
+    sources_vues = set()
+    for nom, cat, label, la, lo, extra, src, commune in lieux_publics(places, args.cache, tenant):
+        pi, d = nearest(la, lo)
+        if pi is None or d > RADIUS_M:
+            publics["loin du réseau"] += 1
+            continue
+        proche = min((p for p in out if p[1] == cat and p[2] == label and meme_lieu(nom, label, commune, la, lo, p)),
+                     key=lambda p: haversine(la, lo, p[4], p[5]), default=None)
+        if proche:
+            x = proche[6]
+            for k in ("h", "t", "w"):
+                # services publics : la fiche officielle fait foi ; ailleurs, elle comble seulement les manques
+                if extra.get(k) and (cat == "services" or not x.get(k)):
+                    x[k] = extra[k]
+            x["s"] = x.get("s") or src
+            publics["enrichis"] += 1
+        else:
+            if label == "Pharmacie" and nom == "Pharmacie" and commune:
+                nom = f"Pharmacie, {commune}"
+            out.append([nom, cat, label, commune, round(la, 6), round(lo, 6), dict(extra, s=src)])
+            publics["ajoutés"] += 1
+        sources_vues.add(src)
+    log("annuaires publics : " + ", ".join(f"{k} {v}" for k, v in publics.items()))
+
     # commune : limites administratives OSM (l'arrêt le plus proche porte parfois le nom d'un hameau
     # plutôt que celui de la commune) ; à défaut, nom de l'arrêt le plus proche
     try:
@@ -273,7 +330,7 @@ def main():
     doc = {
         "version": 1,
         "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
-        "source": "© contributeurs OpenStreetMap (ODbL)",
+        "source": " · ".join(["© contributeurs OpenStreetMap (ODbL)"] + [SOURCES[s] for s in sorted(sources_vues)]),
         "categories": [{"id": k, "label": v[0], "color": v[1]} for k, v in CATEGORIES.items() if k in used],
         "pois": out,
     }
