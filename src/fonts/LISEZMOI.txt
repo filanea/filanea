@@ -1,0 +1,3 @@
+Figtree (Erik Kennedy), sous-ensemble latin, poids 400 à 800.
+Licence : SIL Open Font License 1.1 — https://openfontlicense.org
+Source : Google Fonts. Hébergée ici pour ne faire appeler aucun service tiers par les visiteurs.

@@ -15,7 +15,7 @@ export function TenantPicker() {
     <main class="picker">
       <header class="picker-head">
         <span class="brand"><span class="brand-mark" aria-hidden="true" />{BRAND.name}</span>
-        <h1>Horaires, itinéraires et correspondances de votre territoire</h1>
+        <h1>Horaires, itinéraires et correspondances de <em>votre territoire</em></h1>
         <p>Bus, cars Région et trains réunis dans une seule application, construite à partir des données ouvertes des réseaux.</p>
       </header>
       <h2 class="section-title">Choisissez votre territoire</h2>
