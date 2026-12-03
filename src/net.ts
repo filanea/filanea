@@ -269,7 +269,11 @@ export interface PoiCategory { id: string; label: string; color: string }
 export interface Poi {
   i: number; name: string; cat: string; type: string; commune: string; lat: number; lon: number
   hours?: string; phone?: string; web?: string; access?: 'yes' | 'limited' | 'no'
+  /** annuaire public qui a fourni ou complété la fiche ('sp' Service-Public.fr, 'edu' éducation, 'finess' santé) */
+  src?: string
 }
+/** Nom affiché de chaque annuaire public (pipeline/lieux_publics.py). */
+export const POI_SOURCES: Record<string, string> = { sp: 'Service-Public.fr', edu: 'Annuaire de l’éducation', finess: 'FINESS (ministère de la Santé)' }
 export interface Pois { source: string; categories: PoiCategory[]; pois: Poi[] }
 
 export async function loadPois(): Promise<Pois | null> {
@@ -283,7 +287,7 @@ export async function loadPois(): Promise<Pois | null> {
     const osm = d.pois.filter(([name, , , , lat, lon]: any[]) => !masques.has(`${name}|${lat.toFixed(5)}|${lon.toFixed(5)}`))
     const cats: PoiCategory[] = d.categories
     const pois: Poi[] = osm.map(([name, cat, type, commune, lat, lon, x]: any[], i: number) => ({
-      i, name, cat, type, commune, lat, lon, hours: x?.h, phone: x?.t, web: x?.w, access: x?.a,
+      i, name, cat, type, commune, lat, lon, hours: x?.h, phone: x?.t, web: x?.w, access: x?.a, src: x?.s,
     }))
     for (const a of extra.ajouts) {
       pois.push({ i: pois.length, name: a.nom, cat: a.cat, type: cats.find(c => c.id === a.cat)?.label ?? a.cat, commune: a.commune_nom ?? '',

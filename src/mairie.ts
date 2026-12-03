@@ -472,7 +472,7 @@ async function vueLieux(vue: HTMLElement, edition?: Lieu) {
   const { ajouts, osm } = await api<{ ajouts: Lieu[]; osm: Osm[] }>(`/communes/${commune.slug}/lieux`)
   const catLabel = (c: string) => ctx.categories.find(x => x.id === c)?.label ?? c
   vue.innerHTML = `
-    <p class="m-intro">Les lieux utiles apparaissent sur la carte de l'application, dans sa recherche et dans l'encart « Comment venir ». Ils viennent d'OpenStreetMap ; ajoutez ici ceux qui manquent et masquez ceux qui ne doivent pas apparaître.</p>
+    <p class="m-intro">Les lieux utiles apparaissent sur la carte de l'application, dans sa recherche et dans l'encart « Comment venir ». Ils viennent d'OpenStreetMap et des annuaires publics (Service-Public.fr, éducation, santé), mis à jour chaque semaine ; ajoutez ici ceux qui manquent et masquez ceux qui ne doivent pas apparaître.</p>
     <section class="m-card" aria-labelledby="t-lieu">
       <h2 id="t-lieu">${edition?.id ? 'Modifier le lieu' : 'Ajouter un lieu'}</h2>
       <form id="f-lieu">
@@ -498,11 +498,11 @@ async function vueLieux(vue: HTMLElement, edition?: Lieu) {
     <h2>Lieux ajoutés par la mairie <span class="m-count">${ajouts.length}</span></h2>
     ${ajouts.length ? `<ul class="m-list m-card">${ajouts.map(l => `<li class="m-item"><div class="t"><span class="m-badge">${esc(catLabel(l.cat))}</span><strong>${esc(l.nom)}</strong><span class="m-small m-muted">${esc(l.adresse || `${l.lat.toFixed(5)}, ${l.lon.toFixed(5)}`)}${l.horaires ? ' · ' + esc(l.horaires) : ''}</span></div>
       <div class="m-actions"><button class="m-btn small" data-edit="${l.id}">Modifier</button><button class="m-btn small danger" data-del="${l.id}">Supprimer</button></div></li>`).join('')}</ul>` : vide('pin', 'Aucun lieu ajouté pour l’instant. Un marché, une salle, un équipement manque ? Ajoutez-le ci-dessus.')}
-    <h2>Lieux issus d'OpenStreetMap <span class="m-count">${osm.length}</span></h2>
+    <h2>Lieux issus d'OpenStreetMap et des annuaires publics <span class="m-count">${osm.length}</span></h2>
     <label class="m-field"><span class="m-sr">Filtrer</span><input type="search" id="q-osm" placeholder="Filtrer : mairie, école, pharmacie…" /></label>
     <ul class="m-list m-card" id="l-osm">${osm.map(p => `<li class="m-item" data-n="${esc(p.nom.toLowerCase() + ' ' + p.type.toLowerCase())}"><div class="t"><span class="m-badge ${p.masque ? 'off' : ''}">${esc(catLabel(p.cat))}</span><strong>${esc(p.nom)}</strong><span class="m-small m-muted">${esc(p.type)}${p.masque ? ' · masqué' : ''}</span></div>
       <div class="m-actions"><button class="m-btn small" data-mask="${esc(p.cle)}" data-v="${p.masque ? '0' : '1'}">${p.masque ? 'Afficher' : 'Masquer'}</button></div></li>`).join('')}</ul>
-    <p class="m-small m-muted">Une erreur dans un lieu OpenStreetMap (nom, horaires) se corrige durablement sur openstreetmap.org : elle sera reprise à la mise à jour suivante.</p>`
+    <p class="m-small m-muted">Une erreur dans un lieu OpenStreetMap (nom, horaires) se corrige durablement sur openstreetmap.org ; celle d'un service public, dans sa fiche Service-Public.fr (lien « Signaler une erreur » de la fiche). Elle sera reprise à la mise à jour suivante.</p>`
   const f = $<HTMLFormElement>('#f-lieu', vue)
   const e = edition
   if (e) { for (const k of ['nom', 'cat', 'adresse', 'horaires', 'tel', 'web'] as const) (f.elements.namedItem(k) as HTMLInputElement).value = e[k]; f.lat.value = String(e.lat); f.lon.value = String(e.lon); $('#geo', vue).textContent = `Position : ${e.lat.toFixed(5)}, ${e.lon.toFixed(5)}`; f.scrollIntoView({ behavior: 'smooth' }) }

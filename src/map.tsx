@@ -4,7 +4,7 @@ import { Map as MLMap, LngLatBounds, type GeoJSONSource, type LngLatBoundsLike, 
 import type * as GeoJSON from 'geojson'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { distinctRoutes, hoursLabel, stationLabel, type Evenement, type Kind, type Network, type Parcours, type Poi, type Pois } from './net'
+import { distinctRoutes, hoursLabel, stationLabel, POI_SOURCES, type Evenement, type Kind, type Network, type Parcours, type Poi, type Pois } from './net'
 import type { Journey } from './router'
 import { Icon, Pill } from './ui'
 import { loadShapes, rideGeometry } from './geometry'
@@ -559,7 +559,7 @@ function LineTooltip({ net, pois, hover, onRoute, onPlace, onPoi, onClose }: {
                   {p.phone && <a class="btn small" href={`tel:${p.phone.replace(/[^+\d]/g, '')}`}><Icon name="phone" size={16} /> Appeler</a>}
                   {p.web && <a class="btn small" href={p.web} target="_blank" rel="noopener noreferrer"><Icon name="external" size={16} /> Site</a>}
                 </div>
-                <p class="tip-src">Données OpenStreetMap</p>
+                <p class="tip-src">{p.src ? `Données : ${POI_SOURCES[p.src] ?? 'annuaire public'} et OpenStreetMap` : 'Données OpenStreetMap'}</p>
               </>
             )}
             {!hover.pinned && <div class="tip-hint">Cliquez pour l’itinéraire et les horaires</div>}
