@@ -5,7 +5,7 @@ import { normalize } from '../search'
 import { PoiBadge } from '../poiIcons'
 import { Header, Icon } from '../ui'
 import { PlaceCard } from './explore'
-import { quand } from './evenements'
+import { EvtRow } from './evenements'
 import { auTrace, km, temps } from './parcours'
 
 type Now = { date: string; sec: number }
@@ -54,12 +54,7 @@ export function LieuView({ net, poi, pois, evenements, parcours, now, onBack, on
       {ici.length > 0 && (
         <section aria-labelledby="lieu-agenda">
           <h3 class="section-title" id="lieu-agenda"><Icon name="calendar" size={16} /> Ici prochainement</h3>
-          {ici.map(e => (
-            <button key={e.id} class="row-btn evt-row" onClick={() => onEvenement(e.id)}>
-              <span class="evt-date" aria-hidden="true"><b>{new Date(e.debut + 'T12:00:00').getDate()}</b>{new Date(e.debut + 'T12:00:00').toLocaleDateString('fr-FR', { month: 'short' }).replace('.', '')}</span>
-              <span class="loc-body"><strong>{e.titre}</strong><span class="muted small">{quand(e, now.date)}</span></span>
-            </button>
-          ))}
+          {ici.map(e => <EvtRow key={e.id} e={e} today={now.date} onOpen={onEvenement} lieu={false} />)}
         </section>
       )}
       {balades.length > 0 && (

@@ -15,6 +15,7 @@ import { ParcoursList } from './parcours'
 import { EvenementsList } from './evenements'
 import type { Evenement, Parcours, Pois } from '../net'
 import { PoiBadge } from '../poiIcons'
+import type { Periode } from '../agenda'
 
 type Now = { date: string; sec: number }
 type Pos = { lat: number; lon: number; simulated: boolean; reason?: string; at?: string }
@@ -87,10 +88,10 @@ function LocationCard({ net, loc, now, pos, onGo }: { net: Network; loc: SavedLo
   )
 }
 
-export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLocation, onManageLocations, parcours, onParcours, evenements, onEvenement, pois, onPoi }: {
+export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLocation, onManageLocations, parcours, onParcours, evenements, evtsTous, periode, setPeriode, onEvenement, pois, onPoi }: {
   net: Network; now: Now; pos: Pos; fav: Favorites; onPlace: (i: number) => void; onRoute: (i: number) => void; onSearch: () => void
   onGoLocation: (l: SavedLocation) => void; onManageLocations: () => void; parcours: Parcours[]; onParcours: (id: string) => void
-  evenements: Evenement[]; onEvenement: (id: string) => void; pois: Pois | null; onPoi: (i: number) => void
+  evenements: Evenement[]; evtsTous: number; periode: Periode; setPeriode: (p: Periode) => void; onEvenement: (id: string) => void; pois: Pois | null; onPoi: (i: number) => void
 }) {
   const [showTrains, setShowTrains] = useState(false)
   // une pastille par numéro de ligne (le GTFS SNCF a plusieurs « routes » pour un même numéro)
@@ -126,7 +127,7 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
         </section>
       )}
 
-      <EvenementsList evts={evenements} today={now.date} onOpen={onEvenement} />
+      <EvenementsList evts={evenements} tous={evtsTous} today={now.date} onOpen={onEvenement} periode={periode} setPeriode={setPeriode} />
 
       <section>
         <h3 class="section-title"><Icon name="bus" size={16} /> Prochains départs autour de moi</h3>

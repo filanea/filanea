@@ -4,12 +4,13 @@ import { Map as MLMap, LngLatBounds, type GeoJSONSource, type LngLatBoundsLike, 
 import type * as GeoJSON from 'geojson'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { distinctRoutes, hoursLabel, stationLabel, POI_SOURCES, type Evenement, type Kind, type Network, type Parcours, type Poi, type Pois } from './net'
+import { distinctRoutes, hoursLabel, stationLabel, POI_SOURCES, type Kind, type Network, type Parcours, type Poi, type Pois } from './net'
 import type { Journey } from './router'
 import { Icon, Pill } from './ui'
 import { loadShapes, rideGeometry } from './geometry'
 import { dataUrl } from './tenant'
 import { PoiBadge, poiImage } from './poiIcons'
+import type { Salle } from './agenda'
 
 export interface MapProps {
   net: Network
@@ -39,10 +40,10 @@ export interface MapProps {
   parcours: Parcours[]
   parcoursId: string | null
   onParcours: (id: string) => void
-  /** Événements des mairies, affichés quand 'evenements' est dans kinds (celui qui est ouvert, toujours). */
-  evenements: Evenement[]
-  evenementId: string | null
-  onEvenement: (id: string) => void
+  /** Lieux d'événements (une épingle par lieu, avec le nombre d'événements), affichés quand 'evenements' est dans kinds (celui qui est ouvert, toujours). */
+  salles: Salle[]
+  salleSel: string | null
+  onSalle: (cle: string) => void
   /** Catégories de lieux masquées (légende). */
   poiHidden: string[]
 }
@@ -139,8 +140,8 @@ export function MapView(props: MapProps) {
   onPlace.current = props.onPlace
   const onParcours = useRef(props.onParcours)
   onParcours.current = props.onParcours
-  const onEvenement = useRef(props.onEvenement)
-  onEvenement.current = props.onEvenement
+  const onSalle = useRef(props.onSalle)
+  onSalle.current = props.onSalle
   const onPoi = useRef(props.onPoi)
   onPoi.current = props.onPoi
   const parcoursFitted = useRef<string | null>(null)
@@ -299,6 +300,12 @@ export function MapView(props: MapProps) {
       m.addImage('filanea-evenement', evenementImage(), { pixelRatio: 2 })
       m.addLayer({ id: 'evenements', type: 'symbol', source: 'evenements',
         layout: { 'icon-image': 'filanea-evenement', 'icon-size': ['case', ['get', 'sel'], 1.3, 1], 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'symbol-sort-key': ['case', ['get', 'sel'], 1, 0] } })
+      // nombre d'événements au même lieu : pastille en haut à droite
+      m.addLayer({ id: 'evenements-badge', type: 'circle', source: 'evenements', filter: ['>', ['get', 'n'], 1],
+        paint: { 'circle-radius': 8.5, 'circle-color': '#ffffff', 'circle-stroke-color': '#be185d', 'circle-stroke-width': 2, 'circle-translate': [11, -11] } })
+      m.addLayer({ id: 'evenements-n', type: 'symbol', source: 'evenements', filter: ['>', ['get', 'n'], 1],
+        layout: { 'text-field': ['to-string', ['get', 'n']], 'text-font': ['Noto Sans Bold'], 'text-size': 11, 'text-allow-overlap': true, 'text-ignore-placement': true },
+        paint: { 'text-color': '#9d174d', 'text-translate': [11, -11] } })
       m.addLayer({ id: 'user-halo', type: 'circle', source: 'user', paint: { 'circle-radius': 18, 'circle-color': '#2563eb', 'circle-opacity': 0.15 } })
       m.addLayer({ id: 'user', type: 'circle', source: 'user',
         paint: { 'circle-radius': 7, 'circle-color': ['case', ['get', 'simulated'], '#9ca3af', '#2563eb'], 'circle-stroke-color': '#fff', 'circle-stroke-width': 2.5 } })
@@ -310,7 +317,7 @@ export function MapView(props: MapProps) {
           ? m.queryRenderedFeatures([[x - 9, y - 9], [x + 9, y + 9]], { layers: ['stations'] })[0] : undefined
         if (st) { setHover({ x, y, items: [], pinned: true, station: st.properties!.i as number }); return }
         const evt = m.queryRenderedFeatures([[x - 10, y - 10], [x + 10, y + 10]], { layers: ['evenements'] })[0]
-        if (evt) { setHover(null); onEvenement.current(evt.properties!.id as string); return }
+        if (evt) { setHover(null); onSalle.current(evt.properties!.cle as string); return }
         const place = m.queryRenderedFeatures([[x - 6, y - 6], [x + 6, y + 6]], { layers: ['places'] })[0]
         if (place) { setHover(null); onPlace.current(place.properties!.i as number); return }
         const poi = m.getLayoutProperty('pois', 'visibility') !== 'none'
@@ -505,14 +512,14 @@ export function MapView(props: MapProps) {
     })
   }, [props.parcours, props.parcoursId, props.kinds.join(',')])
 
-  // événements : ceux à venir si le filtre « Agenda » est actif, celui qui est ouvert dans tous les cas
+  // lieux d'événements : tous si le filtre « Agenda » est actif, celui qui est ouvert dans tous les cas
   useEffect(() => {
     whenReady(() => {
-      const sel = props.evenementId
-      ;(map.current!.getSource('evenements') as GeoJSONSource).setData({ type: 'FeatureCollection', features: props.evenements.filter(e => e.id === sel || props.kinds.includes('evenements'))
-        .map(e => ({ type: 'Feature', properties: { id: e.id, sel: e.id === sel }, geometry: { type: 'Point', coordinates: [e.lon, e.lat] } })) })
+      const sel = props.salleSel
+      ;(map.current!.getSource('evenements') as GeoJSONSource).setData({ type: 'FeatureCollection', features: props.salles.filter(x => x.cle === sel || props.kinds.includes('evenements'))
+        .map(x => ({ type: 'Feature', properties: { cle: x.cle, n: x.evts.length, sel: x.cle === sel }, geometry: { type: 'Point', coordinates: [x.lon, x.lat] } })) })
     })
-  }, [props.evenements, props.evenementId, props.kinds.join(',')])
+  }, [props.salles, props.salleSel, props.kinds.join(',')])
 
   // fond de carte
   useEffect(() => {

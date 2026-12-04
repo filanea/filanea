@@ -348,7 +348,7 @@ export function useEvenements(): Evenement[] {
   useEffect(() => {
     (evtOnce ??= fetch(contenusUrl('evenements.json'), { cache: 'no-cache' })
       .then(r => (r.ok ? r.json() : { evenements: [] })).then(d => (Array.isArray(d.evenements) ? d.evenements : [])).catch(() => []))
-      .then((l: Evenement[]) => setE(l.filter(x => x.fin >= parisNow().date)))
+      .then((l: Evenement[]) => setE(l.filter(x => x.fin >= parisNow().date).sort((a, b) => a.debut.localeCompare(b.debut) || (a.heure_debut || '99').localeCompare(b.heure_debut || '99'))))
   }, [])
   return e
 }

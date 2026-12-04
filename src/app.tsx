@@ -9,7 +9,8 @@ import { RoutePreviewCard } from './preview'
 import { useFavorites } from './store'
 import { Explore, PlaceView, RouteView } from './views/explore'
 import { ParcoursView } from './views/parcours'
-import { EvenementView } from './views/evenements'
+import { EvenementView, SalleView } from './views/evenements'
+import { dansPeriode, salles as grouperSalles, type Periode } from './agenda'
 import { LieuView } from './views/lieu'
 import { TripView, TripState, initialTrip } from './views/trip'
 import { AlertsView, FaresView, MeView, SourcesView } from './views/more'
@@ -18,7 +19,7 @@ import { CommunePicker } from './views/communes'
 import { PoiBadge } from './poiIcons'
 
 type Tab = 'explore' | 'trip' | 'alerts' | 'me'
-type Detail = { kind: 'place'; id: number } | { kind: 'route'; id: number; from?: number; dir?: number } | { kind: 'sources' } | { kind: 'fares' } | { kind: 'parcours'; id: string } | { kind: 'evenement'; id: string } | { kind: 'poi'; id: number }
+type Detail = { kind: 'place'; id: number } | { kind: 'route'; id: number; from?: number; dir?: number } | { kind: 'sources' } | { kind: 'fares' } | { kind: 'parcours'; id: string } | { kind: 'evenement'; id: string } | { kind: 'poi'; id: number } | { kind: 'salle'; cle: string }
 type Snap = 'peek' | 'half' | 'full'
 type Pos = { lat: number; lon: number; simulated: boolean; reason?: string; at?: string }
 
@@ -180,6 +181,11 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
   const parcours = useParcours()
   const evenements = useEvenements()
   const [menu, setMenu] = useState<Menu>(null)
+  // agenda : période choisie (liste et carte) et événements regroupés par lieu
+  const [periode, setPeriode] = useState<Periode>('tout')
+  const evtsPeriode = useMemo(() => evenements.filter(e => dansPeriode(e, periode, now.date)), [evenements, periode, now.date])
+  const toutesSalles = useMemo(() => grouperSalles(evenements, pois), [evenements, pois])
+  const sallesPeriode = useMemo(() => grouperSalles(evtsPeriode, pois), [evtsPeriode, pois])
   const POI_HIDDEN_KEY = storageKey('poi-hidden')
   const [poiHidden, setPoiHiddenState] = useState<string[]>(() => {
     try { const v = JSON.parse(localStorage.getItem(POI_HIDDEN_KEY) || '[]'); return Array.isArray(v) ? v : [] } catch { return [] }
@@ -225,6 +231,15 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
     if (snap === 'peek') setSnap('half')
   }
   const goPoi = (p: Poi) => goLocation({ lat: p.lat, lon: p.lon, name: p.name.toLowerCase().includes(p.commune.toLowerCase()) ? p.name : `${p.name}, ${p.commune}` })
+  const openSalle = (cle: string) => {
+    const x = sallesPeriode.find(y => y.cle === cle) ?? toutesSalles.find(y => y.cle === cle)
+    if (!x) return
+    if (x.evts.length === 1) return openEvenement(x.evts[0].id)
+    if (x.poi != null) return openPoi(x.poi)
+    push({ kind: 'salle', cle })
+    setFocus({ lat: x.lat, lon: x.lon, zoom: 16, key: Date.now() })
+    if (snap === 'peek') setSnap('half')
+  }
   const openEvenement = (id: string) => {
     const e = evenements.find(x => x.id === id)
     push({ kind: 'evenement', id })
@@ -298,9 +313,15 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
   const viewTitle = tab === 'explore'
     ? detail?.kind === 'place' ? net.places[detail.id]?.name ?? 'Arrêt'
       : detail?.kind === 'route' ? `Ligne ${net.routes[detail.id]?.short ?? ''} ${net.routes[detail.id]?.long ?? ''}`.trim()
-      : detail?.kind === 'sources' ? 'Sources et qualité des données' : detail?.kind === 'fares' ? 'Tarifs' : detail?.kind === 'parcours' ? parcours.find(p => p.id === detail.id)?.nom ?? 'Parcours' : detail?.kind === 'evenement' ? evenements.find(e => e.id === detail.id)?.titre ?? 'Événement' : detail?.kind === 'poi' ? pois?.pois[detail.id]?.name ?? 'Lieu' : 'Explorer'
+      : detail?.kind === 'sources' ? 'Sources et qualité des données' : detail?.kind === 'fares' ? 'Tarifs' : detail?.kind === 'parcours' ? parcours.find(p => p.id === detail.id)?.nom ?? 'Parcours' : detail?.kind === 'evenement' ? evenements.find(e => e.id === detail.id)?.titre ?? 'Événement' : detail?.kind === 'poi' ? pois?.pois[detail.id]?.name ?? 'Lieu' : detail?.kind === 'salle' ? toutesSalles.find(x => x.cle === detail.cle)?.nom ?? 'Lieu' : 'Explorer'
     : tab === 'trip' ? (trip.to?.label ? `Itinéraire vers ${trip.to.label}` : 'Itinéraire') : tab === 'alerts' ? 'Info trafic' : 'Mes trajets'
   useEffect(() => { document.title = `${viewTitle} · ${commune?.nom ?? net.tenant.name} · ${BRAND.name}` }, [viewTitle])
+
+  // lieu d'événements mis en évidence : celui de l'événement, du lieu ou de la salle ouverts
+  const salleSel = tab !== 'explore' ? null
+    : detail?.kind === 'evenement' ? toutesSalles.find(x => x.evts.some(e => e.id === detail.id))?.cle ?? null
+    : detail?.kind === 'poi' ? toutesSalles.find(x => x.poi === detail.id)?.cle ?? null
+    : detail?.kind === 'salle' ? detail.cle : null
 
   let content: ComponentChildren
   if (tab === 'explore') {
@@ -308,11 +329,12 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
     else if (detail?.kind === 'route') content = <RouteView key={`${detail.id}-${detail.from ?? ''}-${detail.dir ?? ''}`} net={net} id={detail.id} fromPlace={detail.from} fromDir={detail.dir} now={now} fav={fav} toggleFav={toggle} onBack={back} onPlace={openPlace} onTrip={setRouteTrip} />
     else if (detail?.kind === 'parcours' && parcours.some(p => p.id === detail.id)) content = <ParcoursView key={detail.id} net={net} p={parcours.find(p => p.id === detail.id)!} now={now} pois={pois} onPoi={p => openPoi(p.i)} onBack={back} onPlace={openPlace} />
     else if (detail?.kind === 'evenement' && evenements.some(e => e.id === detail.id)) content = <EvenementView key={detail.id} net={net} e={evenements.find(e => e.id === detail.id)!} now={now} onBack={back} onPlace={openPlace} onGo={goEvenement} pois={pois} onPoi={openPoi} />
+    else if (detail?.kind === 'salle' && toutesSalles.some(x => x.cle === detail.cle)) content = <SalleView key={detail.cle} net={net} salle={toutesSalles.find(x => x.cle === detail.cle)!} now={now} onBack={back} onPlace={openPlace} onEvenement={openEvenement} onGo={goLocation} />
     else if (detail?.kind === 'poi' && pois?.pois[detail.id]) content = <LieuView key={detail.id} net={net} poi={pois.pois[detail.id]} pois={pois} evenements={evenements} parcours={parcours} now={now} onBack={back} onGo={goPoi} onPlace={openPlace} onEvenement={openEvenement} onParcours={openParcours} />
     else if (detail?.kind === 'sources') content = <SourcesView net={net} onBack={back} />
     else if (detail?.kind === 'fares' && fares) content = <FaresView net={net} fares={fares} onBack={back} />
     else content = <Explore net={net} now={now} pos={pos} fav={fav} onPlace={openPlace} onRoute={openRoute} onSearch={() => { setTrip(s => ({ ...s, focusTo: s.focusTo + 1 })); setTab('trip'); setSnap('full') }}
-      onGoLocation={goLocation} onManageLocations={manageLocations} parcours={parcours} onParcours={openParcours} evenements={evenements} onEvenement={openEvenement} pois={pois} onPoi={openPoi} />
+      onGoLocation={goLocation} onManageLocations={manageLocations} parcours={parcours} onParcours={openParcours} evenements={evtsPeriode} evtsTous={evenements.length} periode={periode} setPeriode={setPeriode} onEvenement={openEvenement} pois={pois} onPoi={openPoi} />
   } else if (tab === 'trip') content = <TripView net={net} now={now} pos={pos} state={trip} setState={setTrip} fares={fares} saved={fav.locations} onManageLocations={manageLocations} />
   else if (tab === 'alerts') content = <AlertsView net={net} />
   else content = <MeView net={net} fav={fav} near={pos} saveLocation={saveLocation} removeLocation={removeLocation} onPlace={openPlace} onRoute={openRoute} onSources={() => push({ kind: 'sources' })} onFares={() => push({ kind: 'fares' })} hasFares={!!fares} />
@@ -331,7 +353,7 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
       {!mapReady && <div class="map-loading" role="status"><div class="spinner" /> Chargement de la carte…</div>}
       <MapView net={net} start={commune ? [commune.lon, commune.lat] : undefined} basemap={basemap} onReady={() => setMapReady(true)} user={pos} highlightRoute={highlightRoute} previewRoute={previewRoute} journey={journey} focus={focus} padding={padding} onPlace={openPlace} onRoute={openRoute} kinds={mapKinds.kinds}
         parcours={parcours} parcoursId={tab === 'explore' && detail?.kind === 'parcours' ? detail.id : null} onParcours={openParcours}
-        evenements={evenements} evenementId={tab === 'explore' && detail?.kind === 'evenement' ? detail.id : null} onEvenement={openEvenement}
+        salles={salleSel && !sallesPeriode.some(x => x.cle === salleSel) ? [...sallesPeriode, ...toutesSalles.filter(x => x.cle === salleSel)] : sallesPeriode} salleSel={salleSel} onSalle={openSalle}
         pois={pois} poiHidden={poiHidden} onPoi={openPoi} poiId={tab === 'explore' && detail?.kind === 'poi' ? detail.id : null} />
       {previewRoute != null && previewRoute !== highlightRoute && <RoutePreviewCard net={net} route={previewRoute} now={now} />}
       <header class="top-zone">
