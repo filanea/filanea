@@ -325,7 +325,9 @@ export function useMessages(): MairieMessage[] {
   return m.filter(x => x.fin >= today)
 }
 
-export interface Parcours { id: string; nom: string; texte: string; usage: 'pied' | 'velo' | 'mixte'; metres: number; forme: 'boucle' | 'aller-retour' | 'simple'; commune_nom?: string; verifie_le?: string; coords: [number, number][] }
+export interface Parcours { id: string; nom: string; texte: string; usage: 'pied' | 'velo' | 'mixte'; metres: number; forme: 'boucle' | 'aller-retour' | 'simple'; commune_nom?: string; verifie_le?: string; coords: [number, number][]
+  /** profil d'altitude [mètres depuis le départ, altitude], montée et descente cumulées (IGN), quand ils ont pu être calculés */
+  profil?: [number, number][]; montee?: number; descente?: number }
 let parcoursOnce: Promise<Parcours[]> | null = null
 /** Parcours à pied et à vélo publiés (contenus/<territoire>/parcours.json), [] s'il n'y en a pas. */
 export function useParcours(): Parcours[] {

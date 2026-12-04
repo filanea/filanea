@@ -283,6 +283,12 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
     goLocation({ lat, lon, name: m[3] })
   }, [])
   const manageLocations = () => { setStack([]); setTab('me') }
+  /** Itinéraire depuis un point (arrivée d'une balade) : la destination reste à choisir. */
+  const goFromLocation = (l: { lat: number; lon: number; name: string }) => {
+    setTrip(s => ({ ...s, from: { lat: l.lat, lon: l.lon, label: l.name }, to: null, when: null, mode: 'depart', selected: null, booking: null, focusTo: s.focusTo + 1 }))
+    setTab('trip')
+    if (snap === 'peek') setSnap('half')
+  }
   const goFrom = (i: number) => {
     const p = net.places[i]
     setTrip(s => ({ ...s, from: { lat: p.lat, lon: p.lon, label: p.name }, focusTo: s.to ? s.focusTo : s.focusTo + 1 }))
@@ -327,7 +333,7 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
   if (tab === 'explore') {
     if (detail?.kind === 'place') content = <PlaceView key={detail.id} net={net} id={detail.id} now={now} pos={pos} fav={fav} toggleFav={toggle} onBack={back} onRoute={openRoute} onGo={goTo} onFrom={goFrom} />
     else if (detail?.kind === 'route') content = <RouteView key={`${detail.id}-${detail.from ?? ''}-${detail.dir ?? ''}`} net={net} id={detail.id} fromPlace={detail.from} fromDir={detail.dir} now={now} fav={fav} toggleFav={toggle} onBack={back} onPlace={openPlace} onTrip={setRouteTrip} />
-    else if (detail?.kind === 'parcours' && parcours.some(p => p.id === detail.id)) content = <ParcoursView key={detail.id} net={net} p={parcours.find(p => p.id === detail.id)!} now={now} pois={pois} onPoi={p => openPoi(p.i)} onBack={back} onPlace={openPlace} />
+    else if (detail?.kind === 'parcours' && parcours.some(p => p.id === detail.id)) content = <ParcoursView key={detail.id} net={net} p={parcours.find(p => p.id === detail.id)!} now={now} pois={pois} onPoi={p => openPoi(p.i)} onBack={back} onPlace={openPlace} evenements={evenements} onEvenement={openEvenement} onGo={goLocation} onFrom={goFromLocation} />
     else if (detail?.kind === 'evenement' && evenements.some(e => e.id === detail.id)) content = <EvenementView key={detail.id} net={net} e={evenements.find(e => e.id === detail.id)!} now={now} onBack={back} onPlace={openPlace} onGo={goEvenement} pois={pois} onPoi={openPoi} />
     else if (detail?.kind === 'salle' && toutesSalles.some(x => x.cle === detail.cle)) content = <SalleView key={detail.cle} net={net} salle={toutesSalles.find(x => x.cle === detail.cle)!} now={now} onBack={back} onPlace={openPlace} onEvenement={openEvenement} onGo={goLocation} />
     else if (detail?.kind === 'poi' && pois?.pois[detail.id]) content = <LieuView key={detail.id} net={net} poi={pois.pois[detail.id]} pois={pois} evenements={evenements} parcours={parcours} now={now} onBack={back} onGo={goPoi} onPlace={openPlace} onEvenement={openEvenement} onParcours={openParcours} />

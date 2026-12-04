@@ -25,6 +25,11 @@ spec.loader.exec_module(S)
 CTX = {"bbox": [5.85, 46.12, 6.25, 46.42]}  # Pays de Gex
 ORNEX = [6.0985, 46.2696]
 
+# Altitudes : jamais de réseau dans les tests ; la validation n'appelle pas l'IGN (simulé ci-dessous dans Altitudes).
+S.profil_altitude = lambda coords: None
+PROFIL_REEL = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(PROFIL_REEL)
+
 
 def ligne(depart, metres_est, n):
     """n points alignés vers l'est sur metres_est mètres."""
@@ -189,6 +194,42 @@ class SuivreLesChemins(unittest.TestCase):
             with self.assertRaises(S.Refus) as e:
                 S.suivre_chemins({"usage": "pied", "a": ORNEX, "b": [ORNEX[0] + 0.01, ORNEX[1]]}, CTX)
         self.assertEqual(e.exception.code, 502)
+
+
+
+class Altitudes(unittest.TestCase):
+    """Profil d'altitude (service IGN simulé) : échantillonnage, dénivelé cumulé avec seuil, panne sans erreur."""
+    @staticmethod
+    def reponse(z):
+        r = mock.MagicMock()
+        r.__enter__.return_value.read.return_value = json.dumps({"elevations": z}).encode()
+        return r
+
+    def test_echantillonnage_et_denivele(self):
+        coords = ligne(ORNEX, 1000, 2)
+        envoi = {}
+        def faux(req, timeout):
+            d = json.loads(req.data)
+            envoi.update(d)
+            n = len(d["lon"].split("|"))
+            # montée de 0 à 50 m puis descente de 20 m, avec du bruit de 1 m (sous le seuil)
+            return self.reponse([400 + min(i, n // 2) * 50 / (n // 2) - max(0, i - n // 2) * 20 / (n - n // 2) + (i % 2) for i in range(n)])
+        with mock.patch.object(PROFIL_REEL.urllib.request, "urlopen", side_effect=faux):
+            r = PROFIL_REEL.profil_altitude(coords)
+        self.assertEqual(envoi["resource"], "ign_rge_alti_wld")
+        self.assertEqual(r["profil"][0][0], 0)
+        self.assertAlmostEqual(r["profil"][-1][0], 1000, delta=2)
+        self.assertLessEqual(len(r["profil"]), 150)
+        self.assertAlmostEqual(r["montee"], 50, delta=4)
+        self.assertAlmostEqual(r["descente"], 20, delta=4)
+
+    def test_service_indisponible(self):
+        with mock.patch.object(PROFIL_REEL.urllib.request, "urlopen", side_effect=OSError("coupé")):
+            self.assertIsNone(PROFIL_REEL.profil_altitude(ligne(ORNEX, 1000, 2)))
+
+    def test_reponse_incoherente(self):
+        with mock.patch.object(PROFIL_REEL.urllib.request, "urlopen", return_value=self.reponse([400])):
+            self.assertIsNone(PROFIL_REEL.profil_altitude(ligne(ORNEX, 1000, 2)))
 
 
 if __name__ == "__main__":
