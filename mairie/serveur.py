@@ -552,7 +552,8 @@ def contexte(slug):
     # lignes et arrêts de la commune (ceux de son encart) : un message les cible pour s'afficher sur leurs fiches
     lignes = [{"code": r["short"], "nom": r["long"], "couleur": r["color"], "texte": r["text"]} for r in w.get("routes", [])]
     arrets = sorted({s["name"] for s in w.get("stops", [])} | set(e.get("poles", [])))
-    osm = [{"cle": cle_lieu(p[0], p[4], p[5]), "nom": p[0], "cat": p[1], "type": p[2], "lat": p[4], "lon": p[5]}
+    # clé de masquage : nom d'origine du lieu (« Crèche »), même s'il est affiché précisé par sa commune (« Crèche, Annonay »)
+    osm = [{"cle": cle_lieu((p[6] if len(p) > 6 else {}).get("n") or p[0], p[4], p[5]), "nom": p[0], "cat": p[1], "type": p[2], "lat": p[4], "lon": p[5]}
            for p in pois.get("pois", []) if p[3] == e["nom"]]
     # « commune_ban » : nom de la commune pour la Base adresse nationale (« Ma Commune », l'encart de démonstration, est à Annonay)
     return {"slug": slug, "nom": e["nom"], "commune_ban": e.get("commune_osm") or e["nom"], "territoire": t, "reseau": net.get("tenant", {}).get("name", t),
