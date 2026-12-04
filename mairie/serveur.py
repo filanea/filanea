@@ -234,8 +234,15 @@ def publier(territoire):
     noms = {s: communes()[s]["nom"] for s in slugs}
     for m in msgs + ajouts:
         m["commune_nom"] = noms.get(m["commune"], m["commune"])
+    # parcours enregistrés avant le calcul des altitudes (ou quand le service ne répondait pas) : calculées une fois, puis gardées
+    for p in parcours:
+        if p["publie"] and "profil" not in p and (alt := profil_altitude(p["coords"])):
+            p.update(alt)
+            with db() as c:
+                c.execute("UPDATE parcours SET data=? WHERE id=?", (json.dumps({k: v for k, v in p.items() if k not in ("id", "commune")}, ensure_ascii=False), p["id"]))
     # seuls les parcours publiés sortent, sans ce qui ne sert qu'à l'éditeur (étapes, tronçons, routes)
-    parcours = [{k: p[k] for k in ("id", "commune", "nom", "texte", "usage", "metres", "forme", "coords", "verifie_le")} | {"commune_nom": noms.get(p["commune"], "")} for p in parcours if p["publie"]]
+    parcours = [{k: p[k] for k in ("id", "commune", "nom", "texte", "usage", "metres", "forme", "coords", "verifie_le") + tuple(x for x in ("profil", "montee", "descente") if x in p)}
+                | {"commune_nom": noms.get(p["commune"], "")} for p in parcours if p["publie"]]
     # événements publiés et pas encore terminés, du plus proche au plus lointain
     evts = sorted(({k: v for k, v in e.items() if k != "publie"} | {"commune_nom": noms.get(e["commune"], ""), "cat_label": EVT_CATEGORIES.get(e["cat"], "")}
                    for e in evts if e["publie"] and e["fin"] >= jour), key=lambda e: (e["debut"], e["heure_debut"] or "00:00", e["titre"]))
@@ -460,7 +467,53 @@ def valider_parcours(d, ctx):
     if publie and not verifie_le:
         raise Refus(400, "indiquez quand le parcours a été vérifié sur le terrain avant de le publier")
     return {"nom": texte(d, "nom", 80), "texte": texte(d, "texte", 400, requis=False), "usage": usage, "publie": publie, "verifie_le": verifie_le,
-            "etapes": etapes, "troncons": propres, "coords": coords, "metres": round(longueur), "forme": forme(coords, longueur)}
+            "etapes": etapes, "troncons": propres, "coords": coords, "metres": round(longueur), "forme": forme(coords, longueur),
+            **(profil_altitude(coords) or {})}
+
+
+# Altitudes : service public de l'IGN (Géoplateforme, sans clé). Seul le tracé lui est envoyé, une fois, à l'enregistrement.
+ALTIMETRIE = "https://data.geopf.fr/altimetrie/1.0/calcul/alti/rest/elevation.json"
+
+
+def profil_altitude(coords):
+    """Profil [[mètres depuis le départ, altitude], …] (150 points au plus), montée et descente cumulées ; None si indisponible."""
+    cumul = [0.0]
+    for a, b in zip(coords, coords[1:]):
+        cumul.append(cumul[-1] + metres(a, b))
+    total = cumul[-1]
+    if total < 50:
+        return None
+    pas = max(25.0, total / 149)
+    points, j, d = [], 0, 0.0
+    while d <= total + 0.1:
+        while j < len(coords) - 2 and cumul[j + 1] < d:
+            j += 1
+        t = 0 if cumul[j + 1] == cumul[j] else min(1, max(0, (d - cumul[j]) / (cumul[j + 1] - cumul[j])))
+        a, b = coords[j], coords[j + 1]
+        points.append((d, a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))
+        d += pas
+    if points[-1][0] < total - 1:
+        points.append((total, *coords[-1]))
+    corps = json.dumps({"lon": "|".join(f"{x:.6f}" for _, x, _ in points), "lat": "|".join(f"{y:.6f}" for _, _, y in points),
+                        "resource": "ign_rge_alti_wld", "zonly": "true", "delimiter": "|"}).encode()
+    try:
+        req = urllib.request.Request(ALTIMETRIE, data=corps, headers={"Content-Type": "application/json", "User-Agent": "filanea-mairie"})
+        with urllib.request.urlopen(req, timeout=15) as rep:
+            z = json.loads(rep.read(1_000_000))["elevations"]
+        if len(z) != len(points) or any(not isinstance(v, (int, float)) or v < -100 or v > 5000 for v in z):
+            raise ValueError("altitudes incohérentes")
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        log("altitudes indisponibles", repr(e))
+        return None
+    # cumul avec un seuil de 3 m : le bruit du modèle de terrain ne compte pas comme du dénivelé
+    montee = descente = 0.0
+    ref = z[0]
+    for v in z[1:]:
+        if v - ref >= 3:
+            montee, ref = montee + v - ref, v
+        elif ref - v >= 3:
+            descente, ref = descente + ref - v, v
+    return {"profil": [[round(d), round(v, 1)] for (d, _, _), v in zip(points, z)], "montee": round(montee), "descente": round(descente)}
 
 
 def suivre_chemins(d, ctx):
