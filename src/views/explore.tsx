@@ -12,7 +12,7 @@ import { LOCATION_META, type SavedLocation } from '../store'
 import { lineScheme, schemeWorthShowing, shareLabel, type Scheme, type Variant } from '../lineScheme'
 import type { Favorites } from '../store'
 import { ParcoursList } from './parcours'
-import { EvenementsList } from './evenements'
+import { EvenementsList, EvtRow } from './evenements'
 import type { Evenement, Parcours, Pois } from '../net'
 import { PoiBadge } from '../poiIcons'
 import type { Periode } from '../agenda'
@@ -88,80 +88,142 @@ function LocationCard({ net, loc, now, pos, onGo }: { net: Network; loc: SavedLo
   )
 }
 
-export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLocation, onManageLocations, parcours, onParcours, evenements, evtsTous, periode, setPeriode, onEvenement, pois, onPoi }: {
+/** Thèmes de l'écran Explorer : un résumé « autour de moi », puis un thème à la fois (la carte suit le même choix). */
+export type Theme = 'accueil' | 'transports' | 'lieux' | 'agenda' | 'balades'
+export const THEMES: [Theme, string][] = [['accueil', 'Autour de moi'], ['transports', 'Transports'], ['lieux', 'Lieux'], ['agenda', 'Agenda'], ['balades', 'Balades']]
+
+/** Onglets de thème (motif ARIA « tablist » : flèches, Début, Fin). */
+function ThemeTabs({ themes, theme, setTheme }: { themes: [Theme, string][]; theme: Theme; setTheme: (t: Theme) => void }) {
+  // l'onglet choisi reste entièrement visible dans la rangée défilante
+  useEffect(() => {
+    const b = document.getElementById(`theme-${theme}`), r = b?.parentElement
+    if (!b || !r) return
+    const g = b.offsetLeft - r.offsetLeft, d = g + b.offsetWidth
+    if (g < r.scrollLeft) r.scrollLeft = g - 8
+    else if (d > r.scrollLeft + r.clientWidth) r.scrollLeft = d - r.clientWidth + 8
+  }, [theme])
+  const clavier = (e: KeyboardEvent) => {
+    const i = themes.findIndex(([t]) => t === theme)
+    const j = e.key === 'ArrowRight' ? (i + 1) % themes.length : e.key === 'ArrowLeft' ? (i - 1 + themes.length) % themes.length
+      : e.key === 'Home' ? 0 : e.key === 'End' ? themes.length - 1 : -1
+    if (j < 0) return
+    e.preventDefault()
+    setTheme(themes[j][0])
+    document.getElementById(`theme-${themes[j][0]}`)?.focus()
+  }
+  return (
+    <div class="theme-tabs" role="tablist" aria-label="Thème (la carte suit le même choix)" onKeyDown={clavier}>
+      {themes.map(([t, label]) => (
+        <button key={t} id={`theme-${t}`} role="tab" aria-selected={theme === t} aria-controls="theme-panel" tabIndex={theme === t ? 0 : -1}
+          class={theme === t ? 'on' : ''} onClick={() => setTheme(t)}>{label}</button>
+      ))}
+    </div>
+  )
+}
+
+/** Lien « voir tout » d'un résumé vers son thème. */
+function VoirTout({ label, onClick }: { label: string; onClick: () => void }) {
+  return <button class="link voir-tout" onClick={onClick}>{label} <span aria-hidden="true">›</span></button>
+}
+
+export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLocation, onManageLocations, parcours, onParcours, evenements, evtsTous, periode, setPeriode, onEvenement, pois, poiHidden, onPoi, onCategories, theme, setTheme }: {
   net: Network; now: Now; pos: Pos; fav: Favorites; onPlace: (i: number) => void; onRoute: (i: number) => void; onSearch: () => void
   onGoLocation: (l: SavedLocation) => void; onManageLocations: () => void; parcours: Parcours[]; onParcours: (id: string) => void
-  evenements: Evenement[]; evtsTous: number; periode: Periode; setPeriode: (p: Periode) => void; onEvenement: (id: string) => void; pois: Pois | null; onPoi: (i: number) => void
+  evenements: Evenement[]; evtsTous: number; periode: Periode; setPeriode: (p: Periode) => void; onEvenement: (id: string) => void
+  pois: Pois | null; poiHidden: string[]; onPoi: (i: number) => void; onCategories: () => void
+  theme: Theme; setTheme: (t: Theme) => void
 }) {
   const [showTrains, setShowTrains] = useState(false)
+  const [plusLieux, setPlusLieux] = useState(false)
   // une pastille par numéro de ligne (le GTFS SNCF a plusieurs « routes » pour un même numéro)
   const uniqueRoutes = (k: Kind) => {
     const seen = new Set<string>()
     return net.routes.filter(r => r.kind === k && (seen.has(routeKey(r)) ? false : (seen.add(routeKey(r)), true)))
   }
   const near = useMemo(() => nearestPlaces(net, pos.lat, pos.lon, 3, 900), [net, pos.lat, pos.lon])
-  // lieux utiles les plus proches, une seule fois par catégorie d'abord pour varier
-  const lieux = useMemo(() => {
-    const tri = (pois?.pois ?? []).map(x => ({ x, d: distance(pos.lat, pos.lon, x.lat, x.lon) })).filter(l => l.d <= 1500).sort((a, b) => a.d - b.d)
-    const vus = new Set<string>(), un = tri.filter(l => (vus.has(l.x.type) ? false : (vus.add(l.x.type), true)))
-    return [...un, ...tri.filter(l => !un.includes(l))].slice(0, 5).sort((a, b) => a.d - b.d)
-  }, [pois, pos.lat, pos.lon])
+  // lieux utiles proches (catégories masquées sur la carte écartées aussi de la liste)
+  const procheLieux = useMemo(() => (pois?.pois ?? []).filter(x => !poiHidden.includes(x.cat))
+    .map(x => ({ x, d: distance(pos.lat, pos.lon, x.lat, x.lon) })).filter(l => l.d <= 1500).sort((a, b) => a.d - b.d), [pois, poiHidden, pos.lat, pos.lon])
+  // résumé : une seule fois par catégorie d'abord, pour varier
+  const lieuxResume = useMemo(() => {
+    const vus = new Set<string>(), un = procheLieux.filter(l => (vus.has(l.x.type) ? false : (vus.add(l.x.type), true)))
+    return [...un, ...procheLieux.filter(l => !un.includes(l))].slice(0, 3).sort((a, b) => a.d - b.d)
+  }, [procheLieux])
   const balades = useMemo(() => parcours.map(p => ({ p, d: Math.min(...p.coords.map(([lon, lat]) => distance(pos.lat, pos.lon, lat, lon))) })).sort((a, b) => a.d - b.d).map(x => x.p), [parcours, pos.lat, pos.lon])
   const dist = (m: number) => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1).replace('.', ',')} km`)
   const fallback = useMemo(() => (near.length ? [] : nearestPlaces(net, pos.lat, pos.lon, 2, 30000)), [near, pos.lat, pos.lon])
   const favPlaces = net.places.filter(p => fav.places.includes(p.name)).slice(0, 4)
   const outOfData = !inWindow(net, now.date)
+  const themes = THEMES.filter(([t]) => (t === 'lieux' ? !!pois?.pois.length : t === 'agenda' ? evtsTous > 0 : t === 'balades' ? parcours.length > 0 : true))
+  const actif = themes.some(([t]) => t === theme) ? theme : 'accueil'
 
-  return (
-    <div class="sheet-body">
-      <button class="search-pill" onClick={onSearch} aria-label="Rechercher dans la commune : lieu, arrêt, événement, adresse">
-        <Icon name="search" /> <span>Lieu, arrêt, événement, adresse…</span>
-      </button>
-      {pos.simulated && <p class="notice"><Icon name="locate" size={16} /> {pos.reason ?? 'Position simulée'} : départ affiché depuis {pos.at ?? 'le pôle principal du réseau'}.</p>}
-      {outOfData && <p class="notice warn">Les données chargées ne couvrent pas la date du jour. Relancez le pipeline (<code>npm run data</code>).</p>}
+  const lieuRow = ({ x, d }: { x: Pois['pois'][number]; d: number }) => (
+    <button key={x.i} class="row-btn parcours-row" onClick={() => onPoi(x.i)}>
+      <PoiBadge cat={x.cat} color={pois!.categories.find(c => c.id === x.cat)?.color} size={26} />
+      <span class="loc-body"><strong>{x.name}</strong><span class="muted small">{x.type} · {dist(d)}</span></span>
+    </button>
+  )
+  const departs = (n: number) => (
+    <>
+      {near.slice(0, n).map(({ p, d }) => <PlaceCard key={p.i} net={net} place={p.i} now={now} dist={d} onOpen={onPlace} />)}
+      {!near.length && (
+        <Empty icon="bus" title="Aucun arrêt à moins de 900 m">
+          {fallback.length > 0 && <>Le plus proche : <button class="link" onClick={() => onPlace(fallback[0].p.i)}>{fallback[0].p.name}</button> à {(fallback[0].d / 1000).toFixed(1)} km.</>}
+        </Empty>
+      )}
+    </>
+  )
 
+  let panneau
+  if (actif === 'accueil') panneau = (
+    <>
       {fav.locations.length > 0 && (
         <section aria-labelledby="myloc-title">
           <h3 class="section-title" id="myloc-title"><Icon name="home" size={16} /> Mes lieux</h3>
           {fav.locations.slice(0, 4).map(l => <LocationCard key={l.id} net={net} loc={l} now={now} pos={pos} onGo={onGoLocation} />)}
         </section>
       )}
-
-      <EvenementsList evts={evenements} tous={evtsTous} today={now.date} onOpen={onEvenement} periode={periode} setPeriode={setPeriode} />
-
-      <section>
-        <h3 class="section-title"><Icon name="bus" size={16} /> Prochains départs autour de moi</h3>
-        {near.map(({ p, d }) => <PlaceCard key={p.i} net={net} place={p.i} now={now} dist={d} onOpen={onPlace} />)}
-        {!near.length && (
-          <Empty icon="bus" title="Aucun arrêt à moins de 900 m">
-            {fallback.length > 0 && <>Le plus proche : <button class="link" onClick={() => onPlace(fallback[0].p.i)}>{fallback[0].p.name}</button> à {(fallback[0].d / 1000).toFixed(1)} km.</>}
-          </Empty>
-        )}
+      <section aria-labelledby="deps-proches">
+        <h3 class="section-title" id="deps-proches"><Icon name="bus" size={16} /> Prochains départs</h3>
+        {departs(2)}
+        <VoirTout label="Tous les transports" onClick={() => setTheme('transports')} />
       </section>
-
-      {lieux.length > 0 && (
-        <section aria-labelledby="lieux-title">
-          <h3 class="section-title" id="lieux-title"><Icon name="pin" size={16} /> Lieux utiles près d’ici</h3>
-          {lieux.map(({ x, d }) => (
-            <button key={x.i} class="row-btn parcours-row" onClick={() => onPoi(x.i)}>
-              <PoiBadge cat={x.cat} color={pois!.categories.find(c => c.id === x.cat)?.color} size={26} />
-              <span class="loc-body"><strong>{x.name}</strong><span class="muted small">{x.type} · {dist(d)}</span></span>
-            </button>
-          ))}
+      {evenements.length > 0 && (
+        <section aria-labelledby="evts-resume">
+          <h3 class="section-title" id="evts-resume"><Icon name="calendar" size={16} /> À venir</h3>
+          {evenements.slice(0, 2).map(e => <EvtRow key={e.id} e={e} today={now.date} onOpen={onEvenement} />)}
+          <VoirTout label={`Tout l’agenda (${evtsTous})`} onClick={() => setTheme('agenda')} />
         </section>
       )}
-
-      <ParcoursList parcours={balades} onOpen={onParcours} />
-
+      {lieuxResume.length > 0 && (
+        <section aria-labelledby="lieux-resume">
+          <h3 class="section-title" id="lieux-resume"><Icon name="pin" size={16} /> Lieux utiles près d’ici</h3>
+          {lieuxResume.map(lieuRow)}
+          <VoirTout label="Tous les lieux" onClick={() => setTheme('lieux')} />
+        </section>
+      )}
+      {balades.length > 0 && (
+        <section aria-labelledby="balade-resume">
+          <h3 class="section-title" id="balade-resume">Balade la plus proche</h3>
+          <ParcoursList parcours={balades.slice(0, 1)} onOpen={onParcours} titre={false} />
+          {balades.length > 1 && <VoirTout label={`Les ${balades.length} balades`} onClick={() => setTheme('balades')} />}
+        </section>
+      )}
+      {!fav.locations.length && <button class="row-btn loc-invite" onClick={onManageLocations}><Icon name="home" size={18} /> Enregistrer domicile, travail ou école pour voir le prochain trajet en tête de liste</button>}
+    </>
+  )
+  else if (actif === 'transports') panneau = (
+    <>
+      <section>
+        <h3 class="section-title"><Icon name="bus" size={16} /> Prochains départs autour de moi</h3>
+        {departs(3)}
+      </section>
       {favPlaces.length > 0 && (
         <section>
           <h3 class="section-title"><Icon name="star" size={16} filled /> Mes arrêts</h3>
           {favPlaces.map(p => <PlaceCard key={p.i} net={net} place={p.i} now={now} onOpen={onPlace} />)}
         </section>
       )}
-
-      {!fav.locations.length && <button class="row-btn loc-invite" onClick={onManageLocations}><Icon name="home" size={18} /> Enregistrer domicile, travail ou école pour voir le prochain trajet en tête de liste</button>}
-
       <section>
         <h3 class="section-title">Toutes les lignes</h3>
         {(['urbain', 'tad', 'region', 'scolaire', 'train'] as Kind[]).filter(k => net.routes.some(r => r.kind === k)).map(k => (
@@ -182,6 +244,31 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
         ))}
       </section>
       <TheoNotice net={net} live />
+    </>
+  )
+  else if (actif === 'lieux') panneau = (
+    <section aria-labelledby="lieux-title">
+      <h3 class="section-title" id="lieux-title"><Icon name="pin" size={16} /> Lieux utiles à moins de 1,5 km</h3>
+      <button class="btn ghost small-btn" onClick={onCategories}>Choisir les catégories{poiHidden.length ? ` (${poiHidden.length} masquée${poiHidden.length > 1 ? 's' : ''})` : ''}</button>
+      {(plusLieux ? procheLieux : procheLieux.slice(0, 15)).map(lieuRow)}
+      {!procheLieux.length && <p class="muted">Aucun lieu utile à moins de 1,5 km. Cherchez-en un par son nom avec la recherche.</p>}
+      {procheLieux.length > 15 && <button class="link evt-plus" onClick={() => setPlusLieux(v => !v)} aria-expanded={plusLieux}>{plusLieux ? 'Voir moins' : `Voir les ${procheLieux.length} lieux`}</button>}
+    </section>
+  )
+  else if (actif === 'agenda') panneau = <EvenementsList evts={evenements} tous={evtsTous} today={now.date} onOpen={onEvenement} periode={periode} setPeriode={setPeriode} />
+  else panneau = <ParcoursList parcours={balades} onOpen={onParcours} />
+
+  return (
+    <div class="sheet-body">
+      <button class="search-pill" onClick={onSearch} aria-label="Rechercher dans la commune : lieu, arrêt, événement, adresse">
+        <Icon name="search" /> <span>Lieu, arrêt, événement, adresse…</span>
+      </button>
+      {themes.length > 1 && <ThemeTabs themes={themes} theme={actif} setTheme={setTheme} />}
+      {pos.simulated && <p class="notice"><Icon name="locate" size={16} /> {pos.reason ?? 'Position simulée'} : départ affiché depuis {pos.at ?? 'le pôle principal du réseau'}.</p>}
+      {outOfData && <p class="notice warn">Les données chargées ne couvrent pas la date du jour. Relancez le pipeline (<code>npm run data</code>).</p>}
+      <div id="theme-panel" role="tabpanel" aria-labelledby={`theme-${actif}`}>
+        {panneau}
+      </div>
     </div>
   )
 }

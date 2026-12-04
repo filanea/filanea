@@ -12,17 +12,19 @@ export const km = (m: number) => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `$
 const minutes = (m: number, kmh: number) => Math.max(1, Math.round(m / 1000 / kmh * 60))
 export const temps = (p: Parcours) => [p.usage !== 'velo' && `${minutes(p.metres, 4)} min à pied`, p.usage !== 'pied' && `${minutes(p.metres, 14)} min à vélo`].filter(Boolean).join(' · ')
 
-export function ParcoursList({ parcours, onOpen }: { parcours: Parcours[]; onOpen: (id: string) => void }) {
+export function ParcoursList({ parcours, onOpen, titre = true }: { parcours: Parcours[]; onOpen: (id: string) => void; titre?: boolean }) {
   if (!parcours.length) return null
+  const lignes = parcours.map(p => (
+    <button key={p.id} class="row-btn parcours-row" onClick={() => onOpen(p.id)}>
+      <span class={`parcours-trait ${p.usage}`} aria-hidden="true" />
+      <span class="loc-body"><strong>{p.nom}</strong><span class="muted small">{USAGE[p.usage]} · {km(p.metres)} · {temps(p)}</span></span>
+    </button>
+  ))
+  if (!titre) return <>{lignes}</>
   return (
     <section aria-labelledby="parcours-title">
       <h3 class="section-title" id="parcours-title">Parcours à pied et à vélo</h3>
-      {parcours.map(p => (
-        <button key={p.id} class="row-btn parcours-row" onClick={() => onOpen(p.id)}>
-          <span class={`parcours-trait ${p.usage}`} aria-hidden="true" />
-          <span class="loc-body"><strong>{p.nom}</strong><span class="muted small">{USAGE[p.usage]} · {km(p.metres)} · {temps(p)}</span></span>
-        </button>
-      ))}
+      {lignes}
     </section>
   )
 }
