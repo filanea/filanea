@@ -12,8 +12,8 @@ import { ParcoursView } from './views/parcours'
 import { EvenementView } from './views/evenements'
 import { TripView, TripState, initialTrip } from './views/trip'
 import { AlertsView, FaresView, MeView, SourcesView } from './views/more'
-import { TENANT, storageKey } from './tenant'
-import { TenantPicker } from './views/tenants'
+import { TENANT, COMMUNE, CHOISIR, storageKey, communeMemorisee, communeHref, loadCommunes, type Commune } from './tenant'
+import { CommunePicker } from './views/communes'
 import { PoiBadge } from './poiIcons'
 
 type Tab = 'explore' | 'trip' | 'alerts' | 'me'
@@ -83,19 +83,33 @@ function MapFilters({ net, pois, parcours, evenements, kinds, toggle, setGroup, 
 export function App() {
   const [net, setNet] = useState<Network | null>(null)
   const [error, setError] = useState<string | null>(null)
-  useEffect(() => { if (TENANT) loadNetwork().then(setNet).catch(e => setError(String(e.message ?? e))) }, [])
-  if (!TENANT) return <TenantPicker />
+  const [commune, setCommune] = useState<Commune | null | undefined>(COMMUNE ? undefined : null)
+  // commune déjà choisie sur cet appareil : on la rouvre directement (sauf demande explicite de changer)
+  const memo = !TENANT && !CHOISIR ? communeMemorisee() : null
+  useEffect(() => { if (memo) location.replace(communeHref(memo)) }, [])
+  useEffect(() => {
+    if (!TENANT) return
+    loadNetwork().then(setNet).catch(e => setError(String(e.message ?? e)))
+    if (COMMUNE) loadCommunes().then(cs => setCommune(cs.find(c => c.code === COMMUNE && c.territoire === TENANT) ?? null)).catch(() => setCommune(null))
+  }, [])
+  if (!TENANT) return memo ? <div class="splash"><div class="spinner" /><p>Ouverture de votre commune…</p></div> : <CommunePicker />
   if (error) return <div class="splash"><strong>Impossible de charger les données</strong><p>{error}</p></div>
-  if (!net) return <div class="splash"><div class="spinner" /><p>Chargement du réseau…</p></div>
-  return <Shell net={net} />
+  if (!net || commune === undefined) return <div class="splash"><div class="spinner" /><p>Chargement du réseau…</p></div>
+  return <Shell net={net} commune={commune} />
 }
 
-function Shell({ net }: { net: Network }) {
+function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
   const [now, setNow] = useState(parisNow())
   useEffect(() => { const t = setInterval(() => setNow(parisNow()), 30000); return () => clearInterval(t) }, [])
 
   // position : réelle si disponible et sur le territoire, sinon simulée au pôle principal (configuration du territoire)
   const hub = useMemo(() => {
+    // commune choisie : l'arrêt de bus ou de car le plus proche de son centre
+    if (commune) {
+      const bus = net.places.filter(p => p.feeds.some(f => f !== 'train'))
+      const p = (bus.length ? bus : net.places).reduce((a, b) => (distance(commune.lat, commune.lon, b.lat, b.lon) < distance(commune.lat, commune.lon, a.lat, a.lon) ? b : a))
+      return { lat: p.lat, lon: p.lon, at: p.name }
+    }
     const d = net.tenant.default_place
     if (d) {
       const p = net.places.reduce((a, b) => (distance(d.lat, d.lon, b.lat, b.lon) < distance(d.lat, d.lon, a.lat, a.lon) ? b : a))
@@ -103,7 +117,7 @@ function Shell({ net }: { net: Network }) {
     }
     const p = net.places.filter(p => /gare rout/i.test(p.name)).sort((a, b) => b.feeds.length - a.feeds.length)[0] ?? net.places[0]
     return { lat: p.lat, lon: p.lon, at: p.name }
-  }, [net])
+  }, [net, commune])
   const [pos, setPos] = useState<Pos>({ ...hub, simulated: true, reason: 'Localisation en attente' })
   const locate = () => {
     if (!('geolocation' in navigator)) { setPos(p => ({ ...p, reason: 'Géolocalisation indisponible' })); return }
@@ -239,7 +253,7 @@ function Shell({ net }: { net: Network }) {
       : detail?.kind === 'route' ? `Ligne ${net.routes[detail.id]?.short ?? ''} ${net.routes[detail.id]?.long ?? ''}`.trim()
       : detail?.kind === 'sources' ? 'Sources et qualité des données' : detail?.kind === 'fares' ? 'Tarifs' : detail?.kind === 'parcours' ? parcours.find(p => p.id === detail.id)?.nom ?? 'Parcours' : detail?.kind === 'evenement' ? evenements.find(e => e.id === detail.id)?.titre ?? 'Événement' : 'Explorer'
     : tab === 'trip' ? (trip.to?.label ? `Itinéraire vers ${trip.to.label}` : 'Itinéraire') : tab === 'alerts' ? 'Info trafic' : 'Mes trajets'
-  useEffect(() => { document.title = `${viewTitle} · ${net.tenant.name} · ${BRAND.name}` }, [viewTitle])
+  useEffect(() => { document.title = `${viewTitle} · ${commune?.nom ?? net.tenant.name} · ${BRAND.name}` }, [viewTitle])
 
   let content: ComponentChildren
   if (tab === 'explore') {
@@ -267,7 +281,7 @@ function Shell({ net }: { net: Network }) {
     <div class={`shell${desktop ? ' desktop' : ''}${!desktop && snap === 'full' ? ' sheet-full' : ''}`}>
       <a class="skip-link" href="#contenu" onClick={e => { e.preventDefault(); if (snap === 'peek') setSnap('half'); document.getElementById('contenu')?.focus() }}>Aller au contenu</a>
       {!mapReady && <div class="map-loading" role="status"><div class="spinner" /> Chargement de la carte…</div>}
-      <MapView net={net} basemap={basemap} onReady={() => setMapReady(true)} user={pos} highlightRoute={highlightRoute} previewRoute={previewRoute} journey={journey} focus={focus} padding={padding} onPlace={openPlace} onRoute={openRoute} kinds={mapKinds.kinds}
+      <MapView net={net} start={commune ? [commune.lon, commune.lat] : undefined} basemap={basemap} onReady={() => setMapReady(true)} user={pos} highlightRoute={highlightRoute} previewRoute={previewRoute} journey={journey} focus={focus} padding={padding} onPlace={openPlace} onRoute={openRoute} kinds={mapKinds.kinds}
         parcours={parcours} parcoursId={tab === 'explore' && detail?.kind === 'parcours' ? detail.id : null} onParcours={openParcours}
         evenements={evenements} evenementId={tab === 'explore' && detail?.kind === 'evenement' ? detail.id : null} onEvenement={openEvenement}
         pois={pois} poiHidden={poiHidden} onPoi={p => goLocation({ lat: p.lat, lon: p.lon, name: p.name.toLowerCase().includes(p.commune.toLowerCase()) ? p.name : `${p.name}, ${p.commune}` })} />
@@ -279,7 +293,7 @@ function Shell({ net }: { net: Network }) {
           hidden={poiHidden} setHidden={setPoiHidden} onClose={() => setLegendOpen(false)} />
       )}
       <div class="topbar">
-        <span class="brand"><span class="brand-mark" aria-hidden="true" />{BRAND.name}<em>{net.tenant.name}</em></span>
+        <span class="brand"><span class="brand-mark" aria-hidden="true" />{BRAND.name}<em>{commune?.nom ?? net.tenant.name}</em></span>
         <span class="top-actions">
           <span class="basemap-wrap">
             <button ref={basemapBtn} class="icon-btn floating" onClick={() => setBasemapOpen(o => !o)} aria-label="Fond de carte" aria-expanded={basemapOpen} aria-controls="basemap-menu"><Icon name="layers" /></button>

@@ -1,5 +1,6 @@
 // Onglets Info trafic et Mes trajets (favoris, services, sources des données).
 import { BRAND } from '../brand'
+import { choisirHref } from '../tenant'
 import { Fares, Network, fmtEur, routeKey, useMessages } from '../net'
 import { useState } from 'preact/hooks'
 import { Empty, Header, Icon, MairieMessages, Pill } from '../ui'
@@ -133,7 +134,7 @@ export function MeView({ net, fav, near, onPlace, onRoute, onSources, onFares, h
       <section>
         <h3 class="section-title">Données</h3>
         <button class="row-btn" onClick={onSources}><Icon name="data" size={18} /> Sources et qualité des données</button>
-        <a class="row-btn" href="./"><Icon name="pin" size={18} /> Changer de territoire</a>
+        <a class="row-btn" href={choisirHref}><Icon name="pin" size={18} /> Changer de commune</a>
       </section>
       <section>
         <h3 class="section-title">À propos</h3>
