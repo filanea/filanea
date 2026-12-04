@@ -2,6 +2,8 @@
 import { useMemo, useState } from 'preact/hooks'
 import { addDays, distance, fmtHM, inWindow, type Evenement, type Network, type Pois } from '../net'
 import { lieuDeLEvenement } from './lieu'
+import { normalize } from '../search'
+import { PERIODES, type Periode, type Salle } from '../agenda'
 import { Header, Icon } from '../ui'
 import { PlaceCard } from './explore'
 
@@ -14,28 +16,66 @@ const jour = (d: string, today: string) =>
 export function quand(e: Evenement, today: string) {
   if (e.fin !== e.debut) {
     const fin = new Date(e.fin + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })
-    return e.debut <= today ? `En cours, jusqu’au ${fin}` : `Du ${jour(e.debut, today).replace(/^./, c => c.toLowerCase())} au ${fin}`
+    const debut = new Date(e.debut + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', ...(e.debut.slice(5, 7) === e.fin.slice(5, 7) ? {} : { month: 'long' }) })
+    return e.debut <= today ? `En cours, jusqu’au ${fin}` : `Du ${debut} au ${fin}`
   }
   return `${jour(e.debut, today)}${e.heure_debut ? `, ${heure(e.heure_debut)}${e.heure_fin ? ` – ${heure(e.heure_fin)}` : ''}` : ''}`
 }
 
 const mairie = (nom?: string) => (nom ? `la mairie ${/^[aeiouyhàâéèêëîïôöûü]/i.test(nom) ? 'd’' : 'de '}${nom}` : 'la mairie')
 
-export function EvenementsList({ evts, today, onOpen }: { evts: Evenement[]; today: string; onOpen: (id: string) => void }) {
+/** Ligne d'un événement : date en pastille, titre, quand et (si utile) où. */
+export function EvtRow({ e, today, onOpen, lieu = true }: { e: Evenement; today: string; onOpen: (id: string) => void; lieu?: boolean }) {
+  return (
+    <button class="row-btn evt-row" onClick={() => onOpen(e.id)}>
+      <span class="evt-date" aria-hidden="true"><b>{new Date(e.debut + 'T12:00:00').getDate()}</b>{new Date(e.debut + 'T12:00:00').toLocaleDateString('fr-FR', { month: 'short' }).replace('.', '')}</span>
+      <span class="loc-body"><strong>{e.titre}</strong><span class="muted small">{quand(e, today)}{lieu ? ` · ${e.lieu}` : ''}</span></span>
+    </button>
+  )
+}
+
+/** « À venir » : choix de la période (la carte suit le même choix) et liste des événements. */
+export function EvenementsList({ evts, tous, today, onOpen, periode, setPeriode }: {
+  /** événements de la période choisie */ evts: Evenement[]
+  /** nombre d'événements à venir, toutes périodes */ tous: number
+  today: string; onOpen: (id: string) => void; periode: Periode; setPeriode: (p: Periode) => void
+}) {
   const [tout, setTout] = useState(false)
-  if (!evts.length) return null
+  if (!tous) return null
   const vus = tout ? evts : evts.slice(0, 4)
   return (
     <section aria-labelledby="evts-title">
       <h3 class="section-title" id="evts-title"><Icon name="calendar" size={16} /> À venir</h3>
-      {vus.map(e => (
-        <button key={e.id} class="row-btn evt-row" onClick={() => onOpen(e.id)}>
-          <span class="evt-date" aria-hidden="true"><b>{new Date(e.debut + 'T12:00:00').getDate()}</b>{new Date(e.debut + 'T12:00:00').toLocaleDateString('fr-FR', { month: 'short' }).replace('.', '')}</span>
-          <span class="loc-body"><strong>{e.titre}</strong><span class="muted small">{quand(e, today)} · {e.lieu}</span></span>
-        </button>
-      ))}
+      <div class="segmented small-seg evt-periodes" role="group" aria-label="Période (la carte suit le même choix)">
+        {PERIODES.map(([p, label]) => <button key={p} class={periode === p ? 'on' : ''} aria-pressed={periode === p} onClick={() => setPeriode(p)}>{label}</button>)}
+      </div>
+      <p class="sr-only" role="status">{evts.length} événement{evts.length > 1 ? 's' : ''}</p>
+      {vus.map(e => <EvtRow key={e.id} e={e} today={today} onOpen={onOpen} />)}
+      {!evts.length && <p class="muted">{periode === 'auj' ? 'Rien de prévu aujourd’hui.' : 'Rien de prévu ce week-end.'} <button class="link" onClick={() => setPeriode('tout')}>Voir tout l’agenda</button></p>}
       {evts.length > 4 && <button class="link evt-plus" onClick={() => setTout(t => !t)} aria-expanded={tout}>{tout ? 'Voir moins' : `Voir les ${evts.length} événements`}</button>}
     </section>
+  )
+}
+
+/** Lieu d'événements qui n'est pas sur la carte des lieux : ce qui s'y passe, arrêts proches, comment y aller. */
+export function SalleView({ net, salle, now, onBack, onPlace, onEvenement, onGo }: {
+  net: Network; salle: Salle; now: { date: string; sec: number }; onBack: () => void; onPlace: (i: number) => void; onEvenement: (id: string) => void
+  onGo: (l: { lat: number; lon: number; name: string }) => void
+}) {
+  const stops = useMemo(() => net.places.map(p => ({ i: p.i, d: distance(p.lat, p.lon, salle.lat, salle.lon) })).filter(s => s.d <= 500).sort((a, b) => a.d - b.d).slice(0, 3), [net, salle])
+  return (
+    <div class="sheet-body">
+      <Header title={salle.nom} onBack={onBack} sub={salle.adresse && normalize(salle.adresse) !== normalize(salle.nom) ? salle.adresse : 'Lieu d’événements'} />
+      <button class="btn primary evt-go" onClick={() => onGo({ lat: salle.lat, lon: salle.lon, name: salle.nom })}><Icon name="route" size={18} /> Comment y aller</button>
+      <section>
+        <h3 class="section-title"><Icon name="calendar" size={16} /> Ici prochainement</h3>
+        {salle.evts.map(e => <EvtRow key={e.id} e={e} today={now.date} onOpen={onEvenement} lieu={false} />)}
+      </section>
+      <section>
+        <h3 class="section-title"><Icon name="bus" size={16} /> Arrêts à proximité</h3>
+        {stops.length ? stops.map(s => <PlaceCard key={s.i} net={net} place={s.i} now={now} dist={s.d} onOpen={onPlace} />) : <p class="muted">Aucun arrêt à moins de 500 m : « Comment y aller » propose aussi la marche.</p>}
+      </section>
+    </div>
   )
 }
 
@@ -49,7 +89,7 @@ export function EvenementView({ net, e, now, onBack, onPlace, onGo, pois, onPoi 
     <div class="sheet-body">
       <Header title={e.titre} onBack={onBack} sub={<>{e.cat_label}{e.commune_nom ? ` · ${e.commune_nom}` : ''}</>} />
       <p class="evt-quand"><Icon name="calendar" size={18} /><strong>{quand(e, now.date)}</strong></p>
-      <p class="evt-lieu"><Icon name="pin" size={18} /><span>{lieu ? <button class="link evt-lieu-lien" onClick={() => onPoi(lieu.i)}><strong>{e.lieu}</strong></button> : <strong>{e.lieu}</strong>}{e.adresse && <span class="muted"> · {e.adresse}</span>}</span></p>
+      <p class="evt-lieu"><Icon name="pin" size={18} /><span>{lieu ? <button class="link evt-lieu-lien" onClick={() => onPoi(lieu.i)}><strong>{e.lieu}</strong></button> : <strong>{e.lieu}</strong>}{e.adresse && normalize(e.adresse) !== normalize(e.lieu) && <span class="muted"> · {e.adresse}</span>}</span></p>
       {e.prix && <p class="evt-lieu"><Icon name="ticket" size={18} /><span>{e.prix}</span></p>}
       <button class="btn primary evt-go" onClick={() => onGo(e)}><Icon name="route" size={18} /> Comment y aller</button>
       {e.texte && <p class="evt-texte">{e.texte}</p>}
