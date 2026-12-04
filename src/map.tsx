@@ -32,8 +32,10 @@ export interface MapProps {
   kinds: (Kind | 'gares' | 'lieux' | 'parcours' | 'evenements')[]
   /** Lieux utiles (OpenStreetMap), affichés quand 'lieux' est dans kinds. */
   pois: Pois | null
-  /** « Y aller » depuis la fiche d'un lieu. */
-  onPoi: (p: Poi) => void
+  /** Ouvre la fiche d'un lieu (indice dans pois.pois). */
+  onPoi: (i: number) => void
+  /** Lieu dont la fiche est ouverte : mis en évidence. */
+  poiId?: number | null
   parcours: Parcours[]
   parcoursId: string | null
   onParcours: (id: string) => void
@@ -139,6 +141,8 @@ export function MapView(props: MapProps) {
   onParcours.current = props.onParcours
   const onEvenement = useRef(props.onEvenement)
   onEvenement.current = props.onEvenement
+  const onPoi = useRef(props.onPoi)
+  onPoi.current = props.onPoi
   const parcoursFitted = useRef<string | null>(null)
   const onReady = useRef(props.onReady)
   onReady.current = props.onReady
@@ -245,6 +249,9 @@ export function MapView(props: MapProps) {
         paint: {} })
       // lieux utiles : pastille colorée à pictogramme par catégorie (poiIcons.tsx), sous les arrêts
       // (prioritaires au clic), visibles à partir du zoom quartier
+      // lieu dont la fiche est ouverte : halo sous la pastille
+      m.addLayer({ id: 'poi-sel', type: 'circle', source: 'pois', filter: ['==', ['get', 'i'], -1],
+        paint: { 'circle-radius': 17, 'circle-color': '#3348d6', 'circle-opacity': 0.22, 'circle-stroke-color': '#3348d6', 'circle-stroke-width': 2.5 } })
       m.addLayer({ id: 'pois', type: 'symbol', source: 'pois', minzoom: 13,
         layout: {
           'icon-image': ['concat', 'poi-', ['get', 'cat']],
@@ -308,7 +315,7 @@ export function MapView(props: MapProps) {
         if (place) { setHover(null); onPlace.current(place.properties!.i as number); return }
         const poi = m.getLayoutProperty('pois', 'visibility') !== 'none'
           ? m.queryRenderedFeatures([[x - 7, y - 7], [x + 7, y + 7]], { layers: ['pois'] })[0] : undefined
-        if (poi) { setHover({ x, y, items: [], pinned: true, poi: poi.properties!.i as number }); return }
+        if (poi) { setHover(null); onPoi.current(poi.properties!.i as number); return }
         const pc = m.queryRenderedFeatures([[x - 8, y - 8], [x + 8, y + 8]], { layers: ['parcours-casing'] })[0]
         if (pc) { setHover(null); onParcours.current(pc.properties!.id as string); return }
         const items = linesAt(m, x, y, 10)
@@ -436,6 +443,9 @@ export function MapView(props: MapProps) {
       setHover(h => (h?.poi != null ? null : h))
     })
   }, [props.poiHidden.join(',')])
+  useEffect(() => {
+    whenReady(() => map.current!.setFilter('poi-sel', ['==', ['get', 'i'], props.poiId ?? -1]))
+  }, [props.poiId])
 
   // lignes survolées mises en évidence
   useEffect(() => {
@@ -521,7 +531,7 @@ export function MapView(props: MapProps) {
     <section class="map-zone" aria-label="Carte du réseau">
       <div ref={el} class="map" />
       {hover && <LineTooltip net={props.net} pois={props.pois} hover={hover} onRoute={r => { setHover(null); props.onRoute(r) }} onPlace={pl => { setHover(null); props.onPlace(pl) }}
-        onPoi={p => { setHover(null); props.onPoi(p) }} onClose={() => setHover(null)} />}
+        onPoi={p => { setHover(null); props.onPoi(p.i) }} onClose={() => setHover(null)} />}
       <div class="map-credits">
         {props.basemap === 'satellite' && <>© <a href="https://geoservices.ign.fr/" target="_blank" rel="noopener">IGN – orthophotos</a> · </>}
         {props.basemap === 'velo' && <><a href="https://www.cyclosm.org/" target="_blank" rel="noopener">CyclOSM</a> · </>}
@@ -564,7 +574,7 @@ function LineTooltip({ net, pois, hover, onRoute, onPlace, onPoi, onClose }: {
                 <p class="tip-src">{p.src ? `Données : ${POI_SOURCES[p.src] ?? 'annuaire public'} et OpenStreetMap` : 'Données OpenStreetMap'}</p>
               </>
             )}
-            {!hover.pinned && <div class="tip-hint">Cliquez pour l’itinéraire et les horaires</div>}
+            {!hover.pinned && <div class="tip-hint">Cliquez pour ouvrir la fiche du lieu</div>}
           </div>
         )
       })()}

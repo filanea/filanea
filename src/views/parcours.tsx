@@ -27,7 +27,7 @@ export function ParcoursList({ parcours, onOpen }: { parcours: Parcours[]; onOpe
 }
 
 /** Distance au tracé et avancement le long du tracé. */
-function auTrace(p: Parcours, at0: { lat: number; lon: number }) {
+export function auTrace(p: Parcours, at0: { lat: number; lon: number }) {
   let d = Infinity, at = 0
   p.coords.forEach(([lon, lat], k) => {
     const [x, y] = p.coords[Math.max(0, k - 1)]
