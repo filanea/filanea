@@ -114,8 +114,8 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
 
   return (
     <div class="sheet-body">
-      <button class="search-pill" onClick={onSearch}>
-        <Icon name="search" /> <span>Où allez-vous ?</span>
+      <button class="search-pill" onClick={onSearch} aria-label="Rechercher dans la commune : lieu, arrêt, événement, adresse">
+        <Icon name="search" /> <span>Lieu, arrêt, événement, adresse…</span>
       </button>
       {pos.simulated && <p class="notice"><Icon name="locate" size={16} /> {pos.reason ?? 'Position simulée'} : départ affiché depuis {pos.at ?? 'le pôle principal du réseau'}.</p>}
       {outOfData && <p class="notice warn">Les données chargées ne couvrent pas la date du jour. Relancez le pipeline (<code>npm run data</code>).</p>}
