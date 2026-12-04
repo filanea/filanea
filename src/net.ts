@@ -342,14 +342,25 @@ export function useParcours(): Parcours[] {
 export interface Evenement {
   id: string; titre: string; texte: string; cat: string; cat_label: string; debut: string; fin: string; heure_debut: string; heure_fin: string
   lieu: string; adresse: string; lat: number; lon: number; prix: string; lien: string; commune_nom?: string
+  /** événement repris d'un office de tourisme (DATAtourisme) : son auteur ; absent pour ceux des mairies */
+  source?: string
+}
+const lireEvenements = (url: string): Promise<Evenement[]> => fetch(url, { cache: 'no-cache' })
+  .then(r => (r.ok ? r.json() : { evenements: [] })).then(d => (Array.isArray(d.evenements) ? d.evenements : [])).catch(() => [])
+const motsTitre = (s: string) => new Set(s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[^a-z0-9]+/).filter(w => w.length >= 5))
+/** Un événement d'office de tourisme déjà publié par la mairie (même jour, au même endroit ou de même titre) n'est pas répété. */
+export function fusionAgenda(mairie: Evenement[], tourisme: Evenement[]): Evenement[] {
+  const doublon = (t: Evenement) => mairie.some(m => m.debut === t.debut && (distance(m.lat, m.lon, t.lat, t.lon) < 300
+    || [...motsTitre(t.titre)].some(w => motsTitre(m.titre).has(w))))
+  return [...mairie, ...tourisme.filter(t => !doublon(t))]
 }
 let evtOnce: Promise<Evenement[]> | null = null
-/** Événements publiés par les mairies (contenus/<territoire>/evenements.json), pas encore terminés, du plus proche au plus lointain. */
+/** Événements publiés par les mairies (contenus/<territoire>/evenements.json) et repris des offices de tourisme
+ * (data/<territoire>/agenda.json), pas encore terminés, du plus proche au plus lointain. */
 export function useEvenements(): Evenement[] {
   const [e, setE] = useState<Evenement[]>([])
   useEffect(() => {
-    (evtOnce ??= fetch(contenusUrl('evenements.json'), { cache: 'no-cache' })
-      .then(r => (r.ok ? r.json() : { evenements: [] })).then(d => (Array.isArray(d.evenements) ? d.evenements : [])).catch(() => []))
+    (evtOnce ??= Promise.all([lireEvenements(contenusUrl('evenements.json')), lireEvenements(dataUrl('agenda.json'))]).then(([m, t]) => fusionAgenda(m, t)))
       .then((l: Evenement[]) => setE(l.filter(x => x.fin >= parisNow().date).sort((a, b) => a.debut.localeCompare(b.debut) || (a.heure_debut || '99').localeCompare(b.heure_debut || '99'))))
   }, [])
   return e
