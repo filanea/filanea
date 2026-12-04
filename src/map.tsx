@@ -13,6 +13,8 @@ import { PoiBadge, poiImage } from './poiIcons'
 
 export interface MapProps {
   net: Network
+  /** Centre de départ (commune choisie), sinon le centre du territoire. */
+  start?: [number, number]
   user: { lat: number; lon: number; simulated: boolean } | null
   highlightRoute: number | null
   /** Ligne survolée dans le panneau : mise en évidence sans recadrage. */
@@ -152,8 +154,8 @@ export function MapView(props: MapProps) {
     const m = new MLMap({
       container: el.current!,
       style: 'https://tiles.openfreemap.org/styles/positron',
-      center: net.tenant.center,
-      zoom: 13.2,
+      center: props.start ?? net.tenant.center,
+      zoom: props.start ? 13.8 : 13.2,
       // Sécurité : le contrôle d'attribution natif passe le HTML fourni par la source de tuiles
       // (tierce) dans DOM.sanitize, vulnérable jusqu'à MapLibre 6.4 (GHSA-jrc7-96c5-q579).
       // On le désactive et on affiche nous-mêmes les crédits, en texte échappé (voir plus bas).

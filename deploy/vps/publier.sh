@@ -107,6 +107,7 @@ if [ "$MODE" != "aucun" ]; then
       python3 -I pipeline/build_pois.py "$TRAVAIL/data/$t" --cache .cache
     done
     python3 -I pipeline/build_encarts.py "$TRAVAIL/data"
+    python3 -I pipeline/build_communes.py "$TRAVAIL/data" --cache .cache
     arreter_osrm
   fi
 
