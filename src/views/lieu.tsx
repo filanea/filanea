@@ -1,0 +1,84 @@
+// Fiche d'un lieu de la carte : infos pratiques, ce qui s'y passe, balades qui y passent, arrêts proches, « comment y aller ».
+import { useMemo } from 'preact/hooks'
+import { distance, hoursLabel, POI_SOURCES, type Evenement, type Network, type Parcours, type Poi, type Pois } from '../net'
+import { normalize } from '../search'
+import { PoiBadge } from '../poiIcons'
+import { Header, Icon } from '../ui'
+import { PlaceCard } from './explore'
+import { quand } from './evenements'
+import { auTrace, km, temps } from './parcours'
+
+type Now = { date: string; sec: number }
+
+/** Un événement a lieu ici : même endroit (moins de 80 m), ou nom du lieu repris dans celui de l'événement à moins d'1 km. */
+export function evenementIci(e: Evenement, p: Poi) {
+  const d = distance(e.lat, e.lon, p.lat, p.lon)
+  return d <= 80 || (d <= 1000 && p.name.length > 4 && normalize(e.lieu).includes(normalize(p.name)))
+}
+
+/** Lieu de la carte qui correspond au lieu d'un événement, s'il y en a un. */
+export function lieuDeLEvenement(e: Evenement, pois: Pois | null): Poi | undefined {
+  return (pois?.pois ?? []).filter(p => evenementIci(e, p)).sort((a, b) => distance(e.lat, e.lon, a.lat, a.lon) - distance(e.lat, e.lon, b.lat, b.lon))[0]
+}
+
+export function LieuView({ net, poi, pois, evenements, parcours, now, onBack, onGo, onPlace, onEvenement, onParcours }: {
+  net: Network; poi: Poi; pois: Pois; evenements: Evenement[]; parcours: Parcours[]; now: Now
+  onBack: () => void; onGo: (p: Poi) => void; onPlace: (i: number) => void; onEvenement: (id: string) => void; onParcours: (id: string) => void
+}) {
+  const cat = pois.categories.find(c => c.id === poi.cat)
+  const ici = useMemo(() => evenements.filter(e => evenementIci(e, poi)).slice(0, 5), [evenements, poi])
+  const balades = useMemo(() => parcours.map(p => ({ p, d: auTrace(p, poi).d })).filter(x => x.d <= 150).sort((a, b) => a.d - b.d).slice(0, 3), [parcours, poi])
+  const arrets = useMemo(() => net.places.map(p => ({ i: p.i, d: distance(p.lat, p.lon, poi.lat, poi.lon) })).filter(s => s.d <= 500).sort((a, b) => a.d - b.d).slice(0, 3), [net, poi])
+  const heures = poi.hours ? hoursLabel(poi.hours) : []
+  return (
+    <div class="sheet-body lieu">
+      <Header title={poi.name} onBack={onBack} sub={<>{poi.type}{poi.commune ? ` · ${poi.commune}` : ''}</>} />
+      <div class="lieu-tete">
+        <PoiBadge cat={poi.cat} color={cat?.color} size={40} />
+        <span class="lieu-cat">{cat?.label ?? 'Lieu'}</span>
+      </div>
+      <div class="lieu-actions">
+        <button class="btn primary" onClick={() => onGo(poi)}><Icon name="route" size={18} /> Comment y aller</button>
+        {poi.phone && <a class="btn" href={`tel:${poi.phone.replace(/[^+\d]/g, '')}`}><Icon name="phone" size={18} /> Appeler</a>}
+        {poi.web && <a class="btn" href={poi.web} target="_blank" rel="noopener noreferrer"><Icon name="external" size={18} /> Site<span class="sr-only"> (nouvel onglet)</span></a>}
+      </div>
+      {(heures.length > 0 || poi.access) && (
+        <section aria-labelledby="lieu-infos">
+          <h3 class="section-title" id="lieu-infos"><Icon name="clock" size={16} /> Infos pratiques</h3>
+          {heures.length > 0 && <ul class="lieu-heures">{heures.map((l, k) => <li key={k}>{l}</li>)}</ul>}
+          {poi.access === 'yes' && <p class="lieu-acces">Accessible en fauteuil roulant</p>}
+          {poi.access === 'limited' && <p class="lieu-acces">Accès en fauteuil limité</p>}
+          {poi.access === 'no' && <p class="lieu-acces">Non accessible en fauteuil roulant</p>}
+        </section>
+      )}
+      {ici.length > 0 && (
+        <section aria-labelledby="lieu-agenda">
+          <h3 class="section-title" id="lieu-agenda"><Icon name="calendar" size={16} /> Ici prochainement</h3>
+          {ici.map(e => (
+            <button key={e.id} class="row-btn evt-row" onClick={() => onEvenement(e.id)}>
+              <span class="evt-date" aria-hidden="true"><b>{new Date(e.debut + 'T12:00:00').getDate()}</b>{new Date(e.debut + 'T12:00:00').toLocaleDateString('fr-FR', { month: 'short' }).replace('.', '')}</span>
+              <span class="loc-body"><strong>{e.titre}</strong><span class="muted small">{quand(e, now.date)}</span></span>
+            </button>
+          ))}
+        </section>
+      )}
+      {balades.length > 0 && (
+        <section aria-labelledby="lieu-balades">
+          <h3 class="section-title" id="lieu-balades">Balades qui passent par ici</h3>
+          {balades.map(({ p }) => (
+            <button key={p.id} class="row-btn parcours-row" onClick={() => onParcours(p.id)}>
+              <span class={`parcours-trait ${p.usage}`} aria-hidden="true" />
+              <span class="loc-body"><strong>{p.nom}</strong><span class="muted small">{km(p.metres)} · {temps(p)}</span></span>
+            </button>
+          ))}
+        </section>
+      )}
+      <section aria-labelledby="lieu-arrets">
+        <h3 class="section-title" id="lieu-arrets"><Icon name="bus" size={16} /> Arrêts à proximité</h3>
+        {arrets.length ? arrets.map(s => <PlaceCard key={s.i} net={net} place={s.i} now={now} dist={s.d} onOpen={onPlace} />)
+          : <p class="muted">Aucun arrêt à moins de 500 m : « Comment y aller » propose aussi la marche.</p>}
+      </section>
+      <p class="tip-src">{poi.src ? `Données : ${POI_SOURCES[poi.src] ?? 'annuaire public'} et OpenStreetMap` : 'Données OpenStreetMap'}. Une erreur ? La mairie peut corriger cette fiche.</p>
+    </div>
+  )
+}

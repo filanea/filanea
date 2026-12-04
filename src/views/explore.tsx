@@ -13,7 +13,8 @@ import { lineScheme, schemeWorthShowing, shareLabel, type Scheme, type Variant }
 import type { Favorites } from '../store'
 import { ParcoursList } from './parcours'
 import { EvenementsList } from './evenements'
-import type { Evenement, Parcours } from '../net'
+import type { Evenement, Parcours, Pois } from '../net'
+import { PoiBadge } from '../poiIcons'
 
 type Now = { date: string; sec: number }
 type Pos = { lat: number; lon: number; simulated: boolean; reason?: string; at?: string }
@@ -86,10 +87,10 @@ function LocationCard({ net, loc, now, pos, onGo }: { net: Network; loc: SavedLo
   )
 }
 
-export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLocation, onManageLocations, parcours, onParcours, evenements, onEvenement }: {
+export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLocation, onManageLocations, parcours, onParcours, evenements, onEvenement, pois, onPoi }: {
   net: Network; now: Now; pos: Pos; fav: Favorites; onPlace: (i: number) => void; onRoute: (i: number) => void; onSearch: () => void
   onGoLocation: (l: SavedLocation) => void; onManageLocations: () => void; parcours: Parcours[]; onParcours: (id: string) => void
-  evenements: Evenement[]; onEvenement: (id: string) => void
+  evenements: Evenement[]; onEvenement: (id: string) => void; pois: Pois | null; onPoi: (i: number) => void
 }) {
   const [showTrains, setShowTrains] = useState(false)
   // une pastille par numéro de ligne (le GTFS SNCF a plusieurs « routes » pour un même numéro)
@@ -97,7 +98,15 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
     const seen = new Set<string>()
     return net.routes.filter(r => r.kind === k && (seen.has(routeKey(r)) ? false : (seen.add(routeKey(r)), true)))
   }
-  const near = useMemo(() => nearestPlaces(net, pos.lat, pos.lon, 4, 900), [net, pos.lat, pos.lon])
+  const near = useMemo(() => nearestPlaces(net, pos.lat, pos.lon, 3, 900), [net, pos.lat, pos.lon])
+  // lieux utiles les plus proches, une seule fois par catégorie d'abord pour varier
+  const lieux = useMemo(() => {
+    const tri = (pois?.pois ?? []).map(x => ({ x, d: distance(pos.lat, pos.lon, x.lat, x.lon) })).filter(l => l.d <= 1500).sort((a, b) => a.d - b.d)
+    const vus = new Set<string>(), un = tri.filter(l => (vus.has(l.x.type) ? false : (vus.add(l.x.type), true)))
+    return [...un, ...tri.filter(l => !un.includes(l))].slice(0, 5).sort((a, b) => a.d - b.d)
+  }, [pois, pos.lat, pos.lon])
+  const balades = useMemo(() => parcours.map(p => ({ p, d: Math.min(...p.coords.map(([lon, lat]) => distance(pos.lat, pos.lon, lat, lon))) })).sort((a, b) => a.d - b.d).map(x => x.p), [parcours, pos.lat, pos.lon])
+  const dist = (m: number) => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1).replace('.', ',')} km`)
   const fallback = useMemo(() => (near.length ? [] : nearestPlaces(net, pos.lat, pos.lon, 2, 30000)), [near, pos.lat, pos.lon])
   const favPlaces = net.places.filter(p => fav.places.includes(p.name)).slice(0, 4)
   const outOfData = !inWindow(net, now.date)
@@ -110,24 +119,17 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
       {pos.simulated && <p class="notice"><Icon name="locate" size={16} /> {pos.reason ?? 'Position simulée'} : départ affiché depuis {pos.at ?? 'le pôle principal du réseau'}.</p>}
       {outOfData && <p class="notice warn">Les données chargées ne couvrent pas la date du jour. Relancez le pipeline (<code>npm run data</code>).</p>}
 
-      {fav.locations.length > 0 ? (
+      {fav.locations.length > 0 && (
         <section aria-labelledby="myloc-title">
           <h3 class="section-title" id="myloc-title"><Icon name="home" size={16} /> Mes lieux</h3>
           {fav.locations.slice(0, 4).map(l => <LocationCard key={l.id} net={net} loc={l} now={now} pos={pos} onGo={onGoLocation} />)}
         </section>
-      ) : (
-        <button class="row-btn loc-invite" onClick={onManageLocations}><Icon name="home" size={18} /> Enregistrer domicile, travail ou école pour voir le prochain trajet ici</button>
       )}
 
-      {favPlaces.length > 0 && (
-        <section>
-          <h3 class="section-title"><Icon name="star" size={16} filled /> Mes arrêts</h3>
-          {favPlaces.map(p => <PlaceCard key={p.i} net={net} place={p.i} now={now} onOpen={onPlace} />)}
-        </section>
-      )}
+      <EvenementsList evts={evenements} today={now.date} onOpen={onEvenement} />
 
       <section>
-        <h3 class="section-title">Autour de moi</h3>
+        <h3 class="section-title"><Icon name="bus" size={16} /> Prochains départs autour de moi</h3>
         {near.map(({ p, d }) => <PlaceCard key={p.i} net={net} place={p.i} now={now} dist={d} onOpen={onPlace} />)}
         {!near.length && (
           <Empty icon="bus" title="Aucun arrêt à moins de 900 m">
@@ -136,9 +138,28 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
         )}
       </section>
 
-      <EvenementsList evts={evenements} today={now.date} onOpen={onEvenement} />
+      {lieux.length > 0 && (
+        <section aria-labelledby="lieux-title">
+          <h3 class="section-title" id="lieux-title"><Icon name="pin" size={16} /> Lieux utiles près d’ici</h3>
+          {lieux.map(({ x, d }) => (
+            <button key={x.i} class="row-btn parcours-row" onClick={() => onPoi(x.i)}>
+              <PoiBadge cat={x.cat} color={pois!.categories.find(c => c.id === x.cat)?.color} size={26} />
+              <span class="loc-body"><strong>{x.name}</strong><span class="muted small">{x.type} · {dist(d)}</span></span>
+            </button>
+          ))}
+        </section>
+      )}
 
-      <ParcoursList parcours={parcours} onOpen={onParcours} />
+      <ParcoursList parcours={balades} onOpen={onParcours} />
+
+      {favPlaces.length > 0 && (
+        <section>
+          <h3 class="section-title"><Icon name="star" size={16} filled /> Mes arrêts</h3>
+          {favPlaces.map(p => <PlaceCard key={p.i} net={net} place={p.i} now={now} onOpen={onPlace} />)}
+        </section>
+      )}
+
+      {!fav.locations.length && <button class="row-btn loc-invite" onClick={onManageLocations}><Icon name="home" size={18} /> Enregistrer domicile, travail ou école pour voir le prochain trajet en tête de liste</button>}
 
       <section>
         <h3 class="section-title">Toutes les lignes</h3>
