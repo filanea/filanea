@@ -282,9 +282,9 @@ export async function loadPois(): Promise<Pois | null> {
     if (!res.ok) return null
     const d = await res.json()
     if (!Array.isArray(d?.pois)) return null
-    // lieux masqués par une mairie (clé nom|lat|lon) et lieux qu'elle a ajoutés
+    // lieux masqués par une mairie (clé nom|lat|lon, nom d'origine si le nom affiché a été précisé) et lieux qu'elle a ajoutés
     const masques = new Set(extra.masques.map(m => m.cle))
-    const osm = d.pois.filter(([name, , , , lat, lon]: any[]) => !masques.has(`${name}|${lat.toFixed(5)}|${lon.toFixed(5)}`))
+    const osm = d.pois.filter(([name, , , , lat, lon, x]: any[]) => !masques.has(`${x?.n ?? name}|${lat.toFixed(5)}|${lon.toFixed(5)}`))
     const cats: PoiCategory[] = d.categories
     const pois: Poi[] = osm.map(([name, cat, type, commune, lat, lon, x]: any[], i: number) => ({
       i, name, cat, type, commune, lat, lon, hours: x?.h, phone: x?.t, web: x?.w, access: x?.a, src: x?.s,

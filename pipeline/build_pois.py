@@ -259,6 +259,9 @@ def main():
         web = tags.get("website") or tags.get("contact:website")
         if web and web.startswith(("http://", "https://")):
             extra["w"] = web[:200]
+        # centre de formation saisi comme école (« CFA de la Lombardière ») : c'est une formation
+        if label == "École, collège, lycée" and re.search(r"\b(CFA|formation)\b", name, re.I):
+            label = "Formation"
         if tags.get("wheelchair") in ("yes", "limited", "no"):
             extra["a"] = tags["wheelchair"]
         out.append([name, cat, label, commune, round(la, 6), round(lo, 6), extra])
@@ -291,10 +294,31 @@ def main():
             return True
         return d < (400 if label == "Pharmacie" else 150)
     sources_vues = set()
-    for nom, cat, label, la, lo, extra, src, commune in lieux_publics(places, args.cache, tenant):
+    publics_liste = lieux_publics(places, args.cache, tenant)
+    # commune où tombe chaque fiche officielle : une mairie placée hors de sa commune a une position fausse
+    # (« Mairie - Peaugres » géolocalisée dans Annonay) ; ailleurs l'écart peut être réel (service au bord d'une commune)
+    try:
+        ou = osm_communes([(x[3], x[4]) for x in publics_liste], bbox, args.cache, tenant)
+    except Exception as e:
+        log(f"limites communales indisponibles ({e}) : position des mairies non contrôlée")
+        ou = [None] * len(publics_liste)
+    publics["mairie mal placée"] = 0
+    for (nom, cat, label, la, lo, extra, src, commune), tombe in zip(publics_liste, ou):
         pi, d = nearest(la, lo)
         if pi is None or d > RADIUS_M:
             publics["loin du réseau"] += 1
+            continue
+        if label == "Mairie" and commune and tombe and sans_accent(commune) != sans_accent(tombe):
+            # la mairie OSM qui cite la commune, où qu'elle soit, reçoit les horaires officiels ; sinon rien plutôt qu'un faux point
+            osm = next((p for p in out if p[2] == "Mairie" and sans_accent(commune) in sans_accent(p[0])), None)
+            if osm:
+                for k in ("h", "t", "w"):
+                    if extra.get(k):
+                        osm[6][k] = extra[k]
+                osm[6]["s"] = osm[6].get("s") or src
+                publics["enrichis"] += 1
+                sources_vues.add(src)
+            publics["mairie mal placée"] += 1
             continue
         proche = min((p for p in out if p[1] == cat and p[2] == label and meme_lieu(nom, label, commune, la, lo, p)),
                      key=lambda p: haversine(la, lo, p[4], p[5]), default=None)
@@ -324,6 +348,25 @@ def main():
         log(f"communes OSM : {sum(1 for c in communes if c)} / {len(out)}")
     except Exception as e:
         log(f"limites communales indisponibles ({e}) : communes déduites des arrêts")
+
+    # nom générique (« Crèche », « Salle polyvalente ») ou porté par plusieurs lieux de communes différentes
+    # (« École primaire ») : on précise la commune, sauf pour les enseignes (« Lidl » se comprend seul)
+    GENERIQUE = {"creche", "micro creche", "halte garderie", "ecole", "ecole primaire", "ecole maternelle", "ecole elementaire",
+                 "groupe scolaire", "college", "lycee", "mairie", "bibliotheque", "mediatheque", "salle polyvalente", "salle des fetes",
+                 "gymnase", "stade", "piscine", "pharmacie", "poste", "la poste", "bureau de poste", "police municipale",
+                 "gendarmerie", "gendarmerie nationale", "dechetterie", "decheterie", "marche", "cimetiere", "maison de sante",
+                 "centre medical", "cabinet medical", "salle communale", "foyer rural", "maison des associations"}
+    communes_par_nom = {}
+    for p in out:
+        communes_par_nom.setdefault(p[0], set()).add(p[3])
+    precises = 0
+    for p in out:
+        generique = " ".join(re.findall(r"[a-z0-9]+", sans_accent(p[0]))) in GENERIQUE
+        if p[3] and (generique or (p[1] != "commerces" and len(communes_par_nom[p[0]]) > 1)) and sans_accent(p[3]) not in sans_accent(p[0]):
+            p[6]["n"] = p[0]  # nom d'origine : clé des lieux masqués par les mairies
+            p[0] = f"{p[0]}, {p[3]}"
+            precises += 1
+    log(f"noms génériques précisés par la commune : {precises}")
 
     out.sort(key=lambda p: (p[1], p[3], p[0]))
     used = {p[1] for p in out}
