@@ -7,7 +7,7 @@ import { MapView, type Basemap } from './map'
 import { Icon, RoutePreview } from './ui'
 import { RoutePreviewCard } from './preview'
 import { useFavorites } from './store'
-import { Explore, PlaceView, RouteView } from './views/explore'
+import { Explore, PlaceView, RouteView, type Theme } from './views/explore'
 import { ParcoursView } from './views/parcours'
 import { EvenementView, SalleView } from './views/evenements'
 import { dansPeriode, salles as grouperSalles, type Periode } from './agenda'
@@ -46,9 +46,18 @@ function useMapKinds() {
     return DEFAULT_KINDS
   })
   useEffect(() => { try { localStorage.setItem(KINDS_KEY, JSON.stringify(kinds)) } catch { /* idem */ } }, [kinds])
-  const toggle = (k: MapKey) => setKinds(cur => (cur.includes(k) ? cur.filter(x => x !== k) : ALL_KINDS.filter(x => x === k || cur.includes(x))))
-  const setGroup = (group: MapKey[], on: boolean) => setKinds(cur => ALL_KINDS.filter(x => (group.includes(x) ? on : cur.includes(x))))
+  const toggle = (k: MapKey) => setKinds(cur => basculer(cur, k))
+  const setGroup = (group: MapKey[], on: boolean) => setKinds(cur => grouper(cur, group, on))
   return { kinds, toggle, setGroup }
+}
+const basculer = (cur: MapKey[], k: MapKey) => (cur.includes(k) ? cur.filter(x => x !== k) : ALL_KINDS.filter(x => x === k || cur.includes(x)))
+const grouper = (cur: MapKey[], group: MapKey[], on: boolean) => ALL_KINDS.filter(x => (group.includes(x) ? on : cur.includes(x)))
+
+/** Couches montrées par un thème de l'écran Explorer (null : les préférences de l'appareil). */
+function couchesDuTheme(t: Theme, base: MapKey[]): MapKey[] | null {
+  if (t === 'accueil') return null
+  if (t === 'transports') { const tr = base.filter(k => TRANSPORTS.includes(k)); return tr.length ? tr : ['urbain'] }
+  return [t === 'lieux' ? 'lieux' : t === 'agenda' ? 'evenements' : 'parcours']
 }
 
 /** Couches de la carte, par thème : lieux, agenda, balades, transports (ces deux-là ouvrent leur détail). */
@@ -178,6 +187,10 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
   useEffect(() => { loadFares().then(setFares) }, [])
   const { fav, toggle, saveLocation, removeLocation } = useFavorites()
   const mapKinds = useMapKinds()
+  // thème de l'écran Explorer : la carte ne montre que ses couches, le temps de la visite (préférences de l'appareil intactes)
+  const [theme, setThemeState] = useState<Theme>('accueil')
+  const [themeKinds, setThemeKinds] = useState<MapKey[] | null>(null)
+  const setTheme = (t: Theme) => { setThemeState(t); setThemeKinds(couchesDuTheme(t, mapKinds.kinds)); setMenu(null) }
   const pois = usePois()
   const parcours = useParcours()
   const evenements = useEvenements()
@@ -312,6 +325,15 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
     ? (trip.selected === -1 ? trip.result.directWalk ?? null : trip.result.journeys[trip.selected] ?? null)
     : tripJourney
 
+  // couches affichées : celles du thème (plus celle de la fiche ouverte), sinon les préférences de l'appareil
+  const themeOn = tab === 'explore' && themeKinds != null
+  const ficheKind: MapKey | null = detail?.kind === 'evenement' || detail?.kind === 'salle' ? 'evenements' : detail?.kind === 'poi' ? 'lieux'
+    : detail?.kind === 'parcours' ? 'parcours' : detail?.kind === 'place' || detail?.kind === 'route' ? 'urbain' : null
+  const kinds = !themeOn ? mapKinds.kinds : ficheKind && !themeKinds.includes(ficheKind) && !(ficheKind === 'urbain' && themeKinds.some(k => TRANSPORTS.includes(k)))
+    ? ALL_KINDS.filter(k => k === ficheKind || themeKinds.includes(k)) : themeKinds
+  const toggleKind = (k: MapKey) => (themeOn ? setThemeKinds(basculer(kinds, k)) : mapKinds.toggle(k))
+  const setKindGroup = (g: MapKey[], on: boolean) => (themeOn ? setThemeKinds(grouper(kinds, g, on)) : mapKinds.setGroup(g, on))
+
   // hauteur de la feuille → marges de la carte
   const [sheetH, setSheetH] = useState(0)
   const [desktop, setDesktop] = useState(isDesktop())
@@ -345,13 +367,14 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
     else if (recherche != null) content = <Recherche net={net} pois={pois} evenements={evenements} parcours={parcours} today={now.date} near={pos} q={recherche} setQ={setRecherche}
       onClose={() => { setRecherche(null); setSnap('half'); requestAnimationFrame(() => document.querySelector<HTMLElement>('.search-pill')?.focus()) }} onPlace={openPlace} onRoute={openRoute} onPoi={openPoi} onEvenement={openEvenement} onParcours={openParcours} onAdresse={goLocation} />
     else content = <Explore net={net} now={now} pos={pos} fav={fav} onPlace={openPlace} onRoute={openRoute} onSearch={() => { setRecherche(''); setSnap('full') }}
-      onGoLocation={goLocation} onManageLocations={manageLocations} parcours={parcours} onParcours={openParcours} evenements={evtsPeriode} evtsTous={evenements.length} periode={periode} setPeriode={setPeriode} onEvenement={openEvenement} pois={pois} onPoi={openPoi} />
+      onGoLocation={goLocation} onManageLocations={manageLocations} parcours={parcours} onParcours={openParcours} evenements={evtsPeriode} evtsTous={evenements.length} periode={periode} setPeriode={setPeriode} onEvenement={openEvenement} pois={pois} poiHidden={poiHidden} onPoi={openPoi}
+      onCategories={() => { setMenu('lieux'); setBasemapOpen(false) }} theme={theme} setTheme={setTheme} />
   } else if (tab === 'trip') content = <TripView net={net} now={now} pos={pos} state={trip} setState={setTrip} fares={fares} saved={fav.locations} onManageLocations={manageLocations} />
   else if (tab === 'alerts') content = <AlertsView net={net} />
   else content = <MeView net={net} fav={fav} near={pos} saveLocation={saveLocation} removeLocation={removeLocation} onPlace={openPlace} onRoute={openRoute} onSources={() => push({ kind: 'sources' })} onFares={() => push({ kind: 'fares' })} hasFares={!!fares} />
 
   const switchTab = (t: Tab) => {
-    if (t === tab && t === 'explore') { setStack([]); setRecherche(null) }
+    if (t === tab && t === 'explore') { setStack([]); setRecherche(null); setTheme('accueil') }
     if (t === tab && t === 'trip') setTrip(s => ({ ...s, selected: null, booking: null }))
     setTab(t)
     if (snap === 'peek') setSnap('half')
@@ -362,19 +385,19 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
     <div class={`shell${desktop ? ' desktop' : ''}${!desktop && snap === 'full' ? ' sheet-full' : ''}`}>
       <a class="skip-link" href="#contenu" onClick={e => { e.preventDefault(); if (snap === 'peek') setSnap('half'); document.getElementById('contenu')?.focus() }}>Aller au contenu</a>
       {!mapReady && <div class="map-loading" role="status"><div class="spinner" /> Chargement de la carte…</div>}
-      <MapView net={net} start={commune ? [commune.lon, commune.lat] : undefined} basemap={basemap} onReady={() => setMapReady(true)} user={pos} highlightRoute={highlightRoute} previewRoute={previewRoute} journey={journey} focus={focus} padding={padding} onPlace={openPlace} onRoute={openRoute} kinds={mapKinds.kinds}
+      <MapView net={net} start={commune ? [commune.lon, commune.lat] : undefined} basemap={basemap} onReady={() => setMapReady(true)} user={pos} highlightRoute={highlightRoute} previewRoute={previewRoute} journey={journey} focus={focus} padding={padding} onPlace={openPlace} onRoute={openRoute} kinds={kinds}
         parcours={parcours} parcoursId={tab === 'explore' && detail?.kind === 'parcours' ? detail.id : null} onParcours={openParcours}
         salles={salleSel && !sallesPeriode.some(x => x.cle === salleSel) ? [...sallesPeriode, ...toutesSalles.filter(x => x.cle === salleSel)] : sallesPeriode} salleSel={salleSel} onSalle={openSalle}
         pois={pois} poiHidden={poiHidden} onPoi={openPoi} poiId={tab === 'explore' && detail?.kind === 'poi' ? detail.id : null} />
       {previewRoute != null && previewRoute !== highlightRoute && <RoutePreviewCard net={net} route={previewRoute} now={now} />}
       <header class="top-zone">
-      <MapFilters net={net} pois={pois} parcours={parcours.length > 0} evenements={evenements.length > 0} kinds={mapKinds.kinds} toggle={mapKinds.toggle}
+      <MapFilters net={net} pois={pois} parcours={parcours.length > 0} evenements={evenements.length > 0} kinds={kinds} toggle={toggleKind}
         menu={menu} onMenu={m => { setMenu(m); setBasemapOpen(false) }} />
       {menu === 'lieux' && pois && (
-        <PoiLegend pois={pois} shown={mapKinds.kinds.includes('lieux')} onShown={() => mapKinds.toggle('lieux')}
+        <PoiLegend pois={pois} shown={kinds.includes('lieux')} onShown={() => toggleKind('lieux')}
           hidden={poiHidden} setHidden={setPoiHidden} onClose={() => setMenu(null)} />
       )}
-      {menu === 'transports' && <TransportLegend net={net} kinds={mapKinds.kinds} toggle={mapKinds.toggle} setGroup={mapKinds.setGroup} onClose={() => setMenu(null)} />}
+      {menu === 'transports' && <TransportLegend net={net} kinds={kinds} toggle={toggleKind} setGroup={setKindGroup} onClose={() => setMenu(null)} />}
       <div class="topbar">
         <span class="brand"><span class="brand-mark" aria-hidden="true" />{BRAND.name}<em>{commune?.nom ?? net.tenant.name}</em></span>
         <span class="top-actions">
