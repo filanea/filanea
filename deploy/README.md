@@ -9,8 +9,13 @@ Même schéma que les autres sites statiques du VPS Tuatam (voir `/srv/sites/REA
 - **VPS** : `/srv/sites/maillage/` → conteneur `maillage-web` (nginx 1.27 alpine) derrière le proxy Traefik de Coolify
   (réseau Docker `coolify`, certificat Let's Encrypt). Fichiers versionnés ici : `compose.yml`, `compose.domain.yml`, `nginx.conf`.
 - **Accès privé** : authentification HTTP gérée par nginx, comptes dans `/srv/sites/maillage/private/htpasswd`
-  (root:101 640, hors dossier web). Sans compte valide, tout répond 401 (pages et données). Non indexé :
-  en-tête `X-Robots-Tag`, `robots.txt`, balise `noindex`.
+  (root:101 640, hors dossier web). Non indexé : en-tête `X-Robots-Tag`, `robots.txt`, balise `noindex`.
+- **Page « Bientôt disponible »** (`public/maintenance.html`) : un visiteur sans identifiant la voit à la place de
+  l'application et de ses données, au lieu de la fenêtre de mot de passe. L'équipe ouvre d'abord
+  `https://app.filanea.fr/connexion` (identifiant demandé), puis le navigateur l'envoie pour tout le site.
+  Un mauvais identifiant répond toujours 401. Encart, espace mairie, contenus et À propos restent publics.
+  Ouvrir l'application à tous : retirer la ligne `if ($http_authorization …)` de `location /` dans `nginx.conf`,
+  puis `./deploy/deploy-vps.sh --config`.
 
 ## Publier une mise à jour (depuis le Mac)
 

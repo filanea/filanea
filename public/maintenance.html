@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Bientôt disponible · Filanea</title>
+<link rel="icon" href="/marque/icone-petite.svg" type="image/svg+xml">
+<style>
+  :root { --bg: #f3f4fa; --surface: #ffffff; --text: #151b3d; --muted: #4f5677; --brand: #3348d6; --ligne: #dde1f3; --focus: #151b3d; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #10142e; --surface: #181d3d; --text: #eef0fb; --muted: #b6bbd6; --brand: #9aa8ff; --ligne: #2b325c; --focus: #eef0fb; }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 24px 16px; background: var(--bg); color: var(--text);
+    font: 17px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { width: 100%; max-width: 460px; background: var(--surface); border: 1px solid var(--ligne); border-radius: 20px; padding: 36px 28px 30px; text-align: center; }
+  .marque { display: inline-flex; align-items: center; gap: 10px; font-weight: 700; font-size: 1.15rem; letter-spacing: -0.01em; }
+  .marque svg { width: 46px; height: auto; }
+  h1 { font-size: 1.9rem; line-height: 1.2; margin: 26px 0 12px; letter-spacing: -0.02em; }
+  p { margin: 0 0 14px; color: var(--muted); }
+  p.fort { color: var(--text); }
+  a { color: var(--brand); font-weight: 600; text-underline-offset: 3px; }
+  a:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; border-radius: 4px; }
+  .lien { display: inline-block; margin-top: 10px; padding: 12px 20px; border-radius: 12px; border: 2px solid var(--brand); text-decoration: none; }
+  .lien:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+<main>
+  <span class="marque">
+    <svg viewBox="0 0 84 60" aria-hidden="true" focusable="false">
+      <g fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" style="color: var(--brand)">
+        <path d="M6 40 L30 40 C40 40 42 20 54 20 L66 20"/>
+        <path d="M30 40 C40 40 42 54 54 54 L62 54" opacity="0.45"/>
+      </g>
+      <circle cx="30" cy="40" r="7" fill="var(--surface)" stroke="var(--brand)" stroke-width="4"/>
+      <circle cx="62" cy="54" r="4" fill="var(--surface)" stroke="var(--brand)" stroke-width="3"/>
+      <circle cx="73" cy="20" r="6.5" fill="#ffc83d"/>
+    </svg>
+    Filanea
+  </span>
+  <h1>Bientôt disponible</h1>
+  <p class="fort">La carte de votre commune, reliée à tous ses transports : lieux, agenda, balades, et comment y aller en bus, en car ou en train.</p>
+  <p>L’application est en cours de préparation et ouvrira prochainement.</p>
+  <a class="lien" href="https://www.filanea.fr/">Découvrir Filanea</a>
+</main>
+</body>
+</html>
