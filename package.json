@@ -7,8 +7,8 @@
   "scripts": {
     "data": "npm run data:coqueligo && npm run data:paysdegex && npm run data:communes",
     "data:communes": "python3 -I pipeline/build_communes.py public/data --cache .cache",
-    "data:coqueligo": "python3 -I pipeline/build_network.py pipeline/tenants/coqueligo.json --cache .cache --out public/data/coqueligo && npm run data:pois -- public/data/coqueligo",
-    "data:paysdegex": "python3 -I pipeline/build_network.py pipeline/tenants/paysdegex.json --cache .cache --out public/data/paysdegex && npm run data:pois -- public/data/paysdegex && npm run data:encarts",
+    "data:coqueligo": "python3 -I pipeline/build_network.py pipeline/tenants/coqueligo.json --cache .cache --out public/data/coqueligo && npm run data:pois -- public/data/coqueligo && npm run data:agenda -- public/data/coqueligo",
+    "data:paysdegex": "python3 -I pipeline/build_network.py pipeline/tenants/paysdegex.json --cache .cache --out public/data/paysdegex && npm run data:pois -- public/data/paysdegex && npm run data:agenda -- public/data/paysdegex && npm run data:encarts",
     "data:encarts": "python3 -I pipeline/build_encarts.py public/data",
     "dev": "vite",
     "tempsreel": "DONNEES_DIR=public/data python3 -I tempsreel/serveur.py",
@@ -18,7 +18,8 @@
     "test:router": "vite-node scripts/test-router.ts",
     "test:mairie": "python3 -I mairie/test_parcours.py && python3 -I mairie/test_evenements.py",
     "check:data": "python3 -I pipeline/check_data.py public/data",
-    "data:pois": "python3 -I pipeline/build_pois.py --cache .cache"
+    "data:pois": "python3 -I pipeline/build_pois.py --cache .cache",
+    "data:agenda": "python3 -I pipeline/build_agenda.py --cache .cache"
   },
   "dependencies": {
     "maplibre-gl": "^5.24.1",

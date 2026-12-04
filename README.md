@@ -42,6 +42,7 @@ Pour la mairie :
 - des encarts à coller sur le site de la commune : prochains départs, « comment venir » à un lieu, agenda ;
 - un calendrier des événements auquel les habitants peuvent s'abonner ;
 - des lieux présents dès le départ, repris d'OpenStreetMap et des annuaires publics ;
+- des événements présents dès le départ, repris des offices de tourisme (DATAtourisme), à côté de ceux des mairies ;
 - des statistiques d'affichage, sans suivi des visiteurs.
 
 ## Démarrer
