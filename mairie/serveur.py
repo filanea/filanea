@@ -598,7 +598,7 @@ def contexte(slug):
     # clé de masquage : nom d'origine du lieu (« Crèche »), même s'il est affiché précisé par sa commune (« Crèche, Annonay »)
     osm = [{"cle": cle_lieu((p[6] if len(p) > 6 else {}).get("n") or p[0], p[4], p[5]), "nom": p[0], "cat": p[1], "type": p[2], "lat": p[4], "lon": p[5]}
            for p in pois.get("pois", []) if p[3] == e["nom"]]
-    # « commune_ban » : nom de la commune pour la Base adresse nationale (« Ma Commune », l'encart de démonstration, est à Annonay)
+    # « commune_ban » : nom de la commune pour la Base adresse nationale (peut différer du nom affiché de la commune)
     return {"slug": slug, "nom": e["nom"], "commune_ban": e.get("commune_osm") or e["nom"], "territoire": t, "reseau": net.get("tenant", {}).get("name", t),
             "bbox": net.get("tenant", {}).get("bbox", [-180, -90, 180, 90]), "center": net.get("tenant", {}).get("center"),
             "lignes": lignes, "lignes_codes": {l["code"] for l in lignes}, "arrets": arrets, "arrets_noms": set(arrets),
