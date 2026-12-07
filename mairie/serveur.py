@@ -105,6 +105,7 @@ def init_db():
           CREATE TABLE IF NOT EXISTS choix_imports (commune TEXT, type TEXT, id TEXT, choix TEXT, modifie TEXT, auteur TEXT, PRIMARY KEY (commune, type, id));
           CREATE TABLE IF NOT EXISTS signalements (ts TEXT, commune TEXT, type TEXT, id TEXT, titre TEXT, source TEXT, texte TEXT, email TEXT);
           CREATE TABLE IF NOT EXISTS journal (ts TEXT, email TEXT, action TEXT, details TEXT);
+          CREATE TABLE IF NOT EXISTS identites (commune TEXT PRIMARY KEY, data TEXT, modifie TEXT, auteur TEXT);
         """)
 
 
@@ -237,6 +238,7 @@ def publier(territoire):
         corrections = [dict(json.loads(r["data"]), commune=r["commune"], cle=r["cle"]) for r in c.execute(f"SELECT * FROM corrections WHERE commune IN ({q})", slugs)]
         evts = [dict(json.loads(r["data"]), id=r["id"], commune=r["commune"]) for r in c.execute(f"SELECT * FROM evenements WHERE commune IN ({q})", slugs)]
         choix = [dict(r) for r in c.execute(f"SELECT commune, type, id, choix FROM choix_imports WHERE commune IN ({q})", slugs)]
+        identites = {r["commune"]: json.loads(r["data"]) for r in c.execute(f"SELECT * FROM identites WHERE commune IN ({q})", slugs)}
     # contenus repris des offices de tourisme et d'OpenStreetMap : masqués par la mairie (l'application les retire),
     # ou mis en avant (ajoutés à ses propres listes : en tête dans l'application, dans son encart et son calendrier)
     masques_imports = [{"type": x["type"], "id": x["id"], "commune": x["commune"]} for x in choix if x["choix"] == "masque"]
@@ -256,8 +258,11 @@ def publier(territoire):
             with db() as c:
                 c.execute("UPDATE parcours SET data=? WHERE id=?", (json.dumps({k: v for k, v in p.items() if k not in ("id", "commune")}, ensure_ascii=False), p["id"]))
     # seuls les parcours publiés sortent, sans ce qui ne sert qu'à l'éditeur (étapes, tronçons, routes)
-    parcours = [{k: p[k] for k in ("id", "commune", "nom", "texte", "usage", "metres", "forme", "coords", "verifie_le") + tuple(x for x in ("profil", "montee", "descente") if x in p)}
-                | {"commune_nom": noms.get(p["commune"], "")} for p in parcours if p["publie"]]
+    photos_parcours_ = {x["photo"] for p in parcours for x in p.get("photos", [])}  # brouillons compris : leurs photos restent
+    parcours = [{k: p[k] for k in ("id", "commune", "nom", "texte", "usage", "metres", "forme", "coords", "verifie_le") + tuple(x for x in ("profil", "montee", "descente", "photo_credit") if x in p)}
+                | {"commune_nom": noms.get(p["commune"], "")}
+                | ({"photos": [{"photo": x["photo"], "legende": x["legende"]} for x in p["photos"]]} if p.get("photos") else {})
+                for p in parcours if p["publie"]]
     if avant:
         parcours += [dict(b, commune=avant[("balade", b["id"])], commune_nom=noms.get(avant[("balade", b["id"])], ""), avant=True)
                      for b in importes(territoire)[1] if ("balade", b["id"]) in avant]
@@ -282,13 +287,23 @@ def publier(territoire):
     # (une photo envoyée attend l'enregistrement de sa fiche)
     dossier = os.path.join(CONTENUS_DIR, territoire, "photos")
     if os.path.isdir(dossier):
-        gardees = {x["photo"] for x in corrections + ajouts if x.get("photo")}
+        gardees = {x["photo"] for x in corrections + ajouts if x.get("photo")} | photos_parcours_
         for nom_ in os.listdir(dossier):
             p_ = os.path.join(dossier, nom_)
             if nom_ not in gardees and time.time() - os.path.getmtime(p_) > 3600:
                 os.remove(p_)
     ecrire_json(os.path.join(CONTENUS_DIR, territoire, "parcours.json"), {"version": 1, "generated_at": gen, "parcours": parcours})
     ecrire_json(os.path.join(CONTENUS_DIR, territoire, "imports.json"), {"version": 1, "generated_at": gen, "masques": masques_imports})
+    # identité des communes (logo, couleur) : l'application la reconnaît au nom de la commune, l'encart à son identifiant
+    ecrire_json(os.path.join(CONTENUS_DIR, territoire, "identites.json"), {"version": 1, "generated_at": gen, "communes": [
+        {"commune": s_, "commune_nom": noms[s_], **{k: v for k, v in identites[s_].items() if v}} for s_ in slugs if s_ in identites]})
+    dossier = os.path.join(CONTENUS_DIR, territoire, "logos")
+    if os.path.isdir(dossier):
+        gardes = {x.get("logo") for x in identites.values()}
+        for nom_ in os.listdir(dossier):
+            p_ = os.path.join(dossier, nom_)
+            if nom_ not in gardes and time.time() - os.path.getmtime(p_) > 3600:
+                os.remove(p_)
 
 
 def importes(territoire):
@@ -469,6 +484,63 @@ def jpeg_nettoye(b):
     return bytes(out)
 
 
+# ------------------------------------------------------------------ identité de la commune (logo, couleur)
+
+LOGO_MAX = 200 * 1024
+# morceaux gardés d'un PNG : l'image et sa transparence ; textes, dates, EXIF et autres métadonnées écartés
+PNG_GARDES = {b"IHDR", b"PLTE", b"tRNS", b"IDAT", b"IEND", b"gAMA", b"sRGB", b"cHRM"}
+
+
+def png_nettoye(b):
+    """PNG vérifié (dimensions lues dans l'en-tête) et débarrassé de ses métadonnées."""
+    if b[:8] != b"\x89PNG\r\n\x1a\n":
+        raise Refus(400, "le logo doit être au format PNG")
+    out, i, taille = bytearray(b[:8]), 8, None
+    while i + 12 <= len(b):
+        n, t = int.from_bytes(b[i:i + 4], "big"), b[i + 4:i + 8]
+        if i + 12 + n > len(b):
+            raise Refus(400, "logo incomplet")
+        if t == b"IHDR":
+            taille = (int.from_bytes(b[i + 8:i + 12], "big"), int.from_bytes(b[i + 12:i + 16], "big"))
+        if t in PNG_GARDES:
+            out += b[i:i + 12 + n]
+        i += 12 + n
+        if t == b"IEND":
+            break
+    else:
+        raise Refus(400, "logo incomplet")
+    if not taille or not (32 <= min(taille) and max(taille) <= 1024):
+        raise Refus(400, "logo trop petit ou trop grand (32 à 1 024 pixels de côté)")
+    return bytes(out)
+
+
+def valider_identite(d, logos_dir):
+    couleur = d.get("couleur") or ""
+    if not isinstance(couleur, str) or (couleur and not re.fullmatch(r"#[0-9a-fA-F]{6}", couleur)):
+        raise Refus(400, "couleur invalide")
+    logo = d.get("logo") or ""
+    if not isinstance(logo, str) or (logo and (not re.fullmatch(r"[0-9a-f]{16}\.png", logo) or not os.path.exists(os.path.join(logos_dir, logo)))):
+        raise Refus(400, "logo introuvable : envoyez-le de nouveau")
+    return {"nom": texte(d, "nom", 60, requis=False), "couleur": couleur.lower(), "logo": logo, "carte": valider_carte(d.get("carte"))}
+
+
+CARTE_FONDS = ("plan", "satellite", "velo")
+CARTE_AMBIANCES = ("sobre", "nature", "commune")
+CARTE_COUCHES = ("urbain", "tad", "scolaire", "region", "gares", "lieux", "parcours", "evenements")
+
+
+def valider_carte(c):
+    """Carte proposée par défaut aux habitants (chacun peut la changer) : fond, ambiance du plan, couches affichées."""
+    if not c:
+        return {}
+    if not isinstance(c, dict) or c.get("fond") not in CARTE_FONDS or c.get("ambiance") not in CARTE_AMBIANCES:
+        raise Refus(400, "réglage de carte invalide")
+    couches = c.get("couches")
+    if not isinstance(couches, list) or not all(isinstance(x, str) and x in CARTE_COUCHES for x in couches):
+        raise Refus(400, "couches de carte invalides")
+    return {"fond": c["fond"], "ambiance": c["ambiance"], "couches": [x for x in CARTE_COUCHES if x in couches]}
+
+
 # ------------------------------------------------------------------ événements
 
 EVT_CATEGORIES = {"fete": "Fête et animation", "culture": "Culture et spectacle", "sport": "Sport", "marche": "Marché et brocante",
@@ -575,7 +647,42 @@ def forme(c, longueur):
     return "boucle" if aire > 0.008 * longueur ** 2 else "aller-retour"
 
 
-def valider_parcours(d, ctx):
+MAX_PHOTOS_PARCOURS = 8
+
+
+def photos_parcours(d, photos_dir):
+    """Galerie d'un parcours : photos déjà envoyées par la route photos, dans l'ordre choisi (la première sert de vignette),
+    chacune avec une légende facultative (texte de remplacement de l'image)."""
+    liste = d.get("photos") or []
+    if not isinstance(liste, list) or len(liste) > MAX_PHOTOS_PARCOURS:
+        raise Refus(400, f"{MAX_PHOTOS_PARCOURS} photos au plus")
+    vues, propres = set(), []
+    for x in liste:
+        if not isinstance(x, dict):
+            raise Refus(400, "photo invalide")
+        nom = nom_photo(x, photos_dir)
+        if not nom or nom in vues:
+            continue
+        vues.add(nom)
+        propres.append({"photo": nom, "legende": texte(x, "legende", 120, requis=False)})
+    return propres
+
+
+def droits_photos(doc, d, ancien, email, now, nom_commune):
+    """Comme droits_photo, pour chaque photo d'une galerie : une photo déjà publiée garde sa confirmation d'origine."""
+    avant = {x["photo"]: x.get("droits") for x in (ancien.get("photos") or []) if x.get("droits")}
+    for x in doc.get("photos", []):
+        if avant.get(x["photo"]):
+            x["droits"] = avant[x["photo"]]
+        elif d.get("photos_droits"):
+            x["droits"] = {"email": email, "date": now}
+        else:
+            raise Refus(400, "confirmez que la mairie a le droit de publier ces photos")
+    if doc.get("photos"):
+        doc["photo_credit"] = texte(d, "photo_credit", 80, requis=False) or f"Mairie {'d’' if nom_commune[:1].lower() in 'aeiouyhéèêâîô' else 'de '}{nom_commune}"
+
+
+def valider_parcours(d, ctx, photos_dir=None):
     usage = d.get("usage")
     if usage not in ("pied", "velo", "mixte"):
         raise Refus(400, "usage inconnu")
@@ -607,6 +714,7 @@ def valider_parcours(d, ctx):
         raise Refus(400, "indiquez quand le parcours a été vérifié sur le terrain avant de le publier")
     return {"nom": texte(d, "nom", 80), "texte": texte(d, "texte", 400, requis=False), "usage": usage, "publie": publie, "verifie_le": verifie_le,
             "etapes": etapes, "troncons": propres, "coords": coords, "metres": round(longueur), "forme": forme(coords, longueur),
+            **({"photos": photos} if (photos := photos_parcours(d, photos_dir)) else {}),
             **(profil_altitude(coords) or {})}
 
 
@@ -868,7 +976,7 @@ def limiter(cle, n, secondes):
 
 # ------------------------------------------------------------------ HTTP
 
-ROUTES = re.compile(r"^/api/mairie/communes/([a-z0-9-]+)/(contexte|messages|lieux|masques|corrections|photos|stats|parcours|trace|evenements|imports|signalements)(?:/([A-Za-z0-9_-]{6,40}))?$")
+ROUTES = re.compile(r"^/api/mairie/communes/([a-z0-9-]+)/(contexte|messages|lieux|masques|corrections|photos|stats|parcours|trace|evenements|imports|signalements|identite|logo)(?:/([A-Za-z0-9_-]{6,40}))?$")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1060,8 +1168,11 @@ class Handler(BaseHTTPRequestHandler):
                     rows = c.execute("SELECT * FROM parcours WHERE commune=? ORDER BY modifie DESC", (slug,)).fetchall()
                 return self.envoyer(200, {"parcours": [dict(json.loads(r["data"]), id=r["id"], modifie=r["modifie"], auteur=r["auteur"]) for r in rows]})
             if methode in ("POST", "PUT"):
-                doc = valider_parcours(self.corps(), ctx)
+                d = self.corps()
+                doc = valider_parcours(d, ctx, os.path.join(CONTENUS_DIR, t, "photos"))
                 with LOCK, db() as c:
+                    ancien = c.execute("SELECT data FROM parcours WHERE id=? AND commune=?", (ident, slug)).fetchone() if methode == "PUT" else None
+                    droits_photos(doc, d, json.loads(ancien["data"]) if ancien else {}, a["email"], now, ctx["nom"])
                     if methode == "POST":
                         ident = secrets.token_urlsafe(9)
                         c.execute("INSERT INTO parcours VALUES (?,?,?,?,?,?)", (ident, slug, json.dumps(doc, ensure_ascii=False), now, now, a["email"]))
@@ -1177,6 +1288,39 @@ class Handler(BaseHTTPRequestHandler):
                 fh.write(propre)
             os.replace(os.path.join(dossier, nom_ + ".tmp"), os.path.join(dossier, nom_))
             return self.envoyer(200, {"ok": True, "photo": nom_})
+        if quoi == "identite":
+            if methode == "GET":
+                with db() as c:
+                    r = c.execute("SELECT data FROM identites WHERE commune=?", (slug,)).fetchone()
+                return self.envoyer(200, {"identite": json.loads(r["data"]) if r else {}})
+            if methode == "PUT":
+                doc = valider_identite(self.corps(), os.path.join(CONTENUS_DIR, t, "logos"))
+                with LOCK, db() as c:
+                    c.execute("INSERT INTO identites VALUES (?,?,?,?) ON CONFLICT(commune) DO UPDATE SET data=excluded.data, modifie=excluded.modifie, auteur=excluded.auteur",
+                              (slug, json.dumps(doc, ensure_ascii=False), now, a["email"]))
+                    journal(c, a["email"], "identité modifiée", f"{slug} {doc['couleur'] or 'sans couleur'}{' avec logo' if doc['logo'] else ''}")
+                publier(t)
+                return self.envoyer(200, {"ok": True})
+        if quoi == "logo" and methode == "POST":
+            limiter("logo:" + a["email"], 20, 3600)
+            d = self.corps(LOGO_MAX * 4 // 3 + 4096)
+            m_ = re.fullmatch(r"data:image/png;base64,([A-Za-z0-9+/=]+)", d.get("image") or "")
+            if not m_:
+                raise Refus(400, "logo PNG attendu")
+            try:
+                brut = base64.b64decode(m_.group(1), validate=True)
+            except ValueError:
+                raise Refus(400, "logo illisible")
+            if len(brut) > LOGO_MAX:
+                raise Refus(413, "logo trop lourd (200 Ko au plus)")
+            propre = png_nettoye(brut)
+            nom_ = hashlib.sha1(propre).hexdigest()[:16] + ".png"
+            dossier = os.path.join(CONTENUS_DIR, t, "logos")
+            os.makedirs(dossier, exist_ok=True)
+            with open(os.path.join(dossier, nom_ + ".tmp"), "wb") as fh:
+                fh.write(propre)
+            os.replace(os.path.join(dossier, nom_ + ".tmp"), os.path.join(dossier, nom_))
+            return self.envoyer(200, {"ok": True, "logo": nom_})
         if quoi == "masques" and methode == "POST":
             d = self.corps()
             cle = texte(d, "cle", 200)

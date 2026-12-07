@@ -11,6 +11,7 @@ import { loadShapes, rideGeometry } from './geometry'
 import { dataUrl } from './tenant'
 import { PoiBadge, poiImage } from './poiIcons'
 import type { Salle } from './agenda'
+import { peintureAmbiance, type Ambiance } from './couleurCommune'
 
 export interface MapProps {
   net: Network
@@ -29,6 +30,9 @@ export interface MapProps {
   onReady?: () => void
   /** Fond de carte : plan (OSM vectoriel), satellite (IGN) ou vélo (CyclOSM). */
   basemap: Basemap
+  /** Ambiance du plan choisie par la commune (couleurs du fond vectoriel) et sa couleur. */
+  ambiance?: Ambiance
+  couleur?: string
   /** Types de lignes visibles sur la carte, 'gares' pour les gares SNCF, 'lieux' pour les lieux utiles. */
   kinds: (Kind | 'gares' | 'lieux' | 'parcours' | 'evenements')[]
   /** Lieux utiles (OpenStreetMap), affichés quand 'lieux' est dans kinds. */
@@ -533,6 +537,25 @@ export function MapView(props: MapProps) {
       for (const id of Object.keys(RASTER_BASEMAPS)) map.current!.setLayoutProperty(`basemap-${id}`, 'visibility', id === props.basemap ? 'visible' : 'none')
     })
   }, [props.basemap])
+
+  // ambiance du plan : couleurs du fond vectoriel ; « sobre » rend celles du style d'origine
+  const peintureOrigine = useRef<Map<string, unknown> | null>(null)
+  useEffect(() => {
+    whenReady(() => {
+      const m = map.current!
+      const cibles = peintureAmbiance('nature')
+      if (!peintureOrigine.current) {
+        peintureOrigine.current = new Map()
+        for (const [l, p] of cibles) if (m.getLayer(l)) peintureOrigine.current.set(`${l}|${p}`, m.getPaintProperty(l, p))
+      }
+      const choix = new Map(peintureAmbiance(props.ambiance ?? 'sobre', props.couleur).map(([l, p, v]) => [`${l}|${p}`, v]))
+      for (const [l, p] of cibles) {
+        if (!m.getLayer(l)) continue
+        const k = `${l}|${p}`
+        m.setPaintProperty(l, p, choix.has(k) ? choix.get(k) : peintureOrigine.current.get(k))
+      }
+    })
+  }, [props.ambiance, props.couleur])
 
   // recentrage
   useEffect(() => {

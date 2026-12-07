@@ -2,6 +2,7 @@
 // Toutes les heures sont en secondes depuis minuit, heure de Paris.
 import { useEffect, useState } from 'preact/hooks'
 import { contenusUrl, dataUrl } from './tenant'
+import type { CarteCommune } from './couleurCommune'
 
 export type Kind = 'urbain' | 'scolaire' | 'tad' | 'region' | 'train'
 
@@ -343,6 +344,22 @@ async function loadLieuxMairie(): Promise<LieuxMairie> {
   return { ajouts: [], masques: [], corrections: [] }
 }
 
+/** Identité publiée par la mairie (rubrique « Identité ») : nom affiché, couleur, logo et carte proposée. */
+export interface IdentiteCommune { commune: string; commune_nom: string; nom?: string; couleur?: string; logo?: string; carte?: Partial<CarteCommune> }
+const normeNom = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+let identitesOnce: Promise<IdentiteCommune[]> | null = null
+/** Identité de la commune ouverte (null : aucune, ou pas de commune). */
+export function useIdentite(nomCommune: string | undefined): IdentiteCommune | null {
+  const [l, setL] = useState<IdentiteCommune[]>([])
+  useEffect(() => {
+    if (!nomCommune) return
+    (identitesOnce ??= fetch(contenusUrl('identites.json'), { cache: 'no-cache' })
+      .then(r => (r.ok ? r.json() : { communes: [] })).then(d => (Array.isArray(d.communes) ? d.communes : [])).catch(() => [])).then(setL)
+  }, [nomCommune])
+  if (!nomCommune) return null
+  return l.find(x => normeNom(x.commune_nom ?? '') === normeNom(nomCommune)) ?? null
+}
+
 let messagesOnce: Promise<MairieMessage[]> | null = null
 /** Messages des mairies en cours ou à venir (fin non dépassée), chargés une fois. */
 export function useMessages(): MairieMessage[] {
@@ -363,7 +380,9 @@ export interface Parcours { id: string; nom: string; texte: string; usage: 'pied
   /** false : tracé inconnu, coords ne contient que le point de départ */
   trace?: false
   /** balade reprise que la mairie met en avant (publiée avec ses parcours) */
-  avant?: boolean }
+  avant?: boolean
+  /** photos publiées par la mairie (contenus/<territoire>/photos/), la première sert de vignette ; crédit commun */
+  photos?: { photo: string; legende: string }[]; photo_credit?: string }
 const lireParcours = (url: string): Promise<Parcours[]> => fetch(url, { cache: 'no-cache' })
   .then(r => (r.ok ? r.json() : { parcours: [] })).then(d => (Array.isArray(d.parcours) ? d.parcours : [])).catch(() => [])
 /** Contenus repris des sources publiques que les mairies ont masqués (contenus/<territoire>/imports.json) : « evenement:<id> », « balade:<id> ». */

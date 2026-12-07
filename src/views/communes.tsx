@@ -50,7 +50,7 @@ export function CommunePicker() {
   return (
     <main class="picker">
       <header class="picker-head">
-        <span class="brand"><span class="brand-mark" aria-hidden="true" />{BRAND.name}</span>
+        <span class="brand"><span class="brand-mark" aria-hidden="true" /><strong>{BRAND.name}</strong></span>
         <h1>Les lieux, l'agenda et les transports de <em>votre commune</em></h1>
         <p>Choisissez votre commune : l'application s'ouvrira ensuite directement sur elle. Ce choix reste sur votre appareil.</p>
       </header>

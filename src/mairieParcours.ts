@@ -7,7 +7,8 @@ import './mairieParcours.css'
 type LngLat = [number, number]
 type Usage = 'pied' | 'velo' | 'mixte'
 interface Troncon { coords: LngLat[]; libre: boolean; routes: string[] }
-interface Parcours { id?: string; nom: string; texte: string; usage: Usage; publie: boolean; verifie_le: string; etapes: LngLat[]; troncons: Troncon[]; coords?: LngLat[]; metres?: number; forme?: string }
+interface Photo { photo: string; legende: string }
+interface Parcours { id?: string; nom: string; texte: string; usage: Usage; publie: boolean; verifie_le: string; etapes: LngLat[]; troncons: Troncon[]; coords?: LngLat[]; metres?: number; forme?: string; photos?: Photo[]; photo_credit?: string }
 interface Lieu { nom: string; lat: number; lon: number }
 export interface Outils {
   slug: string; nom: string
@@ -16,7 +17,11 @@ export interface Outils {
   esc: (s: unknown) => string
   /** appelé sous la liste des parcours (balades reprises des sources publiques) */
   apres?: (el: HTMLElement) => void
+  /** photo réduite et envoyée au serveur : renvoie son nom ; adresse d'une photo envoyée */
+  envoyerPhoto: (f: File) => Promise<string>
+  photoUrl: (nom: string) => string
 }
+const MAX_PHOTOS = 8
 
 const USAGE: Record<Usage, string> = { pied: 'À pied', velo: 'À vélo', mixte: 'Les deux' }
 const COULEUR: Record<Usage, string> = { pied: '#b45309', velo: '#047857', mixte: '#6d28d9' }
@@ -44,8 +49,8 @@ export async function vueParcours(vue: HTMLElement, o: Outils, message = '') {
     <div class="p-tete"><p class="m-intro">Dessinez les trajets à pied et à vélo que vous conseillez. Une fois publiés, ils apparaissent dans l'application avec les arrêts de bus et les lieux qu'ils desservent.</p>
       <button class="m-btn primary" id="p-neuf">Dessiner un parcours</button></div>
     ${message ? `<p class="m-badge ok" role="status">${e(message)}</p>` : ''}
-    ${parcours.length ? `<ul class="m-list m-card">${parcours.map(p => `<li class="m-item"><div class="p-trait ${p.usage}" aria-hidden="true"></div><div class="t"><strong>${e(p.nom)}</strong>
-      <span class="m-small m-muted"><span class="m-badge ${p.publie ? 'ok' : 'off'}">${p.publie ? 'Publié' : 'Brouillon'}</span>${USAGE[p.usage]} · ${km(p.metres ?? 0)} · ${temps(p.metres ?? 0, p.usage)}</span></div>
+    ${parcours.length ? `<ul class="m-list m-card">${parcours.map(p => `<li class="m-item">${p.photos?.length ? `<img class="p-vignette" src="${e(o.photoUrl(p.photos[0].photo))}" alt="" />` : `<div class="p-trait ${p.usage}" aria-hidden="true"></div>`}<div class="t"><strong>${e(p.nom)}</strong>
+      <span class="m-small m-muted"><span class="m-badge ${p.publie ? 'ok' : 'off'}">${p.publie ? 'Publié' : 'Brouillon'}</span>${USAGE[p.usage]} · ${km(p.metres ?? 0)} · ${temps(p.metres ?? 0, p.usage)}${p.photos?.length ? ` · ${p.photos.length} photo${p.photos.length > 1 ? 's' : ''}` : ''}</span></div>
       <div class="m-actions"><button class="m-btn small" data-edit="${p.id}">Modifier<span class="m-sr"> « ${o.esc(p.nom)} »</span></button><button class="m-btn small danger" data-del="${p.id}">Supprimer<span class="m-sr"> « ${o.esc(p.nom)} »</span></button></div></li>`).join('')}</ul>`
       : `<div class="m-empty"><span>Aucun parcours pour l'instant. Commencez par un trajet que vos habitants demandent : la mairie vers l'école, l'arrêt de bus, la voie verte.</span></div>`}
     <div id="p-imports"></div>`
@@ -68,6 +73,9 @@ async function editeur(vue: HTMLElement, o: Outils, p?: Parcours) {
   let usage: Usage = p?.usage ?? 'pied'
   let libre = false
   let calculs = 0
+  let photos: Photo[] = (p?.photos ?? []).map(x => ({ ...x }))
+  const dejaPubliees = new Set(photos.map(x => x.photo))
+  const de = /^[aeiouyhàâéèêëîïôöûü]/i.test(o.nom) ? 'd’' : 'de '
   const passe: { etapes: LngLat[]; troncons: Troncon[] }[] = []
   vue.innerHTML = `
     <form class="p-atelier" id="p-form">
@@ -87,6 +95,15 @@ async function editeur(vue: HTMLElement, o: Outils, p?: Parcours) {
         <fieldset><legend>Pour qui ?</legend><div class="m-radio">${(Object.keys(USAGE) as Usage[]).map(u => `<label><input type="radio" name="usage" value="${u}"${u === usage ? ' checked' : ''} />${USAGE[u]}</label>`).join('')}</div></fieldset>
         <label class="m-field"><span>Nom</span><input type="text" name="nom" maxlength="80" required placeholder="Ex. : De la mairie au collège" value="${e(p?.nom ?? '')}" /></label>
         <label class="m-field"><span>Description <small>(facultatif)</small></span><textarea name="texte" maxlength="400" placeholder="Revêtement, passages à connaître, éclairage…">${e(p?.texte ?? '')}</textarea></label>
+        <fieldset class="p-photos"><legend>Photos <small>(facultatif, ${MAX_PHOTOS} au plus)</small></legend>
+          <p class="m-small m-muted">La première sert de vignette dans l’application. La légende décrit la photo à ceux qui ne la voient pas.</p>
+          <ul class="p-galerie" id="p-galerie"></ul>
+          <label class="m-field" id="p-ajout"><span>Ajouter des photos <small>(JPEG, PNG ou HEIC ; réduites avant l’envoi, position GPS retirée)</small></span><input type="file" id="p-photo" accept="image/*" multiple /></label>
+          <div id="p-photos-plus" hidden>
+            <label class="m-field"><span>Crédit affiché</span><input type="text" name="photo_credit" maxlength="80" placeholder="Mairie ${e(de + o.nom)}" value="${e(p?.photo_credit ?? '')}" /></label>
+            <label class="m-check" id="p-droits-l"><input type="checkbox" id="p-droits" /> La mairie a le droit de publier ces photos : prises par ses services, ou avec l’accord écrit de leur auteur, et personne n’y est reconnaissable sans son accord.</label>
+          </div>
+        </fieldset>
         <div class="p-lieu"><label class="m-field"><span>Passer par un lieu</span><select id="p-lieu"><option value="">Choisir…</option>${lieux.map((l, i) => `<option value="${i}">${e(l.nom)}</option>`).join('')}</select></label><button type="button" class="m-btn" id="p-ajouter">Ajouter</button></div>
         <h3>Points du parcours</h3>
         <ol class="p-etapes" id="p-etapes"></ol>
@@ -210,6 +227,38 @@ async function editeur(vue: HTMLElement, o: Outils, p?: Parcours) {
     if ((avant === 'velo') !== (usage === 'velo') && etapes.length > 1) { retenir(); troncons = [...troncons]; troncons.forEach((t, k) => { if (!t.libre) tracer(k) }) }
     rendre()
   }))
+  function rendrePhotos() {
+    const g = $('#p-galerie')
+    g.innerHTML = photos.map((x, k) => `<li class="p-ph">
+      <img src="${e(o.photoUrl(x.photo))}" alt="" />
+      <div class="p-ph-txt">
+        ${k === 0 ? '<span class="m-badge ok">Vignette</span>' : `<button type="button" class="m-btn small ghost" data-premier="${k}">Mettre en vignette<span class="m-sr"> la photo ${k + 1}</span></button>`}
+        <label class="m-sr" for="p-leg-${k}">Légende de la photo ${k + 1}</label>
+        <input type="text" id="p-leg-${k}" data-leg="${k}" maxlength="120" placeholder="Légende, ex. : le lavoir de Collex" value="${e(x.legende)}" />
+        <button type="button" class="m-btn small ghost" data-ret-photo="${k}">Retirer<span class="m-sr"> la photo ${k + 1}</span></button>
+      </div></li>`).join('')
+    g.querySelectorAll<HTMLInputElement>('[data-leg]').forEach(i => (i.oninput = () => { photos[Number(i.dataset.leg)].legende = i.value }))
+    g.querySelectorAll<HTMLButtonElement>('[data-premier]').forEach(b => (b.onclick = () => { const k = Number(b.dataset.premier); photos.unshift(...photos.splice(k, 1)); sale = true; rendrePhotos(); $<HTMLButtonElement>('#p-galerie [data-ret-photo="0"]').focus() }))
+    g.querySelectorAll<HTMLButtonElement>('[data-ret-photo]').forEach(b => (b.onclick = () => { photos.splice(Number(b.dataset.retPhoto), 1); sale = true; rendrePhotos(); $('#p-photo').focus() }))
+    $('#p-ajout').hidden = photos.length >= MAX_PHOTOS
+    $('#p-photos-plus').hidden = !photos.length
+    $('#p-droits-l').hidden = !photos.some(x => !dejaPubliees.has(x.photo))
+  }
+  $<HTMLInputElement>('#p-photo').onchange = async ev => {
+    const input = ev.target as HTMLInputElement
+    const fichiers = [...(input.files ?? [])].slice(0, MAX_PHOTOS - photos.length)
+    for (const [i, fi] of fichiers.entries()) {
+      try {
+        o.statut(`Envoi de la photo ${i + 1} sur ${fichiers.length}…`)
+        const nom = await o.envoyerPhoto(fi)
+        if (!photos.some(x => x.photo === nom)) photos.push({ photo: nom, legende: '' })
+        sale = true; rendrePhotos()
+      } catch (err) { o.statut(`${fi.name} : ${(err as Error).message || 'photo illisible, essayez une autre image.'}`); input.value = ''; return }
+    }
+    input.value = ''
+    o.statut(fichiers.length > 1 ? 'Photos prêtes : ajoutez une légende, cochez la case des droits, puis enregistrez.' : 'Photo prête : ajoutez une légende, cochez la case des droits, puis enregistrez.')
+  }
+  rendrePhotos()
   $('#p-quitter').onclick = () => { if (!sale || confirm('Fermer sans enregistrer vos modifications ?')) vueParcours(vue, o) }
   f.onsubmit = async ev => {
     ev.preventDefault()
@@ -218,8 +267,10 @@ async function editeur(vue: HTMLElement, o: Outils, p?: Parcours) {
     if (etapes.length < 2) return o.statut('Placez au moins un départ et une arrivée.')
     const d = new FormData(f)
     if (publie && !d.get('verifie_le')) { o.statut('Indiquez la date de vérification sur le terrain, ou enregistrez en brouillon.'); $<HTMLInputElement>('[name=verifie_le]').focus(); return }
+    if (!$('#p-droits-l').hidden && !$<HTMLInputElement>('#p-droits').checked) { o.statut('Cochez la case qui confirme le droit de publier les photos.'); $<HTMLInputElement>('#p-droits').focus(); return }
     const r5 = (c: LngLat): LngLat => [Math.round(c[0] * 1e6) / 1e6, Math.round(c[1] * 1e6) / 1e6]
-    const body = { nom: String(d.get('nom')).trim(), texte: String(d.get('texte')).trim(), usage, publie, verifie_le: d.get('verifie_le'), etapes: etapes.map(r5), troncons: troncons.map(t => ({ ...t, coords: t.coords.map(r5) })) }
+    const body = { nom: String(d.get('nom')).trim(), texte: String(d.get('texte')).trim(), usage, publie, verifie_le: d.get('verifie_le'), etapes: etapes.map(r5), troncons: troncons.map(t => ({ ...t, coords: t.coords.map(r5) })),
+      photos: photos.map(x => ({ photo: x.photo, legende: x.legende.trim() })), photo_credit: String(d.get('photo_credit') ?? '').trim(), photos_droits: $<HTMLInputElement>('#p-droits').checked }
     try {
       await o.api(`/communes/${o.slug}/parcours${p?.id ? '/' + p.id : ''}`, { method: p?.id ? 'PUT' : 'POST', body })
       vueParcours(vue, o, publie ? `« ${body.nom} » est publié dans l'application.` : `« ${body.nom} » est enregistré en brouillon.`)

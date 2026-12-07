@@ -2,8 +2,11 @@ import { BRAND } from './brand'
 // Espace mairie : messages d'info trafic, lieux utiles, statistiques et code de l'encart.
 // Parle au serveur mairie/serveur.py (/api/mairie/…). Pas de bibliothèque : DOM et fetch.
 import './mairie.css'
+import { contrasteBlanc, couleurLisible, peintureAmbiance, PREREGLAGES, type Ambiance, type CarteCommune, type Couche, type Fond } from './couleurCommune'
 
 type Commune = { slug: string; nom: string; territoire: string }
+/** identité de la commune (rubrique « Identité ») : nom affiché, couleur, logo (contenus/<territoire>/logos/) */
+type Identite = { nom?: string; couleur?: string; logo?: string; carte?: Partial<CarteCommune> }
 type Moi = { email: string; nom: string; communes: Commune[] }
 type Ligne = { code: string; nom: string; couleur: string; texte: string }
 type Contexte = { slug: string; nom: string; commune_ban: string; territoire: string; reseau: string; bbox: number[]; center: [number, number] | null; lignes: Ligne[]; arrets: string[]; categories: { id: string; label: string }[]; evt_categories: { id: string; label: string }[] }
@@ -41,10 +44,22 @@ const ICONES: Record<string, string> = {
   click: 'M9 9l11 4-5 2-2 5-4-11ZM5 3v3M3 5h3M3.5 9.5 5 8M9.5 3.5 8 5',
   percent: 'M19 5 5 19M7 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm10 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z',
   info: 'M12 16v-4m0-4h.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
+  palette: 'M12 21a9 9 0 1 1 9-9c0 2-1.5 3-3.5 3H16a2 2 0 0 0-1.4 3.4c.6.6.4 2.6-2.6 2.6ZM7.5 11.5h.01M10 7.5h.01M15 7.5h.01M17.5 11.5h.01',
   agenda: 'M8 3v4m8-4v4M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm3 8h2m4 0h2m-8 4h2',
 }
-// application des voyageurs, sur le territoire de la commune choisie
+// application des voyageurs, ouverte sur la commune choisie : l'application la reconnaît à son code INSEE
+// (data/communes.json) ; à défaut, sur son territoire
 const appliHref = () => `./?reseau=${encodeURIComponent(commune.territoire)}`
+type CommuneAppli = [string, string, string[], string]
+let listeCommunes: Promise<CommuneAppli[]> | null = null
+async function majLienAppli() {
+  const a = document.querySelector<HTMLAnchorElement>('#m-voir')
+  if (!a) return
+  a.href = appliHref()
+  const liste = await (listeCommunes ??= fetch('./data/communes.json', { cache: 'no-cache' }).then(r => (r.ok ? r.json() : { communes: [] })).then(d => (d.communes ?? []) as CommuneAppli[]).catch((): CommuneAppli[] => []))
+  const c = liste.find(x => x[3] === commune.territoire && sansAccent(x[1]) === sansAccent(commune.nom))
+  if (c) a.href = `./?reseau=${encodeURIComponent(commune.territoire)}&commune=${encodeURIComponent(c[0])}`
+}
 const ic = (n: string, cls = '') => `<svg class="ic${cls ? ' ' + cls : ''}" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONES[n]}"/></svg>`
 const vide = (n: string, t: string) => `<div class="m-empty">${ic(n, 'lg')}<span>${t}</span></div>`
 
@@ -109,7 +124,9 @@ function connexion(info?: string) {
 let moi: Moi
 let commune: Commune
 let ctx: Contexte
-let onglet: 'messages' | 'lieux' | 'evenements' | 'parcours' | 'stats' | 'encart' = 'messages'
+let onglet: 'messages' | 'lieux' | 'evenements' | 'parcours' | 'stats' | 'encart' | 'identite' = 'messages'
+let identite: Identite = {}
+const logoUrl = (n: string) => `./contenus/${ctx.territoire}/logos/${n}`
 
 async function demarrer() {
   const m = location.hash.match(/jeton=([A-Za-z0-9_-]+)/)
@@ -128,17 +145,20 @@ async function demarrer() {
     <button class="m-btn small" id="m-deco">Se déconnecter</button>`
   $('#m-deco', compteEl).onclick = async () => { await api('/deconnexion', { body: {} }).catch(() => {}); connexion('Vous êtes déconnecté.') }
   const sel = $<HTMLSelectElement>('#m-commune', compteEl)
-  if (sel) sel.onchange = () => { if (!quitterDessin()) { sel.value = commune.slug; return }; commune = moi.communes.find(c => c.slug === sel.value)!; localStorage.setItem('maillage-mairie-commune', commune.slug); $<HTMLAnchorElement>('#m-voir', compteEl).href = appliHref(); charger() }
+  majLienAppli()
+  if (sel) sel.onchange = () => { if (!quitterDessin()) { sel.value = commune.slug; return }; commune = moi.communes.find(c => c.slug === sel.value)!; localStorage.setItem('maillage-mairie-commune', commune.slug); majLienAppli(); charger() }
   charger()
 }
 
 let enCours = 0, affichagesMois = 0
 async function charger() {
   ctx = await api<Contexte>(`/communes/${commune.slug}/contexte`)
-  const [m, st] = await Promise.all([
+  const [m, st, id] = await Promise.all([
     api<{ messages: Message[] }>(`/communes/${commune.slug}/messages`).catch(() => ({ messages: [] as Message[] })),
     api<Stats>(`/communes/${commune.slug}/stats?mois=${auj().slice(0, 7)}`).catch(() => null),
+    api<{ identite: Identite }>(`/communes/${commune.slug}/identite`).catch(() => ({ identite: {} })),
   ])
+  identite = id.identite
   enCours = m.messages.filter(x => x.debut <= auj() && x.fin >= auj()).length
   affichagesMois = st ? st.jours.reduce((a, j) => a + j.affichages, 0) : 0
   rendre()
@@ -149,13 +169,14 @@ function rendre() {
   const tabs: [typeof onglet, string, string, string][] = [
     ['messages', 'Messages', 'alert', enCours ? `${enCours} en cours` : 'aucun en cours'], ['lieux', 'Lieux utiles', 'pin', ''],
     ['evenements', 'Événements', 'agenda', ''], ['parcours', 'Parcours', 'trace', ''],
-    ['stats', 'Statistiques', 'chart', `${affichagesMois} affichage${affichagesMois > 1 ? 's' : ''} ce mois-ci`], ['encart', 'Encart', 'code', '']]
+    ['stats', 'Statistiques', 'chart', `${affichagesMois} affichage${affichagesMois > 1 ? 's' : ''} ce mois-ci`], ['encart', 'Encart', 'code', ''],
+    ['identite', 'Identité', 'palette', identite.logo || identite.couleur ? '' : 'logo et couleur à ajouter']]
   const n = ctx.lignes.length
   const vertical = matchMedia('(min-width: 60rem)').matches
   app.innerHTML = `
     <aside class="m-rail" aria-label="Commune et rubriques">
       <section class="m-hero" aria-labelledby="t-commune">
-        <h1 id="t-commune">${esc(ctx.nom)}</h1>
+        <h1 id="t-commune">${identite.logo ? `<img class="m-logo" src="${esc(logoUrl(identite.logo))}" alt="" />` : ''}${esc(identite.nom || ctx.nom)}</h1>
         <p>Réseau ${esc(ctx.reseau)} · ${n} ligne${n > 1 ? 's desservent' : ' dessert'} les arrêts de la commune</p>
         <div class="m-lines" aria-label="Lignes">${ctx.lignes.map(l => `<span class="pill" style="background:${esc(l.couleur)};color:${esc(l.texte)}" title="${esc(l.nom)}">${esc(l.code)}</span>`).join('')}</div>
       </section>
@@ -174,7 +195,7 @@ function rendre() {
   // ligne horizontale (téléphone) : la rubrique ouverte reste visible, même en bout de ligne
   if (!vertical) { const t = $<HTMLElement>('.m-tabs'), b = $<HTMLElement>(`#tab-${onglet}`); t.scrollLeft = b.offsetLeft - (t.clientWidth - b.offsetWidth) / 2 }
   const vue = $('#m-vue')
-  ;({ messages: vueMessages, lieux: vueLieux, evenements: vueEvenements, parcours: vueDessin, stats: vueStats, encart: vueEncart })[onglet](vue)
+  ;({ messages: vueMessages, lieux: vueLieux, evenements: vueEvenements, parcours: vueDessin, stats: vueStats, encart: vueEncart, identite: vueIdentite })[onglet](vue)
 }
 
 let dessin: typeof import('./mairieParcours') | null = null
@@ -186,7 +207,11 @@ function quitterDessin() {
 }
 async function vueDessin(vue: HTMLElement) {
   dessin = await import('./mairieParcours')
-  if (vue.isConnected) await dessin.vueParcours(vue, { slug: commune.slug, nom: ctx.nom, api, statut, esc, apres: el => sectionImports(el, 'balade') })
+  if (vue.isConnected) await dessin.vueParcours(vue, {
+    slug: commune.slug, nom: ctx.nom, api, statut, esc, apres: el => sectionImports(el, 'balade'),
+    envoyerPhoto: async f => (await api<{ photo: string }>(`/communes/${commune.slug}/photos`, { body: { image: await photoJpeg(f) } })).photo,
+    photoUrl: n => `./contenus/${ctx.territoire}/photos/${n}`,
+  })
 }
 
 // ------------------------------------------------------------------ contenus repris des sources publiques
@@ -805,6 +830,142 @@ async function vueStats(vue: HTMLElement, mois = auj().slice(0, 7)) {
 
 // ------------------------------------------------------------------ code de l'encart
 
+// ------------------------------------------------------------------ identité de la commune
+
+/** Logo choisi par la mairie : redessiné en PNG (transparence gardée, métadonnées retirées), 512 pixels au plus. */
+async function logoPng(fichier: File): Promise<string> {
+  const url = URL.createObjectURL(fichier)
+  try {
+    const img = new Image()
+    img.src = url
+    await img.decode().catch(() => { throw new Error('Image illisible : essayez un fichier PNG, JPEG ou SVG.') })
+    const w = img.naturalWidth || 512, h = img.naturalHeight || 512
+    for (const cote of [512, 384, 256]) {
+      const k = Math.min(1, cote / Math.max(w, h))
+      const c = document.createElement('canvas')
+      c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k))
+      if (Math.min(c.width, c.height) < 32) throw new Error('Logo trop petit : 32 pixels de côté au moins.')
+      c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height)
+      const png = c.toDataURL('image/png')
+      if (png.length * 0.75 < 190 * 1024) return png
+    }
+    throw new Error('Logo trop détaillé : essayez une version plus simple ou plus petite.')
+  } finally { URL.revokeObjectURL(url) }
+}
+
+const COUCHES: [Couche, string][] = [['urbain', 'Bus urbains'], ['tad', 'Transport à la demande'], ['scolaire', 'Lignes scolaires'], ['region', 'Cars régionaux'],
+  ['gares', 'Gares et trains'], ['lieux', 'Lieux utiles'], ['parcours', 'Balades'], ['evenements', 'Agenda']]
+
+async function vueIdentite(vue: HTMLElement) {
+  let logo = identite.logo ?? ''
+  const de = /^[aeiouyhàâéèêëîïôöûü]/i.test(ctx.nom) ? 'd’' : 'de '
+  vue.innerHTML = `
+    <p class="m-intro">Votre commune d’abord : son logo, son nom et sa couleur s’affichent en tête de l’application quand on l’ouvre sur ${esc(ctx.nom)}, et l’encart prend sa couleur. ${esc(BRAND.name)} n’y figure plus qu’en petit.</p>
+    <form id="f-id" class="m-id">
+      <section class="m-card" aria-labelledby="t-logo">
+        <h2 id="t-logo">${ic('palette')}Logo</h2>
+        <div class="m-id-logo"><div class="m-id-tuile" id="id-logo-vue"></div>
+          <div class="m-id-logo-txt">
+            <label class="m-field"><span>Choisir le logo <small>(PNG ou SVG de préférence, fond transparent ; JPEG accepté)</small></span><input type="file" id="id-logo" accept="image/png,image/svg+xml,image/jpeg,image/webp" /></label>
+            <button class="m-btn small" type="button" id="id-sans-logo">Retirer le logo</button>
+          </div></div>
+      </section>
+      <section class="m-card" aria-labelledby="t-couleur">
+        <h2 id="t-couleur">Couleur et nom</h2>
+        <div class="m-row">
+          <label class="m-field"><span>Couleur de la commune</span><span class="m-id-couleur"><input type="color" name="couleur" value="${esc(identite.couleur || '#3348d6')}" /><input type="text" name="couleur_hex" maxlength="7" pattern="#[0-9a-fA-F]{6}" value="${esc(identite.couleur || '#3348d6')}" aria-label="Code de la couleur" /></span></label>
+          <label class="m-field"><span>Nom affiché <small>(facultatif)</small></span><input type="text" name="nom" maxlength="60" placeholder="${esc(ctx.nom)}, ou Ville ${esc(de + ctx.nom)}…" value="${esc(identite.nom ?? '')}" /></label>
+        </div>
+        <p class="m-small" id="id-contraste" aria-live="polite"></p>
+      </section>
+      <section class="m-card" aria-labelledby="t-carte-id">
+        <h2 id="t-carte-id">${ic('pin')}Carte proposée aux habitants</h2>
+        <p class="m-small m-muted">Ce que la carte montre à la première ouverture sur ${esc(ctx.nom)}. Chacun peut ensuite changer le fond et les couches sur son appareil.</p>
+        <fieldset><legend>Préréglage</legend><div class="m-formats m-prereglages">${PREREGLAGES.map(x => `
+          <label class="m-format"><input type="radio" name="prereglage" value="${x.id}" /><span class="m-carte-vignette" data-fond="${x.carte.fond}" data-ambiance="${x.carte.ambiance}" aria-hidden="true">${x.carte.couches.filter(c => ['lieux', 'parcours', 'evenements', 'urbain', 'tad', 'gares'].includes(c)).map(c => `<i class="c-${c}"></i>`).join('')}</span><strong>${x.nom}</strong><span>${x.texte}</span></label>`).join('')}
+          <label class="m-format"><input type="radio" name="prereglage" value="" /><span class="m-carte-vignette" data-fond="plan" data-ambiance="sobre" aria-hidden="true"><i class="c-perso"></i></span><strong>Sur mesure</strong><span>Vos propres réglages, ci-dessous.</span></label>
+        </div></fieldset>
+        <details class="m-pli-carte"><summary>Régler en détail</summary>
+          <fieldset><legend>Fond</legend><div class="m-radio">${([['plan', 'Plan'], ['satellite', 'Photos aériennes'], ['velo', 'Plan vélo']] as const).map(([v, l]) => `<label><input type="radio" name="fond" value="${v}" />${l}</label>`).join('')}</div></fieldset>
+          <fieldset><legend>Ambiance du plan</legend><div class="m-radio">${([['sobre', 'Sobre'], ['nature', 'Nature'], ['commune', 'Aux couleurs de la commune']] as const).map(([v, l]) => `<label><input type="radio" name="ambiance" value="${v}" />${l}</label>`).join('')}</div></fieldset>
+          <fieldset><legend>Couches affichées au départ</legend><div class="m-radio">${COUCHES.map(([v, l]) => `<label><input type="checkbox" name="couche" value="${v}" />${l}</label>`).join('')}</div></fieldset>
+        </details>
+      </section>
+      <section class="m-card" aria-labelledby="t-apercu-id">
+        <h2 id="t-apercu-id">Aperçu dans l’application</h2>
+        <div class="m-id-apercu" id="id-apercu" aria-hidden="true"></div>
+        <p class="m-small m-muted">En haut de la carte, puis les boutons et les liens. La mention « avec ${esc(BRAND.name)} » reste en petit, pour dire qui fournit le service.</p>
+      </section>
+      <div class="m-actions"><button class="m-btn primary" type="submit">${ic('check')}Enregistrer</button><button class="m-btn" type="button" id="id-defaut">Revenir aux couleurs par défaut</button></div>
+    </form>`
+  const f = $<HTMLFormElement>('#f-id', vue)
+  const el = (n: string) => f.elements.namedItem(n) as HTMLInputElement
+  // carte : préréglage ou réglage détaillé, l'un met l'autre à jour
+  const carteDefaut: CarteCommune = { fond: 'plan', ambiance: 'sobre', couches: ['urbain', 'lieux', 'parcours', 'evenements'] }
+  const carteForm = (): CarteCommune => ({
+    fond: ($<HTMLInputElement>('input[name=fond]:checked', vue)?.value ?? 'plan') as Fond,
+    ambiance: ($<HTMLInputElement>('input[name=ambiance]:checked', vue)?.value ?? 'sobre') as Ambiance,
+    couches: $$<HTMLInputElement>('input[name=couche]:checked', vue).map(i => i.value as Couche),
+  })
+  const memeCarte = (a: CarteCommune, b: CarteCommune) => a.fond === b.fond && a.ambiance === b.ambiance && a.couches.length === b.couches.length && a.couches.every(c => b.couches.includes(c))
+  const poserCarte = (c: CarteCommune) => {
+    $$<HTMLInputElement>('input[name=fond]', vue).forEach(i => (i.checked = i.value === c.fond))
+    $$<HTMLInputElement>('input[name=ambiance]', vue).forEach(i => (i.checked = i.value === c.ambiance))
+    $$<HTMLInputElement>('input[name=couche]', vue).forEach(i => (i.checked = c.couches.includes(i.value as Couche)))
+  }
+  const cocherPrereglage = () => { const c = carteForm(), p = PREREGLAGES.find(x => memeCarte(x.carte, c)); $$<HTMLInputElement>('input[name=prereglage]', vue).forEach(i => (i.checked = i.value === (p?.id ?? ''))) }
+  poserCarte(identite.carte?.fond && identite.carte.ambiance && identite.carte.couches ? identite.carte as CarteCommune : carteDefaut)
+  cocherPrereglage()
+  $$<HTMLInputElement>('input[name=prereglage]', vue).forEach(i => (i.onchange = () => { const p = PREREGLAGES.find(x => x.id === i.value); if (p) poserCarte(p.carte); else $<HTMLDetailsElement>('.m-pli-carte', vue).open = true; maj() }))
+  $$<HTMLInputElement>('input[name=fond], input[name=ambiance], input[name=couche]', vue).forEach(i => (i.onchange = () => { cocherPrereglage(); maj() }))
+  const maj = () => {
+    const c = el('couleur').value, lisible = couleurLisible(c), nom = el('nom').value.trim() || ctx.nom
+    $('#id-logo-vue', vue).innerHTML = logo ? `<img src="${esc(logoUrl(logo))}" alt="Logo actuel" />` : `<span class="m-muted m-small">Aucun logo</span>`
+    $('#id-sans-logo', vue).hidden = !logo
+    const r = contrasteBlanc(c)
+    $('#id-contraste', vue).innerHTML = r >= 4.5
+      ? `${ic('check')} Lisible : contraste de ${r.toFixed(1).replace('.', ',')}:1 avec le blanc.`
+      : `Couleur claire (contraste ${r.toFixed(1).replace('.', ',')}:1) : pour rester lisible, l’application emploiera la teinte plus foncée <span class="m-id-pastille" style="background:${lisible}"></span> ${lisible}.`
+    const carte = carteForm()
+    const fondCarte = carte.fond === 'satellite' ? 'linear-gradient(135deg,#5d6b48,#8a8f6a 40%,#6f7f5a)' : carte.fond === 'velo' ? '#f2f0e8'
+      : (peintureAmbiance(carte.ambiance, c).find(x => x[0] === 'background')?.[2] ?? '#f2f3f0')
+    $('#id-apercu', vue).style.background = fondCarte
+    $('#id-apercu', vue).innerHTML = `
+      <div class="m-id-carte">
+        <span class="m-id-pill">${logo ? `<img src="${esc(logoUrl(logo))}" alt="" />` : `<span class="m-id-point" style="background:${lisible}"></span>`}<strong>${esc(nom)}</strong><em>avec ${esc(BRAND.name)}</em></span>
+        <span class="m-id-chips"><span style="background:${lisible};color:#fff">Autour de moi</span><span>Transports</span><span>Balades</span></span>
+        <span class="m-id-lien" style="color:${lisible}">Comment y aller</span>
+      </div>`
+  }
+  el('couleur').oninput = () => { el('couleur_hex').value = el('couleur').value; maj() }
+  el('couleur_hex').oninput = () => { const v = el('couleur_hex').value.trim(); if (/^#[0-9a-f]{6}$/i.test(v)) { el('couleur').value = v.toLowerCase(); maj() } }
+  el('nom').oninput = maj
+  $<HTMLInputElement>('#id-logo', vue).onchange = async ev => {
+    const fichier = (ev.target as HTMLInputElement).files?.[0]
+    if (!fichier) return
+    try {
+      statut('Envoi du logo…')
+      const r = await api<{ logo: string }>(`/communes/${commune.slug}/logo`, { body: { image: await logoPng(fichier) } })
+      logo = r.logo; maj(); statut('Logo prêt : enregistrez pour l’afficher.')
+    } catch (err) { statut((err as Error).message || 'Logo illisible : essayez une autre image.') }
+    (ev.target as HTMLInputElement).value = ''
+  }
+  $('#id-sans-logo', vue).onclick = () => { logo = ''; maj(); $<HTMLInputElement>('#id-logo', vue).focus() }
+  $('#id-defaut', vue).onclick = () => { el('couleur').value = el('couleur_hex').value = '#3348d6'; maj() }
+  f.onsubmit = async ev => {
+    ev.preventDefault()
+    const couleur = el('couleur').value.toLowerCase()
+    const doc = { nom: el('nom').value.trim(), couleur: couleur === '#3348d6' ? '' : couleur, logo, carte: carteForm() }
+    try {
+      await api(`/communes/${commune.slug}/identite`, { method: 'PUT', body: doc })
+      identite = doc
+      statut('Identité enregistrée : elle s’affiche dans l’application.')
+      rendre()
+    } catch (err) { statut((err as Error).message) }
+  }
+  maj()
+}
+
 async function vueEncart(vue: HTMLElement) {
   const w = await (await fetch(`./data/${commune.territoire}/widget-${commune.slug}.json`, { cache: 'no-cache' })).json().catch(() => ({ lieux: [] }))
   const { ajouts } = await api<{ ajouts: Lieu[] }>(`/communes/${commune.slug}/lieux`)
@@ -821,7 +982,7 @@ async function vueEncart(vue: HTMLElement) {
         <label class="m-format"><input type="radio" name="fmt" value="grille" /><span class="m-schema g" aria-hidden="true"><i class="b"></i><i class="b"></i><i class="b"></i><i></i><i></i><i></i></span><strong>Agenda en grille</strong><span>Les mêmes événements en cartes, sur plusieurs colonnes si la page est large : pour l'accueil ou une page pleine largeur.</span></label></div></fieldset>
       <label class="m-field" id="c-n" hidden><span>Nombre d'événements <small>(les plus proches)</small></span><select name="n">${[3, 4, 6, 8, 9, 12].map(n => `<option${n === 6 ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
       <label class="m-field" id="c-lieu" hidden><span>Lieu</span><select name="lieu">${lieux.map(l => `<option>${esc(l)}</option>`).join('')}</select></label>
-      <label class="m-field"><span>Couleur de la commune <small>(liens et bouton)</small></span><input type="color" name="couleur" value="#3348d6" style="width:80px;min-height:44px" /></label>
+      <label class="m-field"><span>Couleur de la commune <small>(liens et bouton)</small></span><input type="color" name="couleur" value="${esc(identite.couleur ? couleurLisible(identite.couleur) : '#3348d6')}" style="width:80px;min-height:44px" /></label>
     </section>
     <h2>Aperçu</h2>
     <div class="m-preview"><iframe id="apercu" title="Aperçu de l'encart" style="height:420px"></iframe></div>
