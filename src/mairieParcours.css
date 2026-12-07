@@ -2,7 +2,9 @@
 .p-tete { display: flex; gap: 12px 24px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: 8px; }
 .p-trait { flex: none; width: 32px; border-top: 5px solid #6d28d9; margin-top: 12px; }
 .p-trait.velo { border-color: #047857; } .p-trait.pied { border-top: 5px dotted #b45309; } .p-trait.mixte { border-top-style: dashed; }
-.p-atelier { display: grid; gap: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; overflow: hidden; box-shadow: var(--shadow); margin-top: 10px; scroll-margin-top: 68px; }
+/* plein cadre : l'atelier occupe toute la rubrique, sous l'en-tête, sans marge ni cadre */
+.m-vue:has(> .p-atelier) { max-width: none; padding: 0; }
+.p-atelier { display: grid; gap: 0; background: var(--surface); overflow: hidden; margin: 0; scroll-margin-top: var(--entete); }
 .p-carte-zone { position: relative; min-height: 56vh; }
 .p-carte { position: absolute; inset: 0; }
 .p-panneau { padding: 20px; }
@@ -11,7 +13,7 @@
 .p-panneau h2 { margin: 0 0 8px; } .p-panneau h3 { margin: 18px 0 4px; }
 /* carte et panneau côte à côte dès que la rubrique a la place (pas seulement l'écran) */
 @container vue (min-width: 52rem) {
-  .p-atelier { grid-template-columns: minmax(0, 1fr) clamp(21rem, 34cqi, 25rem); height: max(620px, calc(100dvh - var(--entete) - 6rem)); }
+  .p-atelier { grid-template-columns: minmax(0, 1fr) clamp(21rem, 34cqi, 25rem); height: max(30rem, calc(100dvh - var(--entete))); }
   .p-panneau { overflow-y: auto; border-left: 1px solid var(--line); }
 }
 .p-outils { position: absolute; top: 12px; left: 12px; right: 12px; display: flex; flex-wrap: wrap; gap: 8px; pointer-events: none; }
@@ -45,3 +47,5 @@
   .p-outils > * { flex: none; }
   .p-aide { bottom: 26px; font-size: 13px; padding: 6px 12px; }
 }
+/* grand écran : rien sous l'atelier, la page ne défile plus pendant le dessin */
+@media (min-width: 60rem) { body:has(.p-atelier) .m-foot { display: none; } }
