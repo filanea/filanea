@@ -68,6 +68,7 @@ npm run data
 La commande télécharge les flux déclarés par chaque territoire et en tire des données valables 60 jours. Sans les
 moteurs de calcul de trajets (OSRM, sous Docker), elle fonctionne aussi, mais les tracés restent approximatifs. Leur
 mise en place, l'éditeur de tracés et le reste de l'exploitation sont décrits dans [EXPLOITATION.md](EXPLOITATION.md).
+Pour installer Filanea chez vous, sur votre territoire : [INSTALLER.md](INSTALLER.md).
 
 Autres commandes utiles : `npm run test:router` (vérifie le calcul d'itinéraires sur les vraies données),
 `npm run check:data` (prévient avant que des horaires expirent), `npm run build` (version statique dans `dist/`).
@@ -161,7 +162,8 @@ Un horaire faux, un tracé qui passe à côté de la route, un souci d'accessibi
 [tickets](../../issues). Pour proposer du code, voir [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Ajouter un territoire revient surtout à écrire un fichier `pipeline/tenants/<id>.json` qui déclare ses flux GTFS :
-voir [EXPLOITATION.md](EXPLOITATION.md). Pour une commune ou un réseau intéressé :
+voir [EXPLOITATION.md](EXPLOITATION.md). Pour faire tourner Filanea sur votre propre serveur, avec vos données :
+[INSTALLER.md](INSTALLER.md). Pour une commune ou un réseau intéressé :
 [contact@tuatam.fr](mailto:contact@tuatam.fr).
 
 ## Licence
