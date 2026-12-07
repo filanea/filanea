@@ -316,7 +316,6 @@ export function PlaceView({ net, id, now, pos, fav, toggleFav, onBack, onRoute, 
           )}
         </div>
         {terLines.length > 0 && <ul class="ter-list">{terLines.map(r => <li key={r}><TerRow r={net.routes[r]} onRoute={rr => onRoute(rr, id)} /></li>)}</ul>}
-        <p class="small muted">Accessibilité de l'arrêt : non renseignée par le réseau.</p>
       </section>
 
       <section aria-labelledby="deps-title">
@@ -347,6 +346,7 @@ export function PlaceView({ net, id, now, pos, fav, toggleFav, onBack, onRoute, 
       </section>
 
       {p.stations.map(([si, m]) => <TrainBoard key={si} net={net} station={si} now={now} walkMeters={m} />)}
+      <p class="small muted">Accessibilité de l'arrêt : non renseignée par le réseau.</p>
 
       <ReportLink email={net.tenant.links.email} subject={`Signalement — arrêt ${p.name}`}
         context={`Arrêt : ${p.name} (${p.lat.toFixed(5)}, ${p.lon.toFixed(5)})\nLignes : ${p.routes.map(r => net.routes[r].kind === 'train' ? `TER ${net.routes[r].long}` : net.routes[r].short).join(', ')}`} />

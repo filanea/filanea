@@ -602,7 +602,8 @@ table.quality td { padding: 5px 4px; border-bottom: 1px solid var(--line); }
 .recherche-vide { margin: 8px 0; }
 
 /* fiches : distance depuis la position, état d'ouverture d'un lieu (couleur doublée par le mot « Ouvert » / « Fermé ») */
-.fiche-dist, .lieu-etat { display: flex; align-items: flex-start; gap: 8px; margin: 8px 0; font-size: 14.5px; line-height: 1.4; }
+.fiche-dist, .lieu-etat { display: flex; align-items: flex-start; gap: 8px; margin: 0; font-size: 14.5px; line-height: 1.4; }
+.lieu-etat + .fiche-dist { margin-top: -6px; } /* l'état et la distance se lisent ensemble */
 .fiche-dist > svg, .lieu-etat > svg { flex: none; margin-top: 1px; color: var(--muted); }
 .lieu-etat.ouvert strong { color: #15803d; }
 .lieu-etat.ferme strong { color: #b91c1c; }
