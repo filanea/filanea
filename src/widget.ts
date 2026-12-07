@@ -296,7 +296,10 @@ async function main() {
     messages = Array.isArray(msg?.messages) ? msg.messages : []
     if (lieux) {
       const masques = new Set((lieux.masques ?? []).filter((m: any) => m.commune === commune).map((m: any) => m.cle))
+      // corrections de la mairie (nom, catégorie, position) appliquées par la même clé que le masquage
+      const corr = new Map<string, any>((lieux.corrections ?? []).filter((c: any) => c.commune === commune).map((c: any) => [c.cle, c]))
       data.lieux = (data.lieux ?? []).filter(([n, , , lat, lon]) => !masques.has(`${n}|${lat.toFixed(5)}|${lon.toFixed(5)}`))
+        .map(l => { const c = corr.get(`${l[0]}|${l[3].toFixed(5)}|${l[4].toFixed(5)}`); return c ? [c.nom ?? l[0], c.cat ?? l[1], l[2], c.lat ?? l[3], c.lon ?? l[4]] as typeof l : l })
       for (const a of lieux.ajouts ?? []) if (a.commune === commune) data.lieux.push([a.nom, a.cat, a.cat, a.lat, a.lon])
     }
     draw(data)

@@ -10,7 +10,8 @@ type Contexte = { slug: string; nom: string; commune_ban: string; territoire: st
 type Evenement = { id?: string; titre: string; texte: string; cat: string; debut: string; fin: string; heure_debut: string; heure_fin: string; lieu: string; adresse: string; lat: number; lon: number; prix: string; lien: string; publie: boolean; modifie?: string }
 type Message = { id?: string; titre: string; texte: string; debut: string; fin: string; gravite: 'info' | 'perturbation'; lignes: string[]; arrets: string[]; lien: string; modifie?: string; auteur?: string }
 type Lieu = { id?: string; nom: string; cat: string; lat: number; lon: number; adresse: string; horaires: string; tel: string; web: string }
-type Osm = { cle: string; nom: string; cat: string; type: string; lat: number; lon: number; masque: boolean }
+type Correction = { nom?: string; cat?: string; lat?: number; lon?: number; horaires?: string; tel?: string; web?: string; description?: string; photo?: string; photo_credit?: string; modifie?: string }
+type Osm = { cle: string; nom: string; cat: string; type: string; lat: number; lon: number; horaires: string; tel: string; web: string; masque: boolean; correction?: Correction | null }
 type Importe = { id: string; titre?: string; nom?: string; debut?: string; fin?: string; lieu?: string; cat_label?: string; usage?: string; metres?: number; trace?: boolean; source: string; lien: string; choix: '' | 'masque' | 'avant' }
 type Stats = { mois: string; jours: { jour: string; affichages: number }[]; historique: { mois: string; affichages: number; clics: number }[]; formats: [string, number][]; sites: [string, number][]; appareils: [string, number][] }
 
@@ -157,7 +158,7 @@ function rendre() {
     <div class="m-tabs" role="tablist" aria-label="Rubriques">${tabs.map(([k, l, i]) => `<button role="tab" id="tab-${k}" data-t="${k}" aria-controls="m-vue" aria-selected="${k === onglet}" tabindex="${k === onglet ? 0 : -1}">${ic(i)}${l}</button>`).join('')}</div>
     <div id="m-vue" role="tabpanel" aria-labelledby="tab-${onglet}"></div>`
   const boutons = $$<HTMLButtonElement>('[data-t]')
-  const choisir = (k: string, focus = false) => { if (!quitterDessin()) return; onglet = k as typeof onglet; rendre(); if (focus) $<HTMLButtonElement>(`#tab-${k}`).focus() }
+  const choisir = (k: string, focus = false) => { if (!quitterDessin()) return; fermerCarteLieu(); onglet = k as typeof onglet; rendre(); if (focus) $<HTMLButtonElement>(`#tab-${k}`).focus() }
   boutons.forEach((b, i) => {
     b.onclick = () => choisir(b.dataset.t!)
     b.onkeydown = e => {
@@ -540,7 +541,8 @@ async function vueEvenements(vue: HTMLElement, edition?: Evenement) {
 // ------------------------------------------------------------------ lieux utiles
 
 async function vueLieux(vue: HTMLElement, edition?: Lieu) {
-  const { ajouts, osm } = await api<{ ajouts: Lieu[]; osm: Osm[] }>(`/communes/${commune.slug}/lieux`)
+  fermerCarteLieu()
+  const { ajouts, osm, orphelines } = await api<{ ajouts: Lieu[]; osm: Osm[]; orphelines: (Correction & { cle: string })[] }>(`/communes/${commune.slug}/lieux`)
   const catLabel = (c: string) => ctx.categories.find(x => x.id === c)?.label ?? c
   vue.innerHTML = `
     <p class="m-intro">Les lieux utiles apparaissent sur la carte de l'application, dans sa recherche et dans l'encart « Comment venir ». Ils viennent d'OpenStreetMap et des annuaires publics (Service-Public.fr, éducation, santé), mis à jour chaque semaine ; ajoutez ici ceux qui manquent et masquez ceux qui ne doivent pas apparaître.</p>
@@ -571,9 +573,13 @@ async function vueLieux(vue: HTMLElement, edition?: Lieu) {
       <div class="m-actions"><button class="m-btn small" data-edit="${l.id}">Modifier<span class="m-sr"> « ${esc(l.nom)} »</span></button><button class="m-btn small danger" data-del="${l.id}">Supprimer<span class="m-sr"> « ${esc(l.nom)} »</span></button></div></li>`).join('')}</ul>` : vide('pin', 'Aucun lieu ajouté pour l’instant. Un marché, une salle, un équipement manque ? Ajoutez-le ci-dessus.')}
     <h2>Lieux issus d'OpenStreetMap et des annuaires publics <span class="m-count">${osm.length}</span></h2>
     <label class="m-field"><span class="m-sr">Filtrer</span><input type="search" id="q-osm" placeholder="Filtrer : mairie, école, pharmacie…" /></label>
-    <ul class="m-list m-card" id="l-osm">${osm.map(p => `<li class="m-item" data-n="${esc(p.nom.toLowerCase() + ' ' + p.type.toLowerCase())}"><div class="t"><span class="m-badge ${p.masque ? 'off' : ''}">${esc(catLabel(p.cat))}</span><strong>${esc(p.nom)}</strong><span class="m-small m-muted">${esc(p.type)}${p.masque ? ' · masqué' : ''}</span></div>
-      <div class="m-actions"><button class="m-btn small" data-mask="${esc(p.cle)}" data-v="${p.masque ? '0' : '1'}">${p.masque ? 'Afficher' : 'Masquer'}<span class="m-sr"> « ${esc(p.nom)} »</span></button></div></li>`).join('')}</ul>
-    <p class="m-small m-muted">Une erreur dans un lieu OpenStreetMap (nom, horaires) se corrige durablement sur openstreetmap.org ; celle d'un service public, dans sa fiche Service-Public.fr (lien « Signaler une erreur » de la fiche). Elle sera reprise à la mise à jour suivante.</p>`
+    ${orphelines.length ? `<div class="m-card m-alerte" role="note"><h3>${orphelines.length > 1 ? `${orphelines.length} corrections ne s’appliquent plus` : 'Une correction ne s’applique plus'}</h3>
+      <p class="m-small">Le lieu d’origine a été renommé, déplacé ou fermé dans OpenStreetMap ou l’annuaire public. Vérifiez la liste ci-dessous : s’il existe toujours sous un autre nom, corrigez-le de nouveau ; sinon, ajoutez-le comme lieu de la mairie.</p>
+      <ul class="m-list">${orphelines.map(o => `<li class="m-item"><div class="t"><strong>${esc(o.nom ?? o.cle.split('|')[0])}</strong><span class="m-small m-muted">fiche d’origine : ${esc(o.cle.split('|')[0])}</span></div>
+        <div class="m-actions"><button class="m-btn small danger" data-orph="${esc(o.cle)}">Supprimer la correction<span class="m-sr"> de « ${esc(o.cle.split('|')[0])} »</span></button></div></li>`).join('')}</ul></div>` : ''}
+    <ul class="m-list m-card" id="l-osm">${osm.map(p => { const n = p.correction?.nom ?? p.nom; return `<li class="m-item" data-n="${esc((n + ' ' + p.nom + ' ' + p.type).toLowerCase())}"><div class="t"><span>${p.correction ? '<span class="m-badge ok">Corrigé</span>' : ''}<span class="m-badge ${p.masque ? 'off' : ''}">${esc(catLabel(p.correction?.cat ?? p.cat))}</span></span><strong>${esc(n)}</strong><span class="m-small m-muted">${esc(p.type)}${p.correction?.nom ? ` · nom d’origine : ${esc(p.nom)}` : ''}${p.masque ? ' · masqué' : ''}</span></div>
+      <div class="m-actions">${p.masque ? '' : `<button class="m-btn small" data-corr="${esc(p.cle)}">Modifier<span class="m-sr"> « ${esc(n)} »</span></button>`}<button class="m-btn small" data-mask="${esc(p.cle)}" data-v="${p.masque ? '0' : '1'}">${p.masque ? 'Afficher' : 'Masquer'}<span class="m-sr"> « ${esc(n)} »</span></button></div></li>` }).join('')}</ul>
+    <p class="m-small m-muted">« Modifier » corrige la fiche dans Filanea : nom, catégorie, position, horaires, téléphone, site, description et photo. La correction est gardée à chaque mise à jour des données et publiée en données ouvertes (licence ODbL, comme OpenStreetMap). Pour qu’elle profite aussi aux autres cartes, corrigez le lieu sur openstreetmap.org, ou sa fiche Service-Public.fr pour un service public.</p>`
   const f = $<HTMLFormElement>('#f-lieu', vue)
   const e = edition
   if (e) { for (const k of ['nom', 'cat', 'adresse', 'horaires', 'tel', 'web'] as const) (f.elements.namedItem(k) as HTMLInputElement).value = e[k]; f.lat.value = String(e.lat); f.lon.value = String(e.lon); $('#geo', vue).textContent = `Position : ${e.lat.toFixed(5)}, ${e.lon.toFixed(5)}`; f.scrollIntoView({ behavior: 'smooth' }) }
@@ -595,11 +601,148 @@ async function vueLieux(vue: HTMLElement, edition?: Lieu) {
     if (!confirm('Supprimer ce lieu ?')) return
     try { await api(`/communes/${commune.slug}/lieux/${b.dataset.del}`, { method: 'DELETE' }); statut('Lieu supprimé.'); vueLieux(vue) } catch (err) { statut((err as Error).message) }
   }))
+  $$('[data-corr]', vue).forEach(b => (b.onclick = () => vueCorrection(vue, osm.find(p => p.cle === b.dataset.corr)!)))
+  $$('[data-orph]', vue).forEach(b => (b.onclick = async () => {
+    if (!confirm('Supprimer cette correction ? Elle ne s’applique déjà plus.')) return
+    try { await api(`/communes/${commune.slug}/corrections`, { body: { cle: b.dataset.orph, annuler: true } }); statut('Correction supprimée.'); vueLieux(vue) } catch (err) { statut((err as Error).message) }
+  }))
   $$('[data-mask]', vue).forEach(b => (b.onclick = async () => {
     try { await api(`/communes/${commune.slug}/masques`, { body: { cle: b.dataset.mask, masque: b.dataset.v === '1' } }); statut(b.dataset.v === '1' ? 'Lieu masqué.' : 'Lieu affiché.'); vueLieux(vue) } catch (err) { statut((err as Error).message) }
   }))
   const q = $<HTMLInputElement>('#q-osm', vue)
   q.oninput = () => { const v = q.value.toLowerCase().trim(); $$('#l-osm > li', vue).forEach(li => (li.hidden = !!v && !li.dataset.n!.includes(v))) }
+}
+
+// ------------------------------------------------------------------ correction d'un lieu OpenStreetMap
+
+let carteLieu: import('./mairieCarte').PointCarte | null = null
+function fermerCarteLieu() { carteLieu?.fermer(); carteLieu = null }
+
+/** Photo choisie par la mairie : réduite à 1 600 pixels et réencodée en JPEG dans le navigateur (ce qui retire aussi
+ * les métadonnées : position GPS, appareil). Le serveur la vérifie et la nettoie de nouveau. */
+async function photoJpeg(fichier: File): Promise<string> {
+  const img = await createImageBitmap(fichier, { imageOrientation: 'from-image' })
+  if (Math.min(img.width, img.height) < 200) throw new Error('Photo trop petite : 200 pixels de côté au moins.')
+  const k = Math.min(1, 1600 / Math.max(img.width, img.height))
+  const c = document.createElement('canvas')
+  c.width = Math.round(img.width * k); c.height = Math.round(img.height * k)
+  c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height)
+  for (let q = 0.85; ; q -= 0.1) {
+    const url = c.toDataURL('image/jpeg', q)
+    if (url.length * 0.75 < 560 * 1024 || q < 0.45) return url
+  }
+}
+
+/** Horaires au format OpenStreetMap (« Mo-Fr 08:00-12:00 ») écrits en clair, comme dans l'application (net.ts, hoursLabel). */
+const horairesClairs = (h: string) => h.replace(/\b(Mo|Tu|We|Th|Fr|Sa|Su|PH)\b/g, d => ({ Mo: 'lun.', Tu: 'mar.', We: 'mer.', Th: 'jeu.', Fr: 'ven.', Sa: 'sam.', Su: 'dim.', PH: 'jours fériés' }[d]!))
+  .replace(/\boff\b/g, 'fermé').replace(/24\/7/, '24 h/24, 7 j/7').replace(/,(?=\d)/g, ', ').split(/\s*;\s*/).filter(Boolean).join(' ; ')
+
+async function vueCorrection(vue: HTMLElement, p: Osm) {
+  fermerCarteLieu()
+  const c = p.correction ?? {}
+  const v = { nom: c.nom ?? p.nom, cat: c.cat ?? p.cat, lat: c.lat ?? p.lat, lon: c.lon ?? p.lon, horaires: c.horaires ?? horairesClairs(p.horaires), tel: c.tel ?? p.tel, web: c.web ?? p.web,
+    description: c.description ?? '', photo: c.photo ?? '', credit: c.photo_credit ?? '' }
+  const de = /^[aeiouyhàâéèêëîïôöûü]/i.test(ctx.nom) ? 'd’' : 'de '
+  const photoUrl = (n: string) => `./contenus/${ctx.territoire}/photos/${n}`
+  vue.innerHTML = `
+    <section class="m-card" aria-labelledby="t-corr">
+      <h2 id="t-corr">Modifier « ${esc(p.nom)} »</h2>
+      <p class="m-small m-muted">Fiche reprise d’OpenStreetMap${p.horaires || p.tel || p.web ? ' et des annuaires publics' : ''}. Vos changements remplacent ceux de la fiche d’origine et sont gardés à chaque mise à jour. Les champs laissés tels quels continuent de suivre la source.</p>
+      <form id="f-corr">
+        <div class="m-row">
+          <label class="m-field"><span>Nom</span><input type="text" name="nom" maxlength="90" required /></label>
+          <label class="m-field"><span>Catégorie</span><select name="cat" required>${ctx.categories.map(k => `<option value="${esc(k.id)}">${esc(k.label)}</option>`).join('')}</select></label>
+        </div>
+        <fieldset><legend>Position</legend>
+          <p class="m-small m-muted" id="pos-aide">Faites glisser le point bleu, cliquez sur la carte ou indiquez une adresse. Le petit rond gris marque la position d’origine.</p>
+          <div id="c-carte" class="c-carte" role="application" aria-label="Carte : position du lieu" aria-describedby="pos-aide"></div>
+          <div class="m-row">
+            <label class="m-field"><span>Placer à une adresse <small>(facultatif)</small></span><input type="text" id="c-adr" maxlength="160" placeholder="Ex. : 12 rue de Genève" /></label>
+            <div class="m-actions c-pos-actions"><button class="m-btn small" type="button" id="c-placer">Placer à cette adresse</button><button class="m-btn small" type="button" id="c-origine">Position d’origine</button></div>
+          </div>
+          <p id="c-pos" class="m-geo" aria-live="polite"></p>
+        </fieldset>
+        <div class="m-row">
+          <label class="m-field"><span>Horaires <small>(facultatif)</small></span><input type="text" name="horaires" maxlength="200" placeholder="Ex. : lun.-ven. 8 h 30 – 12 h ; sam. 9 h – 12 h" /></label>
+          <label class="m-field"><span>Téléphone <small>(facultatif)</small></span><input type="tel" name="tel" maxlength="30" /></label>
+        </div>
+        <label class="m-field"><span>Site <small>(facultatif, https://)</small></span><input type="url" name="web" placeholder="https://…" /></label>
+        <label class="m-field"><span>Description courte <small>(facultatif, 300 caractères au plus)</small></span><textarea name="description" maxlength="300" placeholder="Ex. : accueil du public au rez-de-chaussée, parking à l’arrière."></textarea></label>
+        <fieldset><legend>Photo <small>(facultatif)</small></legend>
+          <div id="c-photo-vue" class="c-photo-vue"></div>
+          <label class="m-field"><span>Choisir une photo <small>(JPEG, PNG ou HEIC ; réduite avant l’envoi, position GPS retirée)</small></span><input type="file" id="c-photo" accept="image/*" /></label>
+          <label class="m-field"><span>Crédit affiché</span><input type="text" name="photo_credit" maxlength="80" placeholder="Mairie ${esc(de + ctx.nom)}" /></label>
+          <label class="m-check"><input type="checkbox" id="c-droits" /> La mairie a le droit de publier cette photo : elle a été prise par ses services, ou avec l’accord écrit de son auteur.</label>
+        </fieldset>
+        <div class="m-actions"><button class="m-btn primary" type="submit">${ic('check')}Enregistrer</button><button class="m-btn" type="button" id="c-annuler">Annuler</button>${p.correction ? '<button class="m-btn danger" type="button" id="c-retour">Revenir à la fiche d’origine</button>' : ''}</div>
+      </form>
+    </section>`
+  const f = $<HTMLFormElement>('#f-corr', vue)
+  const el = (n: string) => f.elements.namedItem(n) as HTMLInputElement
+  for (const k of ['nom', 'cat', 'horaires', 'tel', 'web', 'description'] as const) el(k).value = v[k]
+  el('photo_credit').value = v.credit
+  let pos: [number, number] = [v.lon, v.lat]
+  const posTexte = () => {
+    const d = Math.hypot((pos[0] - p.lon) * 111320 * Math.cos(p.lat * Math.PI / 180), (pos[1] - p.lat) * 110540)
+    $('#c-pos', vue).textContent = d < 2 ? 'Position d’origine.' : `Position déplacée de ${Math.round(d)} m.`
+  }
+  posTexte()
+  const zone = $('#c-carte', vue)
+  import('./mairieCarte').then(({ pointCarte }) => {
+    if (!zone.isConnected) return
+    carteLieu = pointCarte(zone, pos, [p.lon, p.lat], (lon, lat) => { pos = [lon, lat]; posTexte() })
+  })
+  $('#c-origine', vue).onclick = () => { pos = [p.lon, p.lat]; carteLieu?.placer(p.lon, p.lat); posTexte() }
+  $('#c-placer', vue).onclick = async () => {
+    const q = $<HTMLInputElement>('#c-adr', vue).value.trim()
+    if (!q) { $('#c-pos', vue).textContent = 'Saisissez d’abord une adresse.'; return }
+    try {
+      const [a] = await chercherAdresses(q, 1)
+      if (!a) { $('#c-pos', vue).textContent = 'Adresse introuvable à ' + ctx.nom + '.'; return }
+      pos = a.geometry.coordinates; carteLieu?.placer(pos[0], pos[1]); posTexte()
+      $('#c-pos', vue).textContent += ` (${a.properties.label})`
+    } catch { $('#c-pos', vue).textContent = 'Service d’adresses indisponible, réessayez.' }
+  }
+  // photo : celle déjà publiée, ou la nouvelle une fois envoyée
+  let photo = v.photo
+  const vuePhoto = () => {
+    $('#c-photo-vue', vue).innerHTML = photo ? `<img src="${esc(photoUrl(photo))}" alt="Photo actuelle de « ${esc(v.nom)} »" /><button class="m-btn small" type="button" id="c-sans-photo">Retirer la photo</button>` : ''
+    const b = $('#c-sans-photo', vue); if (b) b.onclick = () => { photo = ''; vuePhoto() }
+  }
+  vuePhoto()
+  $<HTMLInputElement>('#c-photo', vue).onchange = async ev => {
+    const fichier = (ev.target as HTMLInputElement).files?.[0]
+    if (!fichier) return
+    try {
+      statut('Envoi de la photo…')
+      const image = await photoJpeg(fichier)
+      const r = await api<{ photo: string }>(`/communes/${commune.slug}/photos`, { body: { image } })
+      photo = r.photo; vuePhoto(); statut('Photo prête : cochez la case des droits, puis enregistrez.')
+    } catch (err) { statut((err as Error).message || 'Photo illisible : essayez une autre image.') }
+  }
+  $('#c-annuler', vue).onclick = () => vueLieux(vue)
+  const retour = $('#c-retour', vue)
+  if (retour) retour.onclick = async () => {
+    if (!confirm('Revenir à la fiche d’origine ? Vos changements (et la photo) seront supprimés.')) return
+    try { await api(`/communes/${commune.slug}/corrections`, { body: { cle: p.cle, annuler: true } }); statut('Fiche d’origine rétablie.'); vueLieux(vue) } catch (err) { statut((err as Error).message) }
+  }
+  f.onsubmit = async ev => {
+    ev.preventDefault()
+    const droits = $<HTMLInputElement>('#c-droits', vue).checked
+    if (photo && photo !== v.photo && !droits) { statut('Cochez la case qui confirme le droit de publier la photo.'); $<HTMLInputElement>('#c-droits', vue).focus(); return }
+    const fd = new FormData(f)
+    const t = (k: string) => String(fd.get(k) ?? '').trim()
+    // horaires d'origine laissés tels quels (affichés en clair) : renvoyés au format d'origine, pour continuer de suivre la source
+    const horaires = t('horaires') === horairesClairs(p.horaires) ? p.horaires : t('horaires')
+    const body = { cle: p.cle, nom: t('nom'), cat: t('cat'), lat: pos[1], lon: pos[0], horaires, tel: t('tel'), web: t('web'), description: t('description'),
+      photo, photo_credit: t('photo_credit'), photo_droits: droits || (!!photo && photo === v.photo) }
+    try {
+      await api(`/communes/${commune.slug}/corrections`, { body })
+      statut(`« ${body.nom} » est corrigé : visible dans une minute au plus.`)
+      vueLieux(vue)
+    } catch (err) { statut((err as Error).message) }
+  }
+  f.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 
 // ------------------------------------------------------------------ statistiques

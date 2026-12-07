@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""Tests des corrections de lieux de l'espace mairie (npm run test:mairie) : champs gardés, déplacement, photos, publication.
+
+Sans réseau : base et dossier de publication temporaires, registre des communes du dépôt (pipeline/encarts.json).
+Usage : python3 -I mairie/test_lieux.py
+"""
+import importlib.util
+import json
+import os
+import tempfile
+import time
+import unittest
+
+ICI = os.path.dirname(os.path.abspath(__file__))
+os.environ.setdefault("ESPACE_DIR", tempfile.mkdtemp(prefix="espace-test-"))
+os.environ.setdefault("CONTENUS_DIR", tempfile.mkdtemp(prefix="contenus-test-"))
+spec = importlib.util.spec_from_file_location("serveur", os.path.join(ICI, "serveur.py"))
+S = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(S)
+
+ORIGINE = {"cle": "Mairie|46.27000|6.10000", "nom": "Mairie", "cat": "services", "lat": 46.27, "lon": 6.1, "horaires": "Mo-Fr 08:30-12:00", "tel": "", "web": ""}
+PHOTOS = tempfile.mkdtemp(prefix="photos-test-")
+
+
+def corr(**plus):
+    d = {k: ORIGINE[k] for k in ("nom", "cat", "lat", "lon", "horaires", "tel", "web")}
+    d.update(plus)
+    return d
+
+
+def jpeg(largeur=800, hauteur=600, exif=True):
+    seg = lambda m, data: b"\xff" + bytes([m]) + (len(data) + 2).to_bytes(2, "big") + data  # noqa: E731
+    sof = b"\x08" + hauteur.to_bytes(2, "big") + largeur.to_bytes(2, "big") + b"\x03\x01\x22\x00\x02\x11\x01\x03\x11\x01"
+    return (b"\xff\xd8" + seg(0xE0, b"JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00")
+            + (seg(0xE1, b"Exif\x00\x00GPS 46.27 6.10") if exif else b"") + seg(0xFE, b"commentaire")
+            + seg(0xC0, sof) + seg(0xDA, b"\x03\x01\x00\x02\x11\x03\x11\x00\x3f\x00") + b"\x12\x34\x56" + b"\xff\xd9")
+
+
+class Correction(unittest.TestCase):
+    def test_seuls_les_champs_changes(self):
+        v = S.valider_correction(corr(horaires="Mo-Fr 08:30-12:00; Sa 09:00-12:00", tel="04 50 40 00 00"), ORIGINE, PHOTOS)
+        self.assertEqual(set(v), {"horaires", "tel"})  # nom, catégorie, position inchangés : pas recopiés
+        self.assertEqual(S.valider_correction(corr(), ORIGINE, PHOTOS), {})
+
+    def test_deplacement(self):
+        v = S.valider_correction(corr(lat=46.2705, lon=6.1003), ORIGINE, PHOTOS)
+        self.assertEqual((v["lat"], v["lon"]), (46.2705, 6.1003))
+        self.assertNotIn("lat", S.valider_correction(corr(lat=46.270005), ORIGINE, PHOTOS))  # moins de 2 m : rien
+        with self.assertRaises(S.Refus) as e:
+            S.valider_correction(corr(lat=46.29), ORIGINE, PHOTOS)  # plus de 2 km
+        self.assertIn("1,5 km", str(e.exception))
+
+    def test_refus(self):
+        for d, morceau in ((corr(cat="bar"), "catégorie"), (corr(nom=""), "nom"), (corr(web="http://x.fr"), "https"),
+                           (corr(description="x" * 301), "description"), (corr(photo="../../etc.jpg"), "photo")):
+            with self.assertRaises(S.Refus) as e:
+                S.valider_correction(d, ORIGINE, PHOTOS)
+            self.assertIn(morceau, str(e.exception))
+
+
+class Photo(unittest.TestCase):
+    def test_metadonnees_retirees(self):
+        b = jpeg()
+        self.assertIn(b"GPS", b)
+        propre = S.jpeg_nettoye(b)
+        self.assertNotIn(b"GPS", propre)
+        self.assertNotIn(b"commentaire", propre)
+        self.assertTrue(propre.startswith(b"\xff\xd8\xff\xe0") and propre.endswith(b"\xff\xd9"))
+        self.assertIn(b"\x12\x34\x56", propre)  # données de l'image intactes
+
+    def test_refus(self):
+        for b, morceau in ((b"\x89PNG....", "JPEG"), (jpeg(100, 80), "trop petite"), (jpeg(4000, 3000), "trop grande"), (jpeg()[:40], "incomplète")):
+            with self.assertRaises(S.Refus) as e:
+                S.jpeg_nettoye(b)
+            self.assertIn(morceau, str(e.exception))
+
+
+class Publication(unittest.TestCase):
+    def test_corrections_publiees(self):
+        S.init_db()
+        e = next(x for x in S.communes().values() if x["territoire"] == "paysdegex")
+        dossier = os.path.join(os.environ["CONTENUS_DIR"], "paysdegex", "photos")
+        os.makedirs(dossier, exist_ok=True)
+        for nom in ("aaaaaaaaaaaaaaaa.jpg", "bbbbbbbbbbbbbbbb.jpg", "cccccccccccccccc.jpg"):
+            with open(os.path.join(dossier, nom), "wb") as fh:
+                fh.write(b"x")
+        vieux = time.time() - 7200
+        os.utime(os.path.join(dossier, "bbbbbbbbbbbbbbbb.jpg"), (vieux, vieux))
+        with S.db() as c:
+            c.execute("DELETE FROM corrections")
+            c.execute("INSERT INTO corrections VALUES (?,?,?,?,?)", (e["slug"], ORIGINE["cle"], json.dumps(
+                {"horaires": "Mo-Fr 08:30-12:00", "photo": "aaaaaaaaaaaaaaaa.jpg", "photo_droits": {"email": "a@b"}, "photo_credit": "Mairie"}), "", "a@b"))
+        S.publier("paysdegex")
+        with open(os.path.join(os.environ["CONTENUS_DIR"], "paysdegex", "lieux.json"), encoding="utf-8") as fh:
+            c = json.load(fh)["corrections"]
+        self.assertEqual(len(c), 1)
+        self.assertEqual((c[0]["cle"], c[0]["commune"], c[0]["photo"]), (ORIGINE["cle"], e["slug"], "aaaaaaaaaaaaaaaa.jpg"))
+        self.assertNotIn("photo_droits", c[0])  # qui a confirmé les droits : reste dans la base
+        # photo plus utilisée et ancienne : retirée ; photo récente (fiche pas encore enregistrée) : gardée
+        self.assertEqual(sorted(os.listdir(dossier)), ["aaaaaaaaaaaaaaaa.jpg", "cccccccccccccccc.jpg"])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
