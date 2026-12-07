@@ -8,7 +8,7 @@ import { normalize, searchAddress, searchEvenements, searchLocal, searchParcours
 import { Icon, Pill } from '../ui'
 import { PoiBadge } from '../poiIcons'
 import { quand } from './evenements'
-import { km, temps } from './parcours'
+import { resume } from './parcours'
 
 interface Item { key: string; label: string; detail: string; visuel: ComponentChildren; select: () => void }
 interface Groupe { id: string; titre: string; items: Item[]; score: number }
@@ -74,7 +74,7 @@ export function Recherche({ net, pois, evenements, parcours, today, near, q, set
         visuel: <span class="evt-date" aria-hidden="true"><b>{new Date(e.debut + 'T12:00:00').getDate()}</b>{new Date(e.debut + 'T12:00:00').toLocaleDateString('fr-FR', { month: 'short' }).replace('.', '')}</span>,
       })), score: 0 },
       { id: 'balades', titre: 'Balades', items: bals.map(p => ({
-        key: `b${p.id}`, label: p.nom, detail: `${km(p.metres)} · ${temps(p)}`, select: () => onParcours(p.id),
+        key: `b${p.id}`, label: p.nom, detail: resume(p), select: () => onParcours(p.id),
         visuel: <span class="recherche-ico ico-balade" aria-hidden="true"><Icon name="walk" size={18} /></span>,
       })), score: 0 },
       { id: 'arrets', titre: 'Arrêts et gares', items: arrets.map(s => ({

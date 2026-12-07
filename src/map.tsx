@@ -296,6 +296,10 @@ export function MapView(props: MapProps) {
         paint: {} })
       m.addLayer({ id: 'journey-stops', type: 'circle', source: 'journey', filter: ['==', ['geometry-type'], 'Point'],
         paint: { 'circle-radius': 6, 'circle-color': '#ffffff', 'circle-stroke-width': 3, 'circle-stroke-color': ['get', 'color'] } })
+      // balades connues seulement par leur point de départ (offices de tourisme sans tracé) : un rond à la couleur de l'usage
+      m.addLayer({ id: 'parcours-depart', type: 'circle', source: 'parcours', filter: ['==', ['geometry-type'], 'Point'],
+        paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 4, 15, 8], 'circle-color': ['match', ['get', 'usage'], 'velo', '#047857', 'pied', '#b45309', '#6d28d9'] as any,
+          'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2.5 } })
       // événements : au-dessus du réseau et des lieux, sous la position de l'utilisateur
       m.addImage('filanea-evenement', evenementImage(), { pixelRatio: 2 })
       m.addLayer({ id: 'evenements', type: 'symbol', source: 'evenements',
@@ -323,7 +327,7 @@ export function MapView(props: MapProps) {
         const poi = m.getLayoutProperty('pois', 'visibility') !== 'none'
           ? m.queryRenderedFeatures([[x - 7, y - 7], [x + 7, y + 7]], { layers: ['pois'] })[0] : undefined
         if (poi) { setHover(null); onPoi.current(poi.properties!.i as number); return }
-        const pc = m.queryRenderedFeatures([[x - 8, y - 8], [x + 8, y + 8]], { layers: ['parcours-casing'] })[0]
+        const pc = m.queryRenderedFeatures([[x - 8, y - 8], [x + 8, y + 8]], { layers: ['parcours-depart', 'parcours-casing'] })[0]
         if (pc) { setHover(null); onParcours.current(pc.properties!.id as string); return }
         const items = linesAt(m, x, y, 10)
         setHover(items.length ? { x, y, items, pinned: true } : null)
@@ -499,14 +503,16 @@ export function MapView(props: MapProps) {
       const m = map.current!
       const sel = props.parcoursId
       ;(m.getSource('parcours') as GeoJSONSource).setData({ type: 'FeatureCollection', features: props.parcours.filter(p => sel === p.id || props.kinds.includes('parcours'))
-        .map(p => ({ type: 'Feature', properties: { id: p.id, usage: p.usage }, geometry: { type: 'LineString', coordinates: p.coords } })) })
+        .map(p => ({ type: 'Feature', properties: { id: p.id, usage: p.usage }, geometry: p.coords.length > 1 ? { type: 'LineString', coordinates: p.coords } : { type: 'Point', coordinates: p.coords[0] } })) })
       const op: any = sel ? ['case', ['==', ['get', 'id'], sel], 1, 0.25] : 1
       for (const l of ['casing', 'velo', 'pied', 'mixte']) m.setPaintProperty(`parcours-${l}`, 'line-opacity', op)
+      m.setPaintProperty('parcours-depart', 'circle-opacity', op)
+      m.setPaintProperty('parcours-depart', 'circle-stroke-opacity', op)
       if (sel || parcoursFitted.current) { m.setPaintProperty('lines-show', 'line-opacity', sel ? 0.25 : KIND_OPACITY); m.setPaintProperty('lines-casing', 'line-opacity', sel ? 0 : 0.9); m.setPaintProperty('lines-arrows', 'icon-opacity', sel ? 0 : 0.9) }
       if (sel && parcoursFitted.current !== sel) {
         const b = new LngLatBounds()
         props.parcours.find(p => p.id === sel)?.coords.forEach(c => b.extend(c))
-        if (!b.isEmpty()) m.fitBounds(b as LngLatBoundsLike, { maxZoom: 16, duration: 600 })
+        if (!b.isEmpty()) m.fitBounds(b as LngLatBoundsLike, { maxZoom: 15.5, duration: 600 })
       }
       parcoursFitted.current = sel
     })

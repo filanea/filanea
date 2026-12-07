@@ -43,6 +43,7 @@ Pour la mairie :
 - un calendrier des événements auquel les habitants peuvent s'abonner ;
 - des lieux présents dès le départ, repris d'OpenStreetMap et des annuaires publics ;
 - des événements présents dès le départ, repris des offices de tourisme (DATAtourisme), à côté de ceux des mairies ;
+- des balades présentes dès le départ : celles des offices de tourisme (DATAtourisme) et les itinéraires balisés d'OpenStreetMap, avec leur tracé quand il est connu ;
 - des statistiques d'affichage, sans suivi des visiteurs.
 
 ## Démarrer

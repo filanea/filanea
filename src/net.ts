@@ -327,14 +327,25 @@ export function useMessages(): MairieMessage[] {
 
 export interface Parcours { id: string; nom: string; texte: string; usage: 'pied' | 'velo' | 'mixte'; metres: number; forme: 'boucle' | 'aller-retour' | 'simple'; commune_nom?: string; verifie_le?: string; coords: [number, number][]
   /** profil d'altitude [mètres depuis le départ, altitude], montée et descente cumulées (IGN), quand ils ont pu être calculés */
-  profil?: [number, number][]; montee?: number; descente?: number }
+  profil?: [number, number][]; montee?: number; descente?: number
+  /** balade reprise d'une source publique (data/<territoire>/balades.json) : office de tourisme ou « OpenStreetMap » ; absente pour celles des mairies */
+  source?: string; lien?: string
+  /** false : tracé inconnu, coords ne contient que le point de départ */
+  trace?: false }
+const lireParcours = (url: string): Promise<Parcours[]> => fetch(url, { cache: 'no-cache' })
+  .then(r => (r.ok ? r.json() : { parcours: [] })).then(d => (Array.isArray(d.parcours) ? d.parcours : [])).catch(() => [])
+/** Une balade reprise d'une source publique déjà proposée par la mairie (nom en commun, départ à moins de 1 km) n'est pas répétée. */
+export function fusionParcours(mairie: Parcours[], publiques: Parcours[]): Parcours[] {
+  const doublon = (b: Parcours) => mairie.some(m => distance(m.coords[0][1], m.coords[0][0], b.coords[0][1], b.coords[0][0]) < 1000
+    && [...motsTitre(b.nom)].some(w => motsTitre(m.nom).has(w)))
+  return [...mairie, ...publiques.filter(b => b.coords?.length && !doublon(b))]
+}
 let parcoursOnce: Promise<Parcours[]> | null = null
-/** Parcours à pied et à vélo publiés (contenus/<territoire>/parcours.json), [] s'il n'y en a pas. */
+/** Parcours des mairies (contenus/<territoire>/parcours.json), puis balades des sources publiques (data/<territoire>/balades.json). */
 export function useParcours(): Parcours[] {
   const [p, setP] = useState<Parcours[]>([])
   useEffect(() => {
-    (parcoursOnce ??= fetch(contenusUrl('parcours.json'), { cache: 'no-cache' })
-      .then(r => (r.ok ? r.json() : { parcours: [] })).then(d => (Array.isArray(d.parcours) ? d.parcours : [])).catch(() => [])).then(setP)
+    (parcoursOnce ??= Promise.all([lireParcours(contenusUrl('parcours.json')), lireParcours(dataUrl('balades.json'))]).then(([m, b]) => fusionParcours(m, b))).then(setP)
   }, [])
   return p
 }
