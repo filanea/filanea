@@ -9,7 +9,7 @@ type Ligne = { code: string; nom: string; couleur: string; texte: string }
 type Contexte = { slug: string; nom: string; commune_ban: string; territoire: string; reseau: string; bbox: number[]; center: [number, number] | null; lignes: Ligne[]; arrets: string[]; categories: { id: string; label: string }[]; evt_categories: { id: string; label: string }[] }
 type Evenement = { id?: string; titre: string; texte: string; cat: string; debut: string; fin: string; heure_debut: string; heure_fin: string; lieu: string; adresse: string; lat: number; lon: number; prix: string; lien: string; publie: boolean; modifie?: string }
 type Message = { id?: string; titre: string; texte: string; debut: string; fin: string; gravite: 'info' | 'perturbation'; lignes: string[]; arrets: string[]; lien: string; modifie?: string; auteur?: string }
-type Lieu = { id?: string; nom: string; cat: string; lat: number; lon: number; adresse: string; horaires: string; tel: string; web: string }
+type Lieu = { id?: string; nom: string; cat: string; lat: number; lon: number; adresse: string; horaires: string; tel: string; web: string; description?: string; photo?: string; photo_credit?: string }
 type Correction = { nom?: string; cat?: string; lat?: number; lon?: number; horaires?: string; tel?: string; web?: string; description?: string; photo?: string; photo_credit?: string; modifie?: string }
 type Osm = { cle: string; nom: string; cat: string; type: string; lat: number; lon: number; horaires: string; tel: string; web: string; masque: boolean; correction?: Correction | null }
 type Importe = { id: string; titre?: string; nom?: string; debut?: string; fin?: string; lieu?: string; cat_label?: string; usage?: string; metres?: number; trace?: boolean; source: string; lien: string; choix: '' | 'masque' | 'avant' }
@@ -565,6 +565,8 @@ async function vueLieux(vue: HTMLElement, edition?: Lieu) {
           <label class="m-field"><span>Téléphone <small>(facultatif)</small></span><input type="tel" name="tel" maxlength="30" /></label>
         </div>
         <label class="m-field"><span>Site <small>(facultatif, https://)</small></span><input type="url" name="web" placeholder="https://…" /></label>
+        <label class="m-field"><span>Description courte <small>(facultatif, 300 caractères au plus)</small></span><textarea name="description" maxlength="300" placeholder="Ex. : sous la halle, entrée par la place de l’église."></textarea></label>
+        ${blocPhoto()}
         <div class="m-actions"><button class="m-btn primary" type="submit">${edition?.id ? 'Enregistrer' : 'Ajouter le lieu'}</button>${edition?.id ? '<button class="m-btn" type="button" id="b-annuler">Annuler</button>' : ''}</div>
       </form>
     </section>
@@ -582,14 +584,17 @@ async function vueLieux(vue: HTMLElement, edition?: Lieu) {
     <p class="m-small m-muted">« Modifier » corrige la fiche dans Filanea : nom, catégorie, position, horaires, téléphone, site, description et photo. La correction est gardée à chaque mise à jour des données et publiée en données ouvertes (licence ODbL, comme OpenStreetMap). Pour qu’elle profite aussi aux autres cartes, corrigez le lieu sur openstreetmap.org, ou sa fiche Service-Public.fr pour un service public.</p>`
   const f = $<HTMLFormElement>('#f-lieu', vue)
   const e = edition
-  if (e) { for (const k of ['nom', 'cat', 'adresse', 'horaires', 'tel', 'web'] as const) (f.elements.namedItem(k) as HTMLInputElement).value = e[k]; f.lat.value = String(e.lat); f.lon.value = String(e.lon); $('#geo', vue).textContent = `Position : ${e.lat.toFixed(5)}, ${e.lon.toFixed(5)}`; f.scrollIntoView({ behavior: 'smooth' }) }
+  if (e) { for (const k of ['nom', 'cat', 'adresse', 'horaires', 'tel', 'web', 'description', 'photo_credit'] as const) (f.elements.namedItem(k) as HTMLInputElement).value = e[k] ?? ''; f.lat.value = String(e.lat); f.lon.value = String(e.lon); $('#geo', vue).textContent = `Position : ${e.lat.toFixed(5)}, ${e.lon.toFixed(5)}`; f.scrollIntoView({ behavior: 'smooth' }) }
   const annuler = $('#b-annuler', vue); if (annuler) annuler.onclick = () => vueLieux(vue)
   champAdresse(vue, f)
+  const ph = brancherPhoto(vue, e?.photo ?? '', e?.nom ?? 'ce lieu')
   f.onsubmit = async ev => {
     ev.preventDefault()
     if (!f.lat.value) { statut('Choisissez une adresse dans les suggestions, ou cliquez sur « Trouver la position ».'); return }
+    if (!ph.verifier()) return
     const fd = new FormData(f)
-    const body = Object.fromEntries(['nom', 'cat', 'adresse', 'horaires', 'tel', 'web', 'lat', 'lon'].map(k => [k, String(fd.get(k) ?? '').trim()]))
+    const body = { ...Object.fromEntries(['nom', 'cat', 'adresse', 'horaires', 'tel', 'web', 'lat', 'lon', 'description'].map(k => [k, String(fd.get(k) ?? '').trim()])),
+      ...ph.champs(String(fd.get('photo_credit') ?? '').trim()) }
     try {
       await api(`/communes/${commune.slug}/lieux${e?.id ? '/' + e.id : ''}`, { method: e?.id ? 'PUT' : 'POST', body })
       statut(e?.id ? 'Lieu modifié.' : 'Lieu ajouté : visible dans une minute au plus.')
@@ -637,13 +642,51 @@ async function photoJpeg(fichier: File): Promise<string> {
 const horairesClairs = (h: string) => h.replace(/\b(Mo|Tu|We|Th|Fr|Sa|Su|PH)\b/g, d => ({ Mo: 'lun.', Tu: 'mar.', We: 'mer.', Th: 'jeu.', Fr: 'ven.', Sa: 'sam.', Su: 'dim.', PH: 'jours fériés' }[d]!))
   .replace(/\boff\b/g, 'fermé').replace(/24\/7/, '24 h/24, 7 j/7').replace(/,(?=\d)/g, ', ').split(/\s*;\s*/).filter(Boolean).join(' ; ')
 
+/** Bloc photo des fiches (lieu ajouté par la mairie, lieu corrigé) : aperçu, envoi, crédit, confirmation des droits. */
+function blocPhoto() {
+  const de = /^[aeiouyhàâéèêëîïôöûü]/i.test(ctx.nom) ? 'd’' : 'de '
+  return `<fieldset><legend>Photo <small>(facultatif)</small></legend>
+          <div id="c-photo-vue" class="c-photo-vue"></div>
+          <label class="m-field"><span>Choisir une photo <small>(JPEG, PNG ou HEIC ; réduite avant l’envoi, position GPS retirée)</small></span><input type="file" id="c-photo" accept="image/*" /></label>
+          <label class="m-field"><span>Crédit affiché</span><input type="text" name="photo_credit" maxlength="80" placeholder="Mairie ${esc(de + ctx.nom)}" /></label>
+          <label class="m-check"><input type="checkbox" id="c-droits" /> La mairie a le droit de publier cette photo : elle a été prise par ses services, ou avec l’accord écrit de son auteur, et aucune personne n’y est reconnaissable sans son accord.</label>
+        </fieldset>`
+}
+
+/** Branche le bloc photo : la photo déjà publiée, ou la nouvelle une fois envoyée au serveur. */
+function brancherPhoto(vue: HTMLElement, initiale: string, nom: string) {
+  let photo = initiale
+  const vuePhoto = () => {
+    $('#c-photo-vue', vue).innerHTML = photo ? `<img src="./contenus/${esc(ctx.territoire)}/photos/${esc(photo)}" alt="Photo actuelle de « ${esc(nom)} »" /><button class="m-btn small" type="button" id="c-sans-photo">Retirer la photo</button>` : ''
+    const b = $('#c-sans-photo', vue); if (b) b.onclick = () => { photo = ''; vuePhoto() }
+  }
+  vuePhoto()
+  $<HTMLInputElement>('#c-photo', vue).onchange = async ev => {
+    const fichier = (ev.target as HTMLInputElement).files?.[0]
+    if (!fichier) return
+    try {
+      statut('Envoi de la photo…')
+      const image = await photoJpeg(fichier)
+      const r = await api<{ photo: string }>(`/communes/${commune.slug}/photos`, { body: { image } })
+      photo = r.photo; vuePhoto(); statut('Photo prête : cochez la case des droits, puis enregistrez.')
+    } catch (err) { statut((err as Error).message || 'Photo illisible : essayez une autre image.') }
+  }
+  const droits = () => $<HTMLInputElement>('#c-droits', vue).checked
+  return {
+    /** nouvelle photo sans la case des droits cochée : on arrête et on le dit */
+    verifier() {
+      if (photo && photo !== initiale && !droits()) { statut('Cochez la case qui confirme le droit de publier la photo.'); $<HTMLInputElement>('#c-droits', vue).focus(); return false }
+      return true
+    },
+    champs: (credit: string) => ({ photo, photo_credit: credit, photo_droits: droits() || (!!photo && photo === initiale) }),
+  }
+}
+
 async function vueCorrection(vue: HTMLElement, p: Osm) {
   fermerCarteLieu()
   const c = p.correction ?? {}
   const v = { nom: c.nom ?? p.nom, cat: c.cat ?? p.cat, lat: c.lat ?? p.lat, lon: c.lon ?? p.lon, horaires: c.horaires ?? horairesClairs(p.horaires), tel: c.tel ?? p.tel, web: c.web ?? p.web,
     description: c.description ?? '', photo: c.photo ?? '', credit: c.photo_credit ?? '' }
-  const de = /^[aeiouyhàâéèêëîïôöûü]/i.test(ctx.nom) ? 'd’' : 'de '
-  const photoUrl = (n: string) => `./contenus/${ctx.territoire}/photos/${n}`
   vue.innerHTML = `
     <section class="m-card" aria-labelledby="t-corr">
       <h2 id="t-corr">Modifier « ${esc(p.nom)} »</h2>
@@ -668,12 +711,7 @@ async function vueCorrection(vue: HTMLElement, p: Osm) {
         </div>
         <label class="m-field"><span>Site <small>(facultatif, https://)</small></span><input type="url" name="web" placeholder="https://…" /></label>
         <label class="m-field"><span>Description courte <small>(facultatif, 300 caractères au plus)</small></span><textarea name="description" maxlength="300" placeholder="Ex. : accueil du public au rez-de-chaussée, parking à l’arrière."></textarea></label>
-        <fieldset><legend>Photo <small>(facultatif)</small></legend>
-          <div id="c-photo-vue" class="c-photo-vue"></div>
-          <label class="m-field"><span>Choisir une photo <small>(JPEG, PNG ou HEIC ; réduite avant l’envoi, position GPS retirée)</small></span><input type="file" id="c-photo" accept="image/*" /></label>
-          <label class="m-field"><span>Crédit affiché</span><input type="text" name="photo_credit" maxlength="80" placeholder="Mairie ${esc(de + ctx.nom)}" /></label>
-          <label class="m-check"><input type="checkbox" id="c-droits" /> La mairie a le droit de publier cette photo : elle a été prise par ses services, ou avec l’accord écrit de son auteur.</label>
-        </fieldset>
+        ${blocPhoto()}
         <div class="m-actions"><button class="m-btn primary" type="submit">${ic('check')}Enregistrer</button><button class="m-btn" type="button" id="c-annuler">Annuler</button>${p.correction ? '<button class="m-btn danger" type="button" id="c-retour">Revenir à la fiche d’origine</button>' : ''}</div>
       </form>
     </section>`
@@ -703,23 +741,7 @@ async function vueCorrection(vue: HTMLElement, p: Osm) {
       $('#c-pos', vue).textContent += ` (${a.properties.label})`
     } catch { $('#c-pos', vue).textContent = 'Service d’adresses indisponible, réessayez.' }
   }
-  // photo : celle déjà publiée, ou la nouvelle une fois envoyée
-  let photo = v.photo
-  const vuePhoto = () => {
-    $('#c-photo-vue', vue).innerHTML = photo ? `<img src="${esc(photoUrl(photo))}" alt="Photo actuelle de « ${esc(v.nom)} »" /><button class="m-btn small" type="button" id="c-sans-photo">Retirer la photo</button>` : ''
-    const b = $('#c-sans-photo', vue); if (b) b.onclick = () => { photo = ''; vuePhoto() }
-  }
-  vuePhoto()
-  $<HTMLInputElement>('#c-photo', vue).onchange = async ev => {
-    const fichier = (ev.target as HTMLInputElement).files?.[0]
-    if (!fichier) return
-    try {
-      statut('Envoi de la photo…')
-      const image = await photoJpeg(fichier)
-      const r = await api<{ photo: string }>(`/communes/${commune.slug}/photos`, { body: { image } })
-      photo = r.photo; vuePhoto(); statut('Photo prête : cochez la case des droits, puis enregistrez.')
-    } catch (err) { statut((err as Error).message || 'Photo illisible : essayez une autre image.') }
-  }
+  const ph = brancherPhoto(vue, v.photo, v.nom)
   $('#c-annuler', vue).onclick = () => vueLieux(vue)
   const retour = $('#c-retour', vue)
   if (retour) retour.onclick = async () => {
@@ -728,14 +750,12 @@ async function vueCorrection(vue: HTMLElement, p: Osm) {
   }
   f.onsubmit = async ev => {
     ev.preventDefault()
-    const droits = $<HTMLInputElement>('#c-droits', vue).checked
-    if (photo && photo !== v.photo && !droits) { statut('Cochez la case qui confirme le droit de publier la photo.'); $<HTMLInputElement>('#c-droits', vue).focus(); return }
+    if (!ph.verifier()) return
     const fd = new FormData(f)
     const t = (k: string) => String(fd.get(k) ?? '').trim()
     // horaires d'origine laissés tels quels (affichés en clair) : renvoyés au format d'origine, pour continuer de suivre la source
     const horaires = t('horaires') === horairesClairs(p.horaires) ? p.horaires : t('horaires')
-    const body = { cle: p.cle, nom: t('nom'), cat: t('cat'), lat: pos[1], lon: pos[0], horaires, tel: t('tel'), web: t('web'), description: t('description'),
-      photo, photo_credit: t('photo_credit'), photo_droits: droits || (!!photo && photo === v.photo) }
+    const body = { cle: p.cle, nom: t('nom'), cat: t('cat'), lat: pos[1], lon: pos[0], horaires, tel: t('tel'), web: t('web'), description: t('description'), ...ph.champs(t('photo_credit')) }
     try {
       await api(`/communes/${commune.slug}/corrections`, { body })
       statut(`« ${body.nom} » est corrigé : visible dans une minute au plus.`)

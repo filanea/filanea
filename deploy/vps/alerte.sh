@@ -2,7 +2,8 @@
 # E-mails de Filanea (exécuté en root par systemd : msmtp lit /etc/msmtprc, relais commun du VPS).
 #   alerte.sh echec <unité>   échec d'une publication : dernières lignes du journal
 #                             (code 4 : données à jour, mais un flux expire bientôt → e-mail distinct)
-#   alerte.sh changements     nouvelles données publiées : résumé, puis effacement de a-signaler.txt
+#   alerte.sh changements     nouvelles données publiées : résumé, puis effacement de a-signaler.txt ;
+#                             espace mairie : lieux à revoir et changements de la veille (mairie-a-signaler.txt), e-mail à part
 # Destinataire : /srv/sites/maillage/private/alerte.conf (une ligne : l'adresse), hors dépôt.
 set -eu
 BASE=/srv/sites/maillage
@@ -27,11 +28,18 @@ case "${1:-}" in
       echo "Dernières lignes du journal :"; echo
       journalctl -u "$unite" -n 60 --no-pager -o cat; } | msmtp "$DEST" ;;
   changements)
-    [ -s "$BASE/a-signaler.txt" ] || exit 0
-    { echo "Subject: [Filanea] Nouvelles données publiées"; echo "To: $DEST"; echo "Content-Type: text/plain; charset=utf-8"; echo
-      echo "La mise à jour automatique a publié de nouvelles données :"; echo
-      cat "$BASE/a-signaler.txt"; echo
-      echo "En cas de problème, revenir à la version précédente : sudo systemctl start maillage-retour"; } | msmtp "$DEST"
-    rm -f "$BASE/a-signaler.txt" ;;
+    if [ -s "$BASE/a-signaler.txt" ]; then
+      { echo "Subject: [Filanea] Nouvelles données publiées"; echo "To: $DEST"; echo "Content-Type: text/plain; charset=utf-8"; echo
+        echo "La mise à jour automatique a publié de nouvelles données :"; echo
+        cat "$BASE/a-signaler.txt"; echo
+        echo "En cas de problème, revenir à la version précédente : sudo systemctl start maillage-retour"; } | msmtp "$DEST"
+      rm -f "$BASE/a-signaler.txt"
+    fi
+    if [ -s "$BASE/mairie-a-signaler.txt" ]; then
+      { echo "Subject: [Filanea] Espace mairie : lieux de la veille"; echo "To: $DEST"; echo "Content-Type: text/plain; charset=utf-8"; echo
+        cat "$BASE/mairie-a-signaler.txt"; echo
+        echo "Détail dans l'espace mairie, onglet Lieux de la commune."; } | msmtp "$DEST"
+      rm -f "$BASE/mairie-a-signaler.txt"
+    fi ;;
   *) echo "usage : $0 echec <unité> | changements" >&2; exit 1 ;;
 esac

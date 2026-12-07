@@ -22,6 +22,7 @@
 #   donnees/    données en ligne · donnees.prec/ : publication précédente (--retour)
 #   donnees.pipeline  version du pipeline des données en ligne (sa date = dernière mise à jour)
 #   a-signaler.txt    changements notables de la dernière mise à jour, envoyés par e-mail puis effacés (alerte.sh)
+#   mairie-a-signaler.txt  lieux corrigés à revoir et changements de lieux des mairies de la veille (idem, e-mail à part)
 #   echeances-signalees.json  alertes d'échéance déjà envoyées (pas de nouvel e-mail avant le rappel suivant)
 #   site/       servi par nginx (conteneur maillage-web)
 set -eu
@@ -167,6 +168,10 @@ if [ -n "$tr" ] && [ "$(cat "$BASE/tempsreel.version" 2>/dev/null)" != "$tr" ] &
 fi
 
 if [ "${1:-}" = "--quotidien" ]; then
+  # espace mairie : lieux corrigés à revoir et changements de lieux de la veille (envoyés par alerte.sh, à part)
+  if [ -n "$(docker ps -q -f name=^maillage-mairie$)" ]; then
+    docker exec maillage-mairie python3 -I /app/serveur.py --resume > "$BASE/mairie-a-signaler.txt" || rm -f "$BASE/mairie-a-signaler.txt"
+  fi
   # flux qui expirent sans nouvelle version, fenêtre d'horaires trop courte : échec → e-mail
   log "Contrôle des échéances"
   # code 4 : site et données à jour, mais un flux expire bientôt (alerte.sh envoie alors un e-mail distinct)
