@@ -98,7 +98,7 @@ section { display: flex; flex-direction: column; gap: 8px; }
 /* sous-rubriques des transports (départs, itinéraire, info trafic, trajets) : en tête du panneau */
 .sous-nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px; margin: 6px 16px 4px; padding: 3px; background: var(--surface-2); border-radius: 12px; }
 .shell.desktop .sous-nav { margin-top: 16px; }
-.sous-nav button { min-width: 0; min-height: 42px; padding: 6px 2px; border-radius: 9px; font-size: 13.5px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sous-nav button { min-width: 0; text-align: center; min-height: 42px; padding: 6px 2px; border-radius: 9px; font-size: 13.5px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sous-nav button:hover:not(.on) { background: color-mix(in srgb, var(--surface) 60%, transparent); }
 .sous-nav button.on { background: var(--surface); color: var(--brand); box-shadow: 0 1px 3px rgba(21, 27, 61, .14), 0 0 0 1px var(--line); }
 .sous-nav button:focus-visible { outline: 3px solid var(--brand); outline-offset: 1px; }
