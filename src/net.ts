@@ -331,21 +331,32 @@ export interface Parcours { id: string; nom: string; texte: string; usage: 'pied
   /** balade reprise d'une source publique (data/<territoire>/balades.json) : office de tourisme ou « OpenStreetMap » ; absente pour celles des mairies */
   source?: string; lien?: string
   /** false : tracé inconnu, coords ne contient que le point de départ */
-  trace?: false }
+  trace?: false
+  /** balade reprise que la mairie met en avant (publiée avec ses parcours) */
+  avant?: boolean }
 const lireParcours = (url: string): Promise<Parcours[]> => fetch(url, { cache: 'no-cache' })
   .then(r => (r.ok ? r.json() : { parcours: [] })).then(d => (Array.isArray(d.parcours) ? d.parcours : [])).catch(() => [])
-/** Une balade reprise d'une source publique déjà proposée par la mairie (nom en commun, départ à moins de 1 km) n'est pas répétée. */
-export function fusionParcours(mairie: Parcours[], publiques: Parcours[]): Parcours[] {
-  const doublon = (b: Parcours) => mairie.some(m => distance(m.coords[0][1], m.coords[0][0], b.coords[0][1], b.coords[0][0]) < 1000
+/** Contenus repris des sources publiques que les mairies ont masqués (contenus/<territoire>/imports.json) : « evenement:<id> », « balade:<id> ». */
+let masquesOnce: Promise<Set<string>> | null = null
+const masquesImports = () => (masquesOnce ??= fetch(contenusUrl('imports.json'), { cache: 'no-cache' })
+  .then(r => (r.ok ? r.json() : { masques: [] }))
+  .then(d => new Set<string>((Array.isArray(d.masques) ? d.masques : []).map((m: { type: string; id: string }) => `${m.type}:${m.id}`)))
+  .catch(() => new Set<string>()))
+
+/** Une balade reprise d'une source publique déjà proposée par la mairie (mise en avant, ou nom en commun et départ à moins de 1 km)
+ * n'est pas répétée ; celles que la mairie a masquées sont retirées. */
+export function fusionParcours(mairie: Parcours[], publiques: Parcours[], masques = new Set<string>()): Parcours[] {
+  const ids = new Set(mairie.map(m => m.id))
+  const doublon = (b: Parcours) => ids.has(b.id) || mairie.some(m => distance(m.coords[0][1], m.coords[0][0], b.coords[0][1], b.coords[0][0]) < 1000
     && [...motsTitre(b.nom)].some(w => motsTitre(m.nom).has(w)))
-  return [...mairie, ...publiques.filter(b => b.coords?.length && !doublon(b))]
+  return [...mairie, ...publiques.filter(b => b.coords?.length && !masques.has(`balade:${b.id}`) && !doublon(b))]
 }
 let parcoursOnce: Promise<Parcours[]> | null = null
 /** Parcours des mairies (contenus/<territoire>/parcours.json), puis balades des sources publiques (data/<territoire>/balades.json). */
 export function useParcours(): Parcours[] {
   const [p, setP] = useState<Parcours[]>([])
   useEffect(() => {
-    (parcoursOnce ??= Promise.all([lireParcours(contenusUrl('parcours.json')), lireParcours(dataUrl('balades.json'))]).then(([m, b]) => fusionParcours(m, b))).then(setP)
+    (parcoursOnce ??= Promise.all([lireParcours(contenusUrl('parcours.json')), lireParcours(dataUrl('balades.json')), masquesImports()]).then(([m, b, x]) => fusionParcours(m, b, x))).then(setP)
   }, [])
   return p
 }
@@ -355,15 +366,19 @@ export interface Evenement {
   lieu: string; adresse: string; lat: number; lon: number; prix: string; lien: string; commune_nom?: string
   /** événement repris d'un office de tourisme (DATAtourisme) : son auteur ; absent pour ceux des mairies */
   source?: string
+  /** événement repris que la mairie met en avant (publié avec ses événements) */
+  avant?: boolean
 }
 const lireEvenements = (url: string): Promise<Evenement[]> => fetch(url, { cache: 'no-cache' })
   .then(r => (r.ok ? r.json() : { evenements: [] })).then(d => (Array.isArray(d.evenements) ? d.evenements : [])).catch(() => [])
 const motsTitre = (s: string) => new Set(s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[^a-z0-9]+/).filter(w => w.length >= 5))
-/** Un événement d'office de tourisme déjà publié par la mairie (même jour, au même endroit ou de même titre) n'est pas répété. */
-export function fusionAgenda(mairie: Evenement[], tourisme: Evenement[]): Evenement[] {
-  const doublon = (t: Evenement) => mairie.some(m => m.debut === t.debut && (distance(m.lat, m.lon, t.lat, t.lon) < 300
+/** Un événement d'office de tourisme déjà publié par la mairie (mis en avant, ou même jour, au même endroit ou de même titre)
+ * n'est pas répété ; ceux que la mairie a masqués sont retirés. */
+export function fusionAgenda(mairie: Evenement[], tourisme: Evenement[], masques = new Set<string>()): Evenement[] {
+  const ids = new Set(mairie.map(m => m.id))
+  const doublon = (t: Evenement) => ids.has(t.id) || mairie.some(m => m.debut === t.debut && (distance(m.lat, m.lon, t.lat, t.lon) < 300
     || [...motsTitre(t.titre)].some(w => motsTitre(m.titre).has(w))))
-  return [...mairie, ...tourisme.filter(t => !doublon(t))]
+  return [...mairie, ...tourisme.filter(t => !masques.has(`evenement:${t.id}`) && !doublon(t))]
 }
 let evtOnce: Promise<Evenement[]> | null = null
 /** Événements publiés par les mairies (contenus/<territoire>/evenements.json) et repris des offices de tourisme
@@ -371,7 +386,7 @@ let evtOnce: Promise<Evenement[]> | null = null
 export function useEvenements(): Evenement[] {
   const [e, setE] = useState<Evenement[]>([])
   useEffect(() => {
-    (evtOnce ??= Promise.all([lireEvenements(contenusUrl('evenements.json')), lireEvenements(dataUrl('agenda.json'))]).then(([m, t]) => fusionAgenda(m, t)))
+    (evtOnce ??= Promise.all([lireEvenements(contenusUrl('evenements.json')), lireEvenements(dataUrl('agenda.json')), masquesImports()]).then(([m, t, x]) => fusionAgenda(m, t, x)))
       .then((l: Evenement[]) => setE(l.filter(x => x.fin >= parisNow().date).sort((a, b) => a.debut.localeCompare(b.debut) || (a.heure_debut || '99').localeCompare(b.heure_debut || '99'))))
   }, [])
   return e

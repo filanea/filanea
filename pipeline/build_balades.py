@@ -30,7 +30,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from build_agenda import export_csv, haversine, lire_url, mots  # noqa: E402
-from build_pois import overpass  # noqa: E402
+from build_pois import osm_communes, overpass  # noqa: E402
 
 RESSOURCE = "datatourisme-tour.csv"
 RAYON_DEPART_M = 2000      # départ d'une balade touristique : à moins de 2 km d'un arrêt local
@@ -337,6 +337,16 @@ def main():
     for o in osm:
         if o["id"] not in pris:
             balades.append(avec_trace({"id": o["id"], "nom": o["nom"], "texte": o["texte"], "usage": o["usage"], "source": "OpenStreetMap"}, o["coords"]))
+    # commune du point de départ des itinéraires OpenStreetMap (limites administratives, comme pour les lieux) :
+    # c'est cette mairie qui peut masquer ou mettre en avant la balade dans son espace
+    sans = [b for b in balades if not b.get("commune_nom")]
+    if sans:
+        try:
+            for b, c in zip(sans, osm_communes([(b["coords"][0][1], b["coords"][0][0]) for b in sans], bbox, args.cache, tenant)):
+                if c:
+                    b["commune_nom"] = c
+        except Exception as e:  # noqa: BLE001 : sans limites communales, la balade reste sans commune
+            log(f"communes des itinéraires OSM indisponibles ({e})")
     balades.sort(key=lambda p: (p.get("trace") is False, p["nom"].lower()))
 
     with open(alt_path + ".part", "w", encoding="utf-8") as fh:

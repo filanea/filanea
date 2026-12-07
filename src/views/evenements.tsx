@@ -100,7 +100,7 @@ export function EvenementView({ net, e, now, onBack, onPlace, onGo, pois, onPoi 
         {stops.length ? stops.map(s => <PlaceCard key={s.i} net={net} place={s.i} now={jourEvt ?? now} dist={s.d} onOpen={onPlace} autreJour={!!jourEvt} />) : <p class="muted">Aucun arrêt à moins de 500 m : « Comment y aller » propose aussi la marche.</p>}
       </section>
       <p class="muted small">{e.source
-        ? <>Source : {e.source}, via DATAtourisme. Les horaires ne sont pas fournis : vérifiez-les auprès des organisateurs.</>
+        ? <>{e.avant && <>Événement mis en avant par {mairie(e.commune_nom)}. </>}Source : {e.source}, via DATAtourisme. Les horaires ne sont pas fournis : vérifiez-les auprès des organisateurs.</>
         : <>Événement proposé par {mairie(e.commune_nom)}. Vérifiez auprès des organisateurs en cas de météo défavorable.</>}</p>
     </div>
   )

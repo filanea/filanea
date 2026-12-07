@@ -11,6 +11,7 @@ type Evenement = { id?: string; titre: string; texte: string; cat: string; debut
 type Message = { id?: string; titre: string; texte: string; debut: string; fin: string; gravite: 'info' | 'perturbation'; lignes: string[]; arrets: string[]; lien: string; modifie?: string; auteur?: string }
 type Lieu = { id?: string; nom: string; cat: string; lat: number; lon: number; adresse: string; horaires: string; tel: string; web: string }
 type Osm = { cle: string; nom: string; cat: string; type: string; lat: number; lon: number; masque: boolean }
+type Importe = { id: string; titre?: string; nom?: string; debut?: string; fin?: string; lieu?: string; cat_label?: string; usage?: string; metres?: number; trace?: boolean; source: string; lien: string; choix: '' | 'masque' | 'avant' }
 type Stats = { mois: string; jours: { jour: string; affichages: number }[]; historique: { mois: string; affichages: number; clics: number }[]; formats: [string, number][]; sites: [string, number][]; appareils: [string, number][] }
 
 const app = document.getElementById('m-app')!
@@ -178,7 +179,75 @@ function quitterDessin() {
 }
 async function vueDessin(vue: HTMLElement) {
   dessin = await import('./mairieParcours')
-  if (vue.isConnected) await dessin.vueParcours(vue, { slug: commune.slug, nom: ctx.nom, api, statut, esc })
+  if (vue.isConnected) await dessin.vueParcours(vue, { slug: commune.slug, nom: ctx.nom, api, statut, esc, apres: el => sectionImports(el, 'balade') })
+}
+
+// ------------------------------------------------------------------ contenus repris des sources publiques
+
+const kmImp = (m: number) => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1).replace('.', ',')} km`)
+
+/** Événements ou balades repris des offices de tourisme et d'OpenStreetMap, dans la commune : masquer, mettre en avant, signaler une erreur. */
+async function sectionImports(el: HTMLElement, type: 'evenement' | 'balade') {
+  let liste: Importe[]
+  try {
+    const d = await api<{ evenements: Importe[]; balades: Importe[] }>(`/communes/${commune.slug}/imports`)
+    liste = type === 'evenement' ? d.evenements : d.balades
+  } catch { return }
+  if (!el.isConnected) return
+  const evt = type === 'evenement'
+  const titre = (x: Importe) => (evt ? x.titre : x.nom) ?? ''
+  const origine = (x: Importe) => (x.source === 'OpenStreetMap' ? 'OpenStreetMap' : x.source)
+  const detail = (x: Importe) => evt
+    ? `${x.debut === x.fin ? fmtDate(x.debut!) : `du ${fmtDate(x.debut!)} au ${fmtDate(x.fin!)}`}${x.lieu ? ' · ' + x.lieu : ''}`
+    : `${x.usage === 'velo' ? 'À vélo' : 'À pied'}${x.trace && x.metres ? ' · ' + kmImp(x.metres) : ' · point de départ seul, sans tracé'}`
+  const etat = (x: Importe) => (x.choix === 'avant' ? '<span class="m-badge ok">Mis en avant</span>' : x.choix === 'masque' ? '<span class="m-badge off">Masqué</span>' : '')
+  const sr = (x: Importe) => `<span class="m-sr"> « ${esc(titre(x))} »</span>`
+  const boutons = (x: Importe) => x.choix === 'masque'
+    ? `<button class="m-btn small" data-choix="" data-id="${esc(x.id)}">Afficher${sr(x)}</button>`
+    : `<button class="m-btn small" data-choix="${x.choix === 'avant' ? '' : 'avant'}" data-id="${esc(x.id)}">${x.choix === 'avant' ? 'Ne plus mettre en avant' : 'Mettre en avant'}${sr(x)}</button>
+       <button class="m-btn small" data-choix="masque" data-id="${esc(x.id)}">Masquer${sr(x)}</button>`
+  el.innerHTML = `
+    <h2>${evt ? 'Repris des offices de tourisme' : 'Balades reprises des offices de tourisme et d’OpenStreetMap'} <span class="m-count">${liste.length}</span></h2>
+    <p class="m-intro">${evt
+      ? 'Ces événements à ' + esc(ctx.nom) + ' sont repris chaque jour de l’agenda des offices de tourisme (DATAtourisme) et s’affichent dans l’application. Masquez ceux qui ne doivent pas apparaître. « Mettre en avant » en fait un événement de la mairie : il rejoint l’encart « Agenda » de votre site et le calendrier des habitants.'
+      : 'Ces balades, qui partent de ' + esc(ctx.nom) + ', viennent des offices de tourisme (DATAtourisme) et des itinéraires balisés d’OpenStreetMap. Masquez celles qui ne doivent pas apparaître. « Mettre en avant » les place avec vos parcours, présentées comme conseillées par la mairie.'}</p>
+    ${liste.length ? `<ul class="m-list m-card">${liste.map(x => `<li class="m-item${x.choix === 'masque' ? ' off' : ''}"><div class="t">
+        <span>${etat(x)}<span class="m-badge">${esc(origine(x))}</span></span><strong>${esc(titre(x))}</strong>
+        <span class="m-small m-muted">${esc(detail(x))}${x.lien ? ` · <a href="${esc(x.lien)}" target="_blank" rel="noopener">voir la source<span class="m-sr"> de « ${esc(titre(x))} » (nouvel onglet)</span></a>` : ''}</span>
+        <form class="m-sig" data-sig-form="${esc(x.id)}" hidden>
+          <label class="m-field"><span>Quelle erreur ? <small>(transmise à ${esc(origine(x))})</small></span><textarea name="texte" maxlength="1000" required placeholder="${evt ? 'Ex. : la date a changé, l’événement est annulé, le lieu est faux.' : 'Ex. : le chemin est fermé, le départ est ailleurs, le balisage a changé.'}"></textarea></label>
+          <div class="m-actions"><button class="m-btn small primary" type="submit">Envoyer</button><button class="m-btn small" type="button" data-sig-annuler>Annuler</button></div>
+        </form></div>
+      <div class="m-actions">${boutons(x)}<button class="m-btn small" data-sig="${esc(x.id)}" aria-expanded="false">Signaler une erreur${sr(x)}</button></div></li>`).join('')}</ul>`
+      : vide(evt ? 'agenda' : 'trace', evt ? 'Aucun événement à venir repris des offices de tourisme dans la commune.' : 'Aucune balade reprise des offices de tourisme ou d’OpenStreetMap ne part de la commune.')}`
+  $$<HTMLButtonElement>('[data-choix]', el).forEach(b => (b.onclick = async () => {
+    const x = liste.find(y => y.id === b.dataset.id)!
+    const v = b.dataset.choix as Importe['choix']
+    try {
+      await api(`/communes/${commune.slug}/imports`, { body: { type, id: x.id, choix: v } })
+      statut(v === 'masque' ? `« ${titre(x)} » est masqué.` : v === 'avant' ? `« ${titre(x)} » est mis en avant.` : `« ${titre(x)} » s’affiche normalement.`)
+      sectionImports(el, type)
+    } catch (err) { statut((err as Error).message) }
+  }))
+  $$<HTMLButtonElement>('[data-sig]', el).forEach(b => (b.onclick = () => {
+    const f = $<HTMLFormElement>(`[data-sig-form="${CSS.escape(b.dataset.sig!)}"]`, el)
+    f.hidden = !f.hidden
+    b.setAttribute('aria-expanded', String(!f.hidden))
+    if (!f.hidden) f.querySelector('textarea')!.focus()
+  }))
+  $$<HTMLFormElement>('[data-sig-form]', el).forEach(f => {
+    const b = $<HTMLButtonElement>(`[data-sig="${CSS.escape(f.dataset.sigForm!)}"]`, el)
+    $<HTMLButtonElement>('[data-sig-annuler]', f).onclick = () => { f.hidden = true; b.setAttribute('aria-expanded', 'false'); b.focus() }
+    f.onsubmit = async ev => {
+      ev.preventDefault()
+      const x = liste.find(y => y.id === f.dataset.sigForm)!
+      try {
+        await api(`/communes/${commune.slug}/signalements`, { body: { type, id: x.id, texte: String(new FormData(f).get('texte') ?? '').trim() } })
+        f.reset(); f.hidden = true; b.setAttribute('aria-expanded', 'false'); b.focus()
+        statut(`Merci : l’erreur sur « ${titre(x)} » nous est transmise, nous la faisons corriger à la source.`)
+      } catch (err) { statut((err as Error).message) }
+    }
+  })
 }
 
 // ------------------------------------------------------------------ messages
@@ -422,7 +491,9 @@ async function vueEvenements(vue: HTMLElement, edition?: Evenement) {
     </section>
     <h2>À venir <span class="m-count">${avenir.length}</span></h2>
     ${avenir.length ? `<ul class="m-list m-card">${avenir.map(item).join('')}</ul>` : vide('agenda', 'Aucun événement à venir. Fête, marché, concert, réunion publique ? Ajoutez-le ci-dessus : il apparaîtra sur la carte avec l’itinéraire pour s’y rendre.')}
-    ${passes.length ? `<h2>Passés <span class="m-count">${passes.length}</span></h2><ul class="m-list m-card">${passes.map(item).join('')}</ul>` : ''}`
+    ${passes.length ? `<h2>Passés <span class="m-count">${passes.length}</span></h2><ul class="m-list m-card">${passes.map(item).join('')}</ul>` : ''}
+    <div id="m-imports"></div>`
+  sectionImports($('#m-imports', vue), 'evenement')
   const f = $<HTMLFormElement>('#f-evt', vue)
   const el = (n: string) => f.elements.namedItem(n) as HTMLInputElement
   const plusieurs = $<HTMLInputElement>('#plusieurs', vue), champFin = $('#champ-fin', vue)

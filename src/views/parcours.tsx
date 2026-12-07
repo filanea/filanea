@@ -15,7 +15,7 @@ export const temps = (p: Parcours) => [p.usage !== 'velo' && `${hmin(minutes(p.m
 /** Résumé d'une balade dans les listes : distance et temps, ou « point de départ » quand le tracé n'est pas connu. */
 export const resume = (p: Parcours) => (p.trace === false ? `${USAGE[p.usage]} · point de départ` : `${USAGE[p.usage]} · ${km(p.metres)} · ${temps(p)}`)
 /** Qui propose la balade, pour l'en-tête de sa fiche. */
-const auteur = (p: Parcours) => (!p.source ? (p.commune_nom ? ` · proposé par la mairie (${p.commune_nom})` : '') : p.source === 'OpenStreetMap' ? ' · itinéraire balisé' : ' · office de tourisme')
+const auteur = (p: Parcours) => (!p.source || p.avant ? (p.commune_nom ? ` · ${p.avant ? 'conseillé' : 'proposé'} par la mairie (${p.commune_nom})` : '') : p.source === 'OpenStreetMap' ? ' · itinéraire balisé' : ' · office de tourisme')
 
 export function ParcoursList({ parcours, onOpen, titre = true }: { parcours: Parcours[]; onOpen: (id: string) => void; titre?: boolean }) {
   if (!parcours.length) return null
