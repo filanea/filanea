@@ -1,5 +1,4 @@
 /* Espace mairie : atelier de dessin des parcours */
-.m-main.large { max-width: 1240px; }
 .p-tete { display: flex; gap: 12px 24px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: 8px; }
 .p-trait { flex: none; width: 32px; border-top: 5px solid #6d28d9; margin-top: 12px; }
 .p-trait.velo { border-color: #047857; } .p-trait.pied { border-top: 5px dotted #b45309; } .p-trait.mixte { border-top-style: dashed; }
@@ -10,8 +9,9 @@
 .p-haut { display: flex; justify-content: space-between; align-items: center; }
 .p-atelier .m-radio label { padding: 8px 10px; gap: 6px; font-size: 14px; }
 .p-panneau h2 { margin: 0 0 8px; } .p-panneau h3 { margin: 18px 0 4px; }
-@media (min-width: 900px) {
-  .p-atelier { grid-template-columns: minmax(0, 1fr) 372px; height: max(620px, calc(100vh - 84px)); }
+/* carte et panneau côte à côte dès que la rubrique a la place (pas seulement l'écran) */
+@container vue (min-width: 52rem) {
+  .p-atelier { grid-template-columns: minmax(0, 1fr) clamp(21rem, 34cqi, 25rem); height: max(620px, calc(100dvh - var(--entete) - 6rem)); }
   .p-panneau { overflow-y: auto; border-left: 1px solid var(--line); }
 }
 .p-outils { position: absolute; top: 12px; left: 12px; right: 12px; display: flex; flex-wrap: wrap; gap: 8px; pointer-events: none; }
@@ -22,7 +22,7 @@
 .p-seg button[aria-pressed=true] { background: var(--brand); color: var(--brand-ink); }
 .p-outil { min-height: 48px; padding: 0 14px; font-weight: 600; font-size: 14px; color: var(--text); cursor: pointer; }
 .p-outil:disabled { color: #767b79; cursor: default; }
-.p-aide { position: absolute; left: 12px; bottom: 12px; max-width: min(420px, calc(100% - 24px)); margin: 0; padding: 8px 14px; border-radius: 12px; background: rgba(22, 32, 31, .9); color: #fff; font-size: 14px; pointer-events: none; }
+.p-aide { position: absolute; left: 12px; bottom: 12px; max-width: min(420px, calc(100% - 24px)); margin: 0; padding: 8px 14px; border-radius: 12px; background: rgba(26, 35, 102, .92); color: #fff; font-size: 14px; pointer-events: none; }
 .p-credits { position: absolute; right: 0; bottom: 0; margin: 0; padding: 1px 8px; font-size: 11px; background: rgba(255, 255, 255, .85); border-radius: 8px 0 0; }
 .p-point { width: 20px; height: 20px; border-radius: 50%; background: #fff; border: 5px solid var(--c); box-shadow: 0 1px 5px rgba(0, 0, 0, .35); cursor: grab; }
 .p-point.depart, .p-point.arrivee { width: 26px; height: 26px; background: var(--c); border: 4px solid #fff; }
