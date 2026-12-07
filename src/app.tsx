@@ -17,7 +17,7 @@ import { TripView, TripState, initialTrip } from './views/trip'
 import { AlertsView, FaresView, MeView, SourcesView } from './views/more'
 import { TENANT, COMMUNE, CHOISIR, contenusUrl, storageKey, communeMemorisee, communeHref, loadCommunes, type Commune } from './tenant'
 import { CommunePicker } from './views/communes'
-import { PoiBadge } from './poiIcons'
+import { PoiBadge, definirStyleIcones } from './poiIcons'
 import { couleurLisible, couleurValide, type Ambiance } from './couleurCommune'
 
 type Tab = 'explore' | 'trip' | 'alerts' | 'me'
@@ -207,7 +207,15 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
   // onglet Balades : à pied, à vélo ou toutes (la carte suit le même choix)
   const [usageBalade, setUsageBalade] = useState<UsageBalade>('tout')
   const setTheme = (t: Theme) => { setThemeState(t); setThemeKinds(couchesDuTheme(t, mapKinds.kinds)); setMenu(null) }
-  const pois = usePois()
+  // pastilles des lieux aux couleurs et pictogrammes choisis par la commune (couleur gardée lisible : 3:1 avec le blanc)
+  const icones = identite?.icones, cleIcones = JSON.stringify(icones ?? null)
+  useMemo(() => definirStyleIcones(icones?.forme === 'carre' ? 'carre' : 'rond',
+    Object.fromEntries(Object.entries(icones?.cats ?? {}).flatMap(([k, v]) => (v.picto ? [[k, v.picto]] : [])))), [cleIcones])
+  const poisBruts = usePois()
+  const pois = useMemo(() => (poisBruts && icones?.cats ? { ...poisBruts, categories: poisBruts.categories.map(c => {
+    const v = icones.cats![c.id]?.couleur
+    return couleurValide(v) ? { ...c, color: couleurLisible(v, 3) } : c
+  }) } : poisBruts), [poisBruts, cleIcones])
   const parcours = useParcours()
   const evenements = useEvenements()
   const [menu, setMenu] = useState<Menu>(null)
@@ -356,7 +364,7 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
   const [sheetH, setSheetH] = useState(0)
   const [desktop, setDesktop] = useState(isDesktop())
   useEffect(() => { const f = () => setDesktop(isDesktop()); window.addEventListener('resize', f); return () => window.removeEventListener('resize', f) }, [])
-  const padding = desktop ? { top: 70, bottom: 20, left: 420 } : { top: 110, bottom: Math.min(sheetH, window.innerHeight * 0.62), left: 0 }
+  const padding = desktop ? { top: 70, bottom: 20, left: 504 } : { top: 110, bottom: Math.min(sheetH, window.innerHeight * 0.62), left: 0 }
 
   // titre de la page : l'écran courant, puis le territoire (RGAA 8.6)
   const viewTitle = tab === 'explore'

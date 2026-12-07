@@ -111,6 +111,20 @@ export function Header({ title, onBack, right, sub }: { title: ComponentChildren
   )
 }
 
+/** Bloc d'un panneau : titre (avec pictogramme), action à droite (« voir tout »…), sous-titre, contenu. */
+export function Bloc({ id, icon, titre, sous, action, children }: { id: string; icon?: string; titre: string; sous?: ComponentChildren; action?: ComponentChildren; children: ComponentChildren }) {
+  return (
+    <section class="bloc" aria-labelledby={id}>
+      <div class="bloc-tete">
+        <h3 class="bloc-titre" id={id}>{icon && <span class="bloc-ic" aria-hidden="true"><Icon name={icon} size={16} /></span>}{titre}</h3>
+        {action}
+      </div>
+      {sous && <p class="bloc-sous">{sous}</p>}
+      {children}
+    </section>
+  )
+}
+
 export function Empty({ icon = 'info', title, children }: { icon?: string; title: string; children?: ComponentChildren }) {
   return (
     <div class="empty">

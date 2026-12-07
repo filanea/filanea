@@ -13,13 +13,14 @@ export const contrasteBlanc = (hex: string) => 1.05 / (luminance(hex) + 0.05)
 
 export const couleurValide = (v: unknown): v is string => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)
 
-/** La couleur, ou sa version assombrie qui reste lisible avec du blanc (contraste ≥ 4,5:1). */
-export function couleurLisible(hex: string): string {
+/** La couleur, ou sa version assombrie qui reste lisible avec du blanc : contraste ≥ 4,5:1 pour du texte,
+ *  ≥ 3:1 pour un pictogramme (RGAA, critère 3.3). */
+export function couleurLisible(hex: string, seuil = 4.5): string {
   if (!couleurValide(hex)) return hex
   const base = rvb(hex)
   for (let k = 1; k > 0; k -= 0.02) {
     const c = hexa(base.map(v => v * k))
-    if (contrasteBlanc(c) >= 4.5) return c
+    if (contrasteBlanc(c) >= seuil) return c
   }
   return '#000000'
 }

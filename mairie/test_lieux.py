@@ -149,11 +149,16 @@ class Identite(unittest.TestCase):
         with open(os.path.join(logos, "eeeeeeeeeeeeeeee.png"), "wb") as fh:
             fh.write(b"x")
         doc = S.valider_identite({"couleur": "#1A7F3C", "logo": "eeeeeeeeeeeeeeee.png", "nom": "Ville d’Essai"}, logos)
-        self.assertEqual(doc, {"nom": "Ville d’Essai", "couleur": "#1a7f3c", "logo": "eeeeeeeeeeeeeeee.png", "carte": {}})
+        self.assertEqual(doc, {"nom": "Ville d’Essai", "couleur": "#1a7f3c", "logo": "eeeeeeeeeeeeeeee.png", "carte": {}, "icones": {}})
         carte = S.valider_identite({"carte": {"fond": "velo", "ambiance": "nature", "couches": ["parcours", "lieux", "lieux"]}}, logos)["carte"]
         self.assertEqual(carte, {"fond": "velo", "ambiance": "nature", "couches": ["lieux", "parcours"]})
+        icones = S.valider_identite({"icones": {"forme": "carre", "cats": {"sante": {"couleur": "#AA0000", "picto": "coeur"}, "services": {"picto": ""}}}}, logos)["icones"]
+        self.assertEqual(icones, {"forme": "carre", "cats": {"sante": {"couleur": "#aa0000", "picto": "coeur"}}})
+        self.assertEqual(S.valider_identite({"icones": {"forme": "rond", "cats": {}}}, logos)["icones"], {})
         for mauvais in ({"couleur": "red"}, {"couleur": "#12345"}, {"logo": "../x.png"}, {"logo": "ffffffffffffffff.png"}, {"nom": "x" * 61},
-                        {"carte": {"fond": "nuit", "ambiance": "sobre", "couches": []}}, {"carte": {"fond": "plan", "ambiance": "sobre", "couches": ["<script>"]}}):
+                        {"carte": {"fond": "nuit", "ambiance": "sobre", "couches": []}}, {"carte": {"fond": "plan", "ambiance": "sobre", "couches": ["<script>"]}},
+                        {"icones": {"forme": "etoile"}}, {"icones": {"forme": "rond", "cats": {"bar": {"picto": "coeur"}}}},
+                        {"icones": {"forme": "rond", "cats": {"sante": {"couleur": "rouge"}}}}, {"icones": {"forme": "rond", "cats": {"sante": {"picto": "<b>"}}}}):
             with self.assertRaises(S.Refus):
                 S.valider_identite(mauvais, logos)
         with S.db() as c:

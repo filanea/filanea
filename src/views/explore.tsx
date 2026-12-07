@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'preact/hooks'
 import {
   Network, Kind, KIND_LABEL, useMessages, stationLabel, departures, nearestPlaces, tripsOfRoute, referenceTrip, fmtHM, fmtDay, addDays, distance, inWindow, fmtDuration, routeKey, type Route, type Trip
 } from '../net'
-import { BusWhen, Empty, Header, Icon, MairieMessages, Pill, ReportLink, TheoNotice, usePreview } from '../ui'
+import { Bloc, BusWhen, Empty, Header, Icon, MairieMessages, Pill, ReportLink, TheoNotice, usePreview } from '../ui'
 import { busStatus, useBusRealtime } from '../busRealtime'
 import { TrainBoard } from '../trains'
 import { plan, type Journey } from '../router'
@@ -91,18 +91,11 @@ function LocationCard({ net, loc, now, pos, onGo }: { net: Network; loc: SavedLo
 /** Thèmes de l'écran Explorer : un résumé « autour de moi », puis un thème à la fois (la carte suit le même choix). */
 export type Theme = 'accueil' | 'transports' | 'lieux' | 'agenda' | 'balades'
 export type UsageBalade = 'tout' | 'pied' | 'velo'
-export const THEMES: [Theme, string][] = [['accueil', 'Autour de moi'], ['transports', 'Transports'], ['lieux', 'Lieux'], ['agenda', 'Agenda'], ['balades', 'Balades']]
+export const THEMES: [Theme, string][] = [['accueil', 'Près d’ici'], ['transports', 'Transports'], ['lieux', 'Lieux'], ['agenda', 'Agenda'], ['balades', 'Balades']]
+const THEME_ICONE: Record<Theme, string> = { accueil: 'locate', transports: 'bus', lieux: 'pin', agenda: 'calendar', balades: 'walk' }
 
-/** Onglets de thème (motif ARIA « tablist » : flèches, Début, Fin). */
+/** Onglets de thème, tous visibles (pictogramme et libellé court) ; motif ARIA « tablist » : flèches, Début, Fin. */
 function ThemeTabs({ themes, theme, setTheme }: { themes: [Theme, string][]; theme: Theme; setTheme: (t: Theme) => void }) {
-  // l'onglet choisi reste entièrement visible dans la rangée défilante
-  useEffect(() => {
-    const b = document.getElementById(`theme-${theme}`), r = b?.parentElement
-    if (!b || !r) return
-    const g = b.offsetLeft - r.offsetLeft, d = g + b.offsetWidth
-    if (g < r.scrollLeft) r.scrollLeft = g - 8
-    else if (d > r.scrollLeft + r.clientWidth) r.scrollLeft = d - r.clientWidth + 8
-  }, [theme])
   const clavier = (e: KeyboardEvent) => {
     const i = themes.findIndex(([t]) => t === theme)
     const j = e.key === 'ArrowRight' ? (i + 1) % themes.length : e.key === 'ArrowLeft' ? (i - 1 + themes.length) % themes.length
@@ -113,10 +106,10 @@ function ThemeTabs({ themes, theme, setTheme }: { themes: [Theme, string][]; the
     document.getElementById(`theme-${themes[j][0]}`)?.focus()
   }
   return (
-    <div class="theme-tabs" role="tablist" aria-label="Thème (la carte suit le même choix)" onKeyDown={clavier}>
+    <div class="theme-tabs" role="tablist" aria-label="Thème (la carte suit le même choix)" onKeyDown={clavier} style={{ '--n': themes.length }}>
       {themes.map(([t, label]) => (
         <button key={t} id={`theme-${t}`} role="tab" aria-selected={theme === t} aria-controls="theme-panel" tabIndex={theme === t ? 0 : -1}
-          class={theme === t ? 'on' : ''} onClick={() => setTheme(t)}>{label}</button>
+          class={theme === t ? 'on' : ''} onClick={() => setTheme(t)}><Icon name={THEME_ICONE[t]} size={20} /><span>{label}</span></button>
       ))}
     </div>
   )
@@ -181,54 +174,42 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
   if (actif === 'accueil') panneau = (
     <>
       {fav.locations.length > 0 && (
-        <section aria-labelledby="myloc-title">
-          <h3 class="section-title" id="myloc-title"><Icon name="home" size={16} /> Mes lieux</h3>
+        <Bloc id="myloc-title" icon="home" titre="Mes lieux">
           {fav.locations.slice(0, 4).map(l => <LocationCard key={l.id} net={net} loc={l} now={now} pos={pos} onGo={onGoLocation} />)}
-        </section>
+        </Bloc>
       )}
-      <section aria-labelledby="deps-proches">
-        <h3 class="section-title" id="deps-proches"><Icon name="bus" size={16} /> Prochains départs</h3>
+      <Bloc id="deps-proches" icon="bus" titre="Prochains départs" action={<VoirTout label="Tout voir" onClick={() => setTheme('transports')} />}>
         {departs(2)}
-        <VoirTout label="Tous les transports" onClick={() => setTheme('transports')} />
-      </section>
+      </Bloc>
       {evenements.length > 0 && (
-        <section aria-labelledby="evts-resume">
-          <h3 class="section-title" id="evts-resume"><Icon name="calendar" size={16} /> À venir</h3>
+        <Bloc id="evts-resume" icon="calendar" titre="À venir" action={<VoirTout label={`Agenda (${evtsTous})`} onClick={() => setTheme('agenda')} />}>
           {evenements.slice(0, 2).map(e => <EvtRow key={e.id} e={e} today={now.date} onOpen={onEvenement} />)}
-          <VoirTout label={`Tout l’agenda (${evtsTous})`} onClick={() => setTheme('agenda')} />
-        </section>
+        </Bloc>
       )}
       {lieuxResume.length > 0 && (
-        <section aria-labelledby="lieux-resume">
-          <h3 class="section-title" id="lieux-resume"><Icon name="pin" size={16} /> Lieux utiles près d’ici</h3>
+        <Bloc id="lieux-resume" icon="pin" titre="Lieux utiles près d’ici" action={<VoirTout label="Tout voir" onClick={() => setTheme('lieux')} />}>
           {lieuxResume.map(lieuRow)}
-          <VoirTout label="Tous les lieux" onClick={() => setTheme('lieux')} />
-        </section>
+        </Bloc>
       )}
       {balades.length > 0 && (
-        <section aria-labelledby="balade-resume">
-          <h3 class="section-title" id="balade-resume">Balade la plus proche</h3>
+        <Bloc id="balade-resume" icon="walk" titre="Balade la plus proche" action={balades.length > 1 && <VoirTout label={`Les ${balades.length}`} onClick={() => setTheme('balades')} />}>
           <ParcoursList parcours={balades.slice(0, 1)} onOpen={onParcours} titre={false} />
-          {balades.length > 1 && <VoirTout label={`Les ${balades.length} balades`} onClick={() => setTheme('balades')} />}
-        </section>
+        </Bloc>
       )}
       {!fav.locations.length && <button class="row-btn loc-invite" onClick={onManageLocations}><Icon name="home" size={18} /> Enregistrer domicile, travail ou école pour voir le prochain trajet en tête de liste</button>}
     </>
   )
   else if (actif === 'transports') panneau = (
     <>
-      <section>
-        <h3 class="section-title"><Icon name="bus" size={16} /> Prochains départs autour de moi</h3>
+      <Bloc id="deps-autour" icon="bus" titre="Prochains départs" sous="Aux arrêts les plus proches">
         {departs(3)}
-      </section>
+      </Bloc>
       {favPlaces.length > 0 && (
-        <section>
-          <h3 class="section-title"><Icon name="star" size={16} filled /> Mes arrêts</h3>
+        <Bloc id="mes-arrets" icon="star" titre="Mes arrêts">
           {favPlaces.map(p => <PlaceCard key={p.i} net={net} place={p.i} now={now} onOpen={onPlace} />)}
-        </section>
+        </Bloc>
       )}
-      <section>
-        <h3 class="section-title">Toutes les lignes</h3>
+      <Bloc id="toutes-lignes" icon="route" titre="Toutes les lignes">
         {(['urbain', 'tad', 'region', 'scolaire', 'train'] as Kind[]).filter(k => net.routes.some(r => r.kind === k)).map(k => (
           <div class="line-group" key={k}>
             <div class="line-group-label">{KIND_LABEL[k]}{k === 'scolaire' ? " · jours d'école" : k === 'train' ? ` · en correspondance (${net.routes.some(r => r.kind === 'train' && r.short !== 'TER') ? 'SNCF et CFF' : 'SNCF'})` : ''}</div>
@@ -245,26 +226,24 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
             </div>}
           </div>
         ))}
-      </section>
+      </Bloc>
       <TheoNotice net={net} live />
     </>
   )
   else if (actif === 'lieux') panneau = (
-    <section aria-labelledby="lieux-title">
-      <h3 class="section-title" id="lieux-title"><Icon name="pin" size={16} /> Lieux utiles à moins de 1,5 km</h3>
-      <button class="btn ghost small-btn" onClick={onCategories}>Choisir les catégories{poiHidden.length ? ` (${poiHidden.length} masquée${poiHidden.length > 1 ? 's' : ''})` : ''}</button>
+    <Bloc id="lieux-title" icon="pin" titre="Lieux utiles" sous={`À moins de 1,5 km, du plus proche au plus loin${poiHidden.length ? ` · ${poiHidden.length} catégorie${poiHidden.length > 1 ? 's' : ''} masquée${poiHidden.length > 1 ? 's' : ''}` : ''}`}
+      action={<button class="link voir-tout" onClick={onCategories}>Catégories</button>}>
       {(plusLieux ? procheLieux : procheLieux.slice(0, 15)).map(lieuRow)}
       {!procheLieux.length && <p class="muted">Aucun lieu utile à moins de 1,5 km. Cherchez-en un par son nom avec la recherche.</p>}
       {procheLieux.length > 15 && <button class="link evt-plus" onClick={() => setPlusLieux(v => !v)} aria-expanded={plusLieux}>{plusLieux ? 'Voir moins' : `Voir les ${procheLieux.length} lieux`}</button>}
-    </section>
+    </Bloc>
   )
   else if (actif === 'agenda') panneau = <EvenementsList evts={evenements} tous={evtsTous} today={now.date} onOpen={onEvenement} periode={periode} setPeriode={setPeriode} />
   else {
     const filtrees = balades.filter(p => usageBalade === 'tout' || p.usage === usageBalade || p.usage === 'mixte')
     const aVelo = balades.some(p => p.usage !== 'pied'), aPied = balades.some(p => p.usage !== 'velo')
     panneau = (
-      <section aria-labelledby="balades-title">
-        <h3 class="section-title" id="balades-title">Balades à pied et à vélo, des plus proches aux plus lointaines</h3>
+      <Bloc id="balades-title" icon="walk" titre="Balades à pied et à vélo" sous="Des plus proches aux plus lointaines">
         {aVelo && aPied && (
           <div class="segmented small-seg evt-periodes" role="group" aria-label="Type de balade (la carte suit le même choix)">
             {([['tout', 'Toutes'], ['pied', 'À pied'], ['velo', 'À vélo']] as const).map(([u, label]) => (
@@ -275,16 +254,19 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
         <p class="sr-only" role="status">{filtrees.length} balade{filtrees.length > 1 ? 's' : ''}</p>
         <ParcoursList parcours={plusBalades ? filtrees : filtrees.slice(0, 12)} onOpen={onParcours} titre={false} />
         {filtrees.length > 12 && <button class="link evt-plus" onClick={() => setPlusBalades(v => !v)} aria-expanded={plusBalades}>{plusBalades ? 'Voir moins' : `Voir les ${filtrees.length} balades`}</button>}
-      </section>
+      </Bloc>
     )
   }
 
   return (
     <div class="sheet-body">
-      <button class="search-pill" onClick={onSearch} aria-label="Rechercher dans la commune : lieu, arrêt, événement, adresse">
-        <Icon name="search" /> <span>Lieu, arrêt, événement, adresse…</span>
-      </button>
-      {themes.length > 1 && <ThemeTabs themes={themes} theme={actif} setTheme={setTheme} />}
+      {/* recherche et thèmes restent en haut du panneau pendant le défilement */}
+      <div class="explore-tete">
+        <button class="search-pill" onClick={onSearch} aria-label="Rechercher dans la commune : lieu, arrêt, événement, adresse">
+          <Icon name="search" /> <span>Lieu, arrêt, événement, adresse…</span>
+        </button>
+        {themes.length > 1 && <ThemeTabs themes={themes} theme={actif} setTheme={setTheme} />}
+      </div>
       {pos.simulated && <p class="notice"><Icon name="locate" size={16} /> {pos.reason ?? 'Position simulée'} : départ affiché depuis {pos.at ?? 'le pôle principal du réseau'}.</p>}
       {outOfData && <p class="notice warn">Les données chargées ne couvrent pas la date du jour. Relancez le pipeline (<code>npm run data</code>).</p>}
       <div id="theme-panel" role="tabpanel" aria-labelledby={`theme-${actif}`}>

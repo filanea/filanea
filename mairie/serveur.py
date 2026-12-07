@@ -521,7 +521,7 @@ def valider_identite(d, logos_dir):
     logo = d.get("logo") or ""
     if not isinstance(logo, str) or (logo and (not re.fullmatch(r"[0-9a-f]{16}\.png", logo) or not os.path.exists(os.path.join(logos_dir, logo)))):
         raise Refus(400, "logo introuvable : envoyez-le de nouveau")
-    return {"nom": texte(d, "nom", 60, requis=False), "couleur": couleur.lower(), "logo": logo, "carte": valider_carte(d.get("carte"))}
+    return {"nom": texte(d, "nom", 60, requis=False), "couleur": couleur.lower(), "logo": logo, "carte": valider_carte(d.get("carte")), "icones": valider_icones(d.get("icones"))}
 
 
 CARTE_FONDS = ("plan", "satellite", "velo")
@@ -539,6 +539,32 @@ def valider_carte(c):
     if not isinstance(couches, list) or not all(isinstance(x, str) and x in CARTE_COUCHES for x in couches):
         raise Refus(400, "couches de carte invalides")
     return {"fond": c["fond"], "ambiance": c["ambiance"], "couches": [x for x in CARTE_COUCHES if x in couches]}
+
+
+ICONES_FORMES = ("rond", "carre")
+
+
+def valider_icones(i):
+    """Pastilles des lieux sur la carte : forme, et par catégorie une couleur et un pictogramme (nom pris dans la
+    bibliothèque de l'application, qui revient au pictogramme d'origine pour un nom inconnu)."""
+    if not i:
+        return {}
+    if not isinstance(i, dict) or i.get("forme") not in ICONES_FORMES or not isinstance(i.get("cats", {}), dict):
+        raise Refus(400, "réglage des icônes invalide")
+    cats = {}
+    for cat, v in (i.get("cats") or {}).items():
+        if cat not in CATEGORIES or not isinstance(v, dict):
+            raise Refus(400, "catégorie d'icône inconnue")
+        couleur, picto = v.get("couleur") or "", v.get("picto") or ""
+        if not isinstance(couleur, str) or (couleur and not re.fullmatch(r"#[0-9a-fA-F]{6}", couleur)):
+            raise Refus(400, "couleur d'icône invalide")
+        if not isinstance(picto, str) or (picto and not re.fullmatch(r"[a-z0-9-]{1,24}", picto)):
+            raise Refus(400, "pictogramme invalide")
+        if couleur or picto:
+            cats[cat] = {k: x for k, x in (("couleur", couleur.lower()), ("picto", picto)) if x}
+    if i["forme"] == "rond" and not cats:
+        return {}
+    return {"forme": i["forme"], "cats": {k: cats[k] for k in sorted(cats)}}
 
 
 # ------------------------------------------------------------------ événements
