@@ -92,28 +92,6 @@ function LocationCard({ net, loc, now, pos, onGo }: { net: Network; loc: SavedLo
 export type Theme = 'accueil' | 'transports' | 'lieux' | 'agenda' | 'balades'
 export type UsageBalade = 'tout' | 'pied' | 'velo'
 export const THEMES: [Theme, string][] = [['accueil', 'Près d’ici'], ['transports', 'Transports'], ['lieux', 'Lieux'], ['agenda', 'Agenda'], ['balades', 'Balades']]
-const THEME_ICONE: Record<Theme, string> = { accueil: 'locate', transports: 'bus', lieux: 'pin', agenda: 'calendar', balades: 'walk' }
-
-/** Onglets de thème, tous visibles (pictogramme et libellé court) ; motif ARIA « tablist » : flèches, Début, Fin. */
-function ThemeTabs({ themes, theme, setTheme }: { themes: [Theme, string][]; theme: Theme; setTheme: (t: Theme) => void }) {
-  const clavier = (e: KeyboardEvent) => {
-    const i = themes.findIndex(([t]) => t === theme)
-    const j = e.key === 'ArrowRight' ? (i + 1) % themes.length : e.key === 'ArrowLeft' ? (i - 1 + themes.length) % themes.length
-      : e.key === 'Home' ? 0 : e.key === 'End' ? themes.length - 1 : -1
-    if (j < 0) return
-    e.preventDefault()
-    setTheme(themes[j][0])
-    document.getElementById(`theme-${themes[j][0]}`)?.focus()
-  }
-  return (
-    <div class="theme-tabs" role="tablist" aria-label="Thème (la carte suit le même choix)" onKeyDown={clavier} style={{ '--n': themes.length }}>
-      {themes.map(([t, label]) => (
-        <button key={t} id={`theme-${t}`} role="tab" aria-selected={theme === t} aria-controls="theme-panel" tabIndex={theme === t ? 0 : -1}
-          class={theme === t ? 'on' : ''} onClick={() => setTheme(t)}><Icon name={THEME_ICONE[t]} size={20} /><span>{label}</span></button>
-      ))}
-    </div>
-  )
-}
 
 /** Lien « voir tout » d'un résumé vers son thème. */
 function VoirTout({ label, onClick }: { label: string; onClick: () => void }) {
@@ -260,16 +238,14 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
 
   return (
     <div class="sheet-body">
-      {/* recherche et thèmes restent en haut du panneau pendant le défilement */}
-      <div class="explore-tete">
-        <button class="search-pill" onClick={onSearch} aria-label="Rechercher dans la commune : lieu, arrêt, événement, adresse">
-          <Icon name="search" /> <span>Lieu, arrêt, événement, adresse…</span>
-        </button>
-        {themes.length > 1 && <ThemeTabs themes={themes} theme={actif} setTheme={setTheme} />}
-      </div>
+      {/* la rubrique est choisie dans la navigation principale ; son nom reste lisible par les lecteurs d'écran */}
+      <h2 class="sr-only">{themes.find(([t]) => t === actif)?.[1]}</h2>
+      <button class="search-pill" onClick={onSearch} aria-label="Rechercher dans la commune : lieu, arrêt, événement, adresse">
+        <Icon name="search" /> <span>Lieu, arrêt, événement, adresse…</span>
+      </button>
       {pos.simulated && <p class="notice"><Icon name="locate" size={16} /> {pos.reason ?? 'Position simulée'} : départ affiché depuis {pos.at ?? 'le pôle principal du réseau'}.</p>}
       {outOfData && <p class="notice warn">Les données chargées ne couvrent pas la date du jour. Relancez le pipeline (<code>npm run data</code>).</p>}
-      <div id="theme-panel" role="tabpanel" aria-labelledby={`theme-${actif}`}>
+      <div id="theme-panel">
         {panneau}
       </div>
     </div>
