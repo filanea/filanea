@@ -14,6 +14,8 @@ export interface Outils {
   api: <T = any>(path: string, opts?: { method?: string; body?: unknown }) => Promise<T>
   statut: (t: string) => void
   esc: (s: unknown) => string
+  /** appelé sous la liste des parcours (balades reprises des sources publiques) */
+  apres?: (el: HTMLElement) => void
 }
 
 const USAGE: Record<Usage, string> = { pied: 'À pied', velo: 'À vélo', mixte: 'Les deux' }
@@ -45,7 +47,9 @@ export async function vueParcours(vue: HTMLElement, o: Outils, message = '') {
     ${parcours.length ? `<ul class="m-list m-card">${parcours.map(p => `<li class="m-item"><div class="p-trait ${p.usage}" aria-hidden="true"></div><div class="t"><strong>${e(p.nom)}</strong>
       <span class="m-small m-muted"><span class="m-badge ${p.publie ? 'ok' : 'off'}">${p.publie ? 'Publié' : 'Brouillon'}</span>${USAGE[p.usage]} · ${km(p.metres ?? 0)} · ${temps(p.metres ?? 0, p.usage)}</span></div>
       <div class="m-actions"><button class="m-btn small" data-edit="${p.id}">Modifier<span class="m-sr"> « ${o.esc(p.nom)} »</span></button><button class="m-btn small danger" data-del="${p.id}">Supprimer<span class="m-sr"> « ${o.esc(p.nom)} »</span></button></div></li>`).join('')}</ul>`
-      : `<div class="m-empty"><span>Aucun parcours pour l'instant. Commencez par un trajet que vos habitants demandent : la mairie vers l'école, l'arrêt de bus, la voie verte.</span></div>`}`
+      : `<div class="m-empty"><span>Aucun parcours pour l'instant. Commencez par un trajet que vos habitants demandent : la mairie vers l'école, l'arrêt de bus, la voie verte.</span></div>`}
+    <div id="p-imports"></div>`
+  o.apres?.(vue.querySelector<HTMLElement>('#p-imports')!)
   vue.querySelector<HTMLButtonElement>('#p-neuf')!.onclick = () => editeur(vue, o)
   vue.querySelectorAll<HTMLButtonElement>('[data-edit]').forEach(b => (b.onclick = () => editeur(vue, o, parcours.find(p => p.id === b.dataset.edit))))
   vue.querySelectorAll<HTMLButtonElement>('[data-del]').forEach(b => (b.onclick = async () => {

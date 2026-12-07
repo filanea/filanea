@@ -38,6 +38,7 @@ import subprocess
 import sys
 import threading
 import time
+import unicodedata
 import urllib.parse
 import urllib.request
 from email.message import EmailMessage
@@ -99,6 +100,8 @@ def init_db():
           CREATE TABLE IF NOT EXISTS parcours (id TEXT PRIMARY KEY, commune TEXT, data TEXT, cree TEXT, modifie TEXT, auteur TEXT);
           CREATE TABLE IF NOT EXISTS evenements (id TEXT PRIMARY KEY, commune TEXT, data TEXT, cree TEXT, modifie TEXT, auteur TEXT);
           CREATE TABLE IF NOT EXISTS masques (commune TEXT, cle TEXT, PRIMARY KEY (commune, cle));
+          CREATE TABLE IF NOT EXISTS choix_imports (commune TEXT, type TEXT, id TEXT, choix TEXT, modifie TEXT, auteur TEXT, PRIMARY KEY (commune, type, id));
+          CREATE TABLE IF NOT EXISTS signalements (ts TEXT, commune TEXT, type TEXT, id TEXT, titre TEXT, source TEXT, texte TEXT, email TEXT);
           CREATE TABLE IF NOT EXISTS journal (ts TEXT, email TEXT, action TEXT, details TEXT);
         """)
 
@@ -230,6 +233,15 @@ def publier(territoire):
         parcours = [dict(json.loads(r["data"]), id=r["id"], commune=r["commune"]) for r in c.execute(f"SELECT * FROM parcours WHERE commune IN ({q}) ORDER BY json_extract(data,'$.nom')", slugs)]
         masques = [dict(commune=r["commune"], cle=r["cle"]) for r in c.execute(f"SELECT * FROM masques WHERE commune IN ({q})", slugs)]
         evts = [dict(json.loads(r["data"]), id=r["id"], commune=r["commune"]) for r in c.execute(f"SELECT * FROM evenements WHERE commune IN ({q})", slugs)]
+        choix = [dict(r) for r in c.execute(f"SELECT commune, type, id, choix FROM choix_imports WHERE commune IN ({q})", slugs)]
+    # contenus repris des offices de tourisme et d'OpenStreetMap : masqués par la mairie (l'application les retire),
+    # ou mis en avant (ajoutés à ses propres listes : en tête dans l'application, dans son encart et son calendrier)
+    masques_imports = [{"type": x["type"], "id": x["id"], "commune": x["commune"]} for x in choix if x["choix"] == "masque"]
+    avant = {(x["type"], x["id"]): x["commune"] for x in choix if x["choix"] == "avant"}
+    if avant:
+        for e in importes(territoire)[0]:
+            if ("evenement", e["id"]) in avant:
+                evts.append(dict(e, commune=avant[("evenement", e["id"])], publie=True, avant=True))
     msgs = sorted((m for m in msgs if m["fin"] >= jour), key=lambda m: (m["debut"], m["titre"]))
     noms = {s: communes()[s]["nom"] for s in slugs}
     for m in msgs + ajouts:
@@ -243,8 +255,11 @@ def publier(territoire):
     # seuls les parcours publiés sortent, sans ce qui ne sert qu'à l'éditeur (étapes, tronçons, routes)
     parcours = [{k: p[k] for k in ("id", "commune", "nom", "texte", "usage", "metres", "forme", "coords", "verifie_le") + tuple(x for x in ("profil", "montee", "descente") if x in p)}
                 | {"commune_nom": noms.get(p["commune"], "")} for p in parcours if p["publie"]]
+    if avant:
+        parcours += [dict(b, commune=avant[("balade", b["id"])], commune_nom=noms.get(avant[("balade", b["id"])], ""), avant=True)
+                     for b in importes(territoire)[1] if ("balade", b["id"]) in avant]
     # événements publiés et pas encore terminés, du plus proche au plus lointain
-    evts = sorted(({k: v for k, v in e.items() if k != "publie"} | {"commune_nom": noms.get(e["commune"], ""), "cat_label": EVT_CATEGORIES.get(e["cat"], "")}
+    evts = sorted(({k: v for k, v in e.items() if k != "publie"} | {"commune_nom": noms.get(e["commune"], ""), "cat_label": e.get("cat_label") or EVT_CATEGORIES.get(e["cat"], "")}
                    for e in evts if e["publie"] and e["fin"] >= jour), key=lambda e: (e["debut"], e["heure_debut"] or "00:00", e["titre"]))
     gen = dt.datetime.now(PARIS).isoformat(timespec="seconds")
     ecrire_json(os.path.join(CONTENUS_DIR, territoire, "evenements.json"), {"version": 1, "generated_at": gen, "evenements": evts})
@@ -256,6 +271,34 @@ def publier(territoire):
     ecrire_json(os.path.join(CONTENUS_DIR, territoire, "messages.json"), {"version": 1, "generated_at": gen, "messages": msgs})
     ecrire_json(os.path.join(CONTENUS_DIR, territoire, "lieux.json"), {"version": 1, "generated_at": gen, "ajouts": ajouts, "masques": masques})
     ecrire_json(os.path.join(CONTENUS_DIR, territoire, "parcours.json"), {"version": 1, "generated_at": gen, "parcours": parcours})
+    ecrire_json(os.path.join(CONTENUS_DIR, territoire, "imports.json"), {"version": 1, "generated_at": gen, "masques": masques_imports})
+
+
+def importes(territoire):
+    """Événements (agenda.json) et balades (balades.json) repris des sources publiques pour le territoire."""
+    a = lire_json(os.path.join(DONNEES_DIR, territoire, "agenda.json"), {}).get("evenements", [])
+    b = lire_json(os.path.join(DONNEES_DIR, territoire, "balades.json"), {}).get("parcours", [])
+    return [e for e in a if e.get("id")], [p for p in b if p.get("id") and p.get("source")]
+
+
+def sans_accent(s):
+    return "".join(c for c in unicodedata.normalize("NFD", s or "") if unicodedata.category(c) != "Mn").lower().replace("-", " ").strip()
+
+
+def importes_commune(ctx, choix):
+    """Ce que la mairie peut trier : événements à venir et balades dont le lieu ou le départ est dans la commune."""
+    ici = sans_accent(ctx["commune_ban"])
+    evts, balades = importes(ctx["territoire"])
+    jour = today().isoformat()
+    ch = lambda t, i: choix.get((t, i), "")  # noqa: E731
+    e = [{"id": x["id"], "titre": x.get("titre", ""), "debut": x.get("debut", ""), "fin": x.get("fin", ""), "lieu": x.get("lieu", ""),
+          "cat_label": x.get("cat_label", ""), "source": x.get("source", ""), "lien": x.get("lien", ""), "choix": ch("evenement", x["id"])}
+         for x in evts if sans_accent(x.get("commune_nom")) == ici and x.get("fin", "") >= jour]
+    b = [{"id": x["id"], "nom": x.get("nom", ""), "usage": x.get("usage", "pied"), "metres": x.get("metres", 0), "trace": x.get("trace", True) is not False,
+          "source": x.get("source", ""), "lien": x.get("lien", "") or (f"https://www.openstreetmap.org/relation/{x['id'][4:]}" if x["id"].startswith("osm-") else ""),
+          "choix": ch("balade", x["id"])}
+         for x in balades if sans_accent(x.get("commune_nom")) == ici]
+    return sorted(e, key=lambda x: (x["debut"], x["titre"])), sorted(b, key=lambda x: x["nom"].lower())
 
 
 def publier_tout():
@@ -679,6 +722,39 @@ def envoyer_lien(email, nom, jeton):
         log(f"[e-mail pour {email}] {url}")
 
 
+def envoyer_mail(msg):
+    nom_service, _ = marque()
+    if MAIL == "msmtp":
+        subprocess.run(["msmtp", "-t"], input=msg.as_bytes(), check=True, timeout=60)
+    elif MAIL == "smtp":
+        msg["From"] = f"{nom_service} <espace-mairie@localhost>"
+        try:
+            with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=10) as smtp:
+                smtp.send_message(msg)
+        except OSError as err:
+            log(f"[e-mail « {msg['Subject']} »] SMTP indisponible ({err})")
+    else:
+        log(f"[e-mail « {msg['Subject']} »]\n{msg.get_content()}")
+
+
+def envoyer_signalement(commune_nom, email, typ, x, texte_):
+    """Erreur signalée par une mairie sur un contenu repris : à l'éditeur du service, qui la transmet à la source."""
+    nom_service, contact = marque()
+    msg = EmailMessage()
+    msg["To"] = contact
+    msg["Reply-To"] = email
+    titre_ = x.get("titre") or x.get("nom")
+    msg["Subject"] = f"Erreur signalée par {commune_nom} : {titre_}"[:180]
+    msg.set_content(
+        f"{email} ({commune_nom}) signale une erreur sur {'un événement' if typ == 'evenement' else 'une balade'} repris d'une source publique.\n\n"
+        f"Contenu : {titre_}\nSource : {x['source']}\nIdentifiant : {x['id']}\nLien : {x.get('lien') or '-'}\n\n"
+        f"Message :\n{texte_}\n\nÀ transmettre à la source : la correction sera reprise à la mise à jour suivante.\n\n{nom_service}\n")
+    try:
+        envoyer_mail(msg)
+    except Exception as err:  # noqa: BLE001 : le signalement reste enregistré dans la base
+        log(f"signalement non envoyé ({err!r})")
+
+
 # ------------------------------------------------------------------ limites de débit (mémoire)
 
 _tentatives = collections.defaultdict(list)
@@ -695,7 +771,7 @@ def limiter(cle, n, secondes):
 
 # ------------------------------------------------------------------ HTTP
 
-ROUTES = re.compile(r"^/api/mairie/communes/([a-z0-9-]+)/(contexte|messages|lieux|masques|stats|parcours|trace|evenements)(?:/([A-Za-z0-9_-]{6,40}))?$")
+ROUTES = re.compile(r"^/api/mairie/communes/([a-z0-9-]+)/(contexte|messages|lieux|masques|stats|parcours|trace|evenements|imports|signalements)(?:/([A-Za-z0-9_-]{6,40}))?$")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -917,6 +993,44 @@ class Handler(BaseHTTPRequestHandler):
                     journal(c, a["email"], "événement supprimé", f"{slug} {ident}")
                 publier(t)
                 return self.envoyer(200, {"ok": True})
+        if quoi == "imports":
+            with db() as c:
+                choix = {(r["type"], r["id"]): r["choix"] for r in c.execute("SELECT type, id, choix FROM choix_imports WHERE commune=?", (slug,))}
+            evts, balades = importes_commune(ctx, choix)
+            if methode == "GET":
+                return self.envoyer(200, {"evenements": evts, "balades": balades})
+            if methode == "POST":
+                d = self.corps()
+                typ, ident_, v = d.get("type"), d.get("id"), d.get("choix") or ""
+                if typ not in ("evenement", "balade") or v not in ("", "masque", "avant"):
+                    raise Refus(400, "choix invalide")
+                if ident_ not in {x["id"] for x in (evts if typ == "evenement" else balades)}:
+                    raise Refus(400, "contenu inconnu dans cette commune")
+                with LOCK, db() as c:
+                    if v:
+                        c.execute("INSERT OR REPLACE INTO choix_imports VALUES (?,?,?,?,?,?)", (slug, typ, ident_, v, now, a["email"]))
+                    else:
+                        c.execute("DELETE FROM choix_imports WHERE commune=? AND type=? AND id=?", (slug, typ, ident_))
+                    journal(c, a["email"], f"{typ} repris : " + ({"masque": "masqué", "avant": "mis en avant"}.get(v) or "rétabli"), f"{slug} {ident_}")
+                publier(t)
+                return self.envoyer(200, {"ok": True})
+        if quoi == "signalements" and methode == "POST":
+            limiter("signalement:" + a["email"], 20, 3600)
+            d = self.corps()
+            typ, ident_ = d.get("type"), d.get("id")
+            msg_ = texte(d, "texte", 1000)
+            with db() as c:
+                choix = {(r["type"], r["id"]): r["choix"] for r in c.execute("SELECT type, id, choix FROM choix_imports WHERE commune=?", (slug,))}
+            evts, balades = importes_commune(ctx, choix)
+            x = next((x for x in (evts if typ == "evenement" else balades if typ == "balade" else []) if x["id"] == ident_), None)
+            if not x:
+                raise Refus(400, "contenu inconnu dans cette commune")
+            titre_ = x.get("titre") or x.get("nom")
+            with LOCK, db() as c:
+                c.execute("INSERT INTO signalements VALUES (?,?,?,?,?,?,?,?)", (now, slug, typ, ident_, titre_, x["source"], msg_, a["email"]))
+                journal(c, a["email"], f"{typ} repris : erreur signalée", f"{slug} {ident_}")
+            envoyer_signalement(ctx["nom"], a["email"], typ, x, msg_)
+            return self.envoyer(200, {"ok": True})
         if quoi == "masques" and methode == "POST":
             d = self.corps()
             cle = texte(d, "cle", 200)
