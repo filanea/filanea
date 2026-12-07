@@ -100,5 +100,49 @@ class Publication(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(dossier)), ["aaaaaaaaaaaaaaaa.jpg", "cccccccccccccccc.jpg"])
 
 
+
+class LieuAjoute(unittest.TestCase):
+    def test_description_et_photo(self):
+        e = next(x for x in S.communes().values() if x["territoire"] == "paysdegex")
+        ctx = S.contexte(e["slug"])
+        with open(os.path.join(PHOTOS, "dddddddddddddddd.jpg"), "wb") as fh:
+            fh.write(b"x")
+        d = {"nom": "Marché", "cat": "commerces", "lat": ctx["osm"][0]["lat"], "lon": ctx["osm"][0]["lon"], "description": "Sous la halle.", "photo": "dddddddddddddddd.jpg"}
+        doc = S.valider_lieu(d, ctx, PHOTOS)
+        self.assertEqual((doc["description"], doc["photo"]), ("Sous la halle.", "dddddddddddddddd.jpg"))
+        with self.assertRaises(S.Refus) as r:  # nouvelle photo : droits à confirmer
+            S.droits_photo(dict(doc), d, {}, "a@b", "2026-12-07", "Ornex")
+        self.assertIn("droit", str(r.exception))
+        S.droits_photo(doc, dict(d, photo_droits=True), {}, "a@b", "2026-12-07", "Ornex")
+        self.assertEqual((doc["photo_droits"]["email"], doc["photo_credit"]), ("a@b", "Mairie d’Ornex"))
+        # photo inchangée à la modification suivante : la confirmation d'origine est gardée, sans recocher la case
+        doc2 = S.valider_lieu(d, ctx, PHOTOS)
+        S.droits_photo(doc2, d, doc, "c@d", "2026-12-08", "Ornex")
+        self.assertEqual(doc2["photo_droits"]["email"], "a@b")
+
+
+class Resume(unittest.TestCase):
+    def test_lieux_a_revoir_et_changements(self):
+        S.init_db()
+        e = next(x for x in S.communes().values() if x["territoire"] == "paysdegex")
+        connu = S.contexte(e["slug"])["osm"][0]["cle"]
+        with S.db() as c:
+            c.execute("DELETE FROM corrections")
+            c.execute("DELETE FROM journal")
+            c.execute("INSERT INTO corrections VALUES (?,?,?,?,?)", (e["slug"], connu, "{}", "", "a@b"))
+            c.execute("INSERT INTO corrections VALUES (?,?,?,?,?)", (e["slug"], "Lieu fermé|46.00000|6.00000", "{}", "", "a@b"))
+            S.journal(c, "a@b", "lieu OSM corrigé", f"{e['slug']} Lieu fermé|46.00000|6.00000 nom,photo")
+            S.journal(c, "a@b", "message publié", f"{e['slug']} x")  # pas un lieu : absent du résumé
+        r = S.resume_lieux()
+        self.assertIn(f"- {e['nom']} : Lieu fermé", r)
+        self.assertNotIn(connu.split("|")[0] + "\n", r)
+        self.assertIn("lieu OSM corrigé · Lieu fermé (nom, photo) (a@b)", r)
+        self.assertNotIn("message publié", r)
+        with S.db() as c:
+            c.execute("DELETE FROM corrections")
+            c.execute("DELETE FROM journal")
+        self.assertEqual(S.resume_lieux(), "")  # rien à signaler : pas d'e-mail
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

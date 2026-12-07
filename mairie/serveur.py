@@ -275,13 +275,14 @@ def publier(territoire):
     # corrections des lieux OpenStreetMap (ODbL, ADR-032) : seuls les champs changés, réappliqués à chaque mise à jour par la clé du lieu
     for x in corrections:
         x["commune_nom"] = noms.get(x["commune"], x["commune"])
+    for x in corrections + ajouts:
         x.pop("photo_droits", None)
     ecrire_json(os.path.join(CONTENUS_DIR, territoire, "lieux.json"), {"version": 1, "generated_at": gen, "ajouts": ajouts, "masques": masques, "corrections": corrections})
     # photos qui ne servent plus (correction annulée, photo remplacée) : retirées après une heure
     # (une photo envoyée attend l'enregistrement de sa fiche)
     dossier = os.path.join(CONTENUS_DIR, territoire, "photos")
     if os.path.isdir(dossier):
-        gardees = {x["photo"] for x in corrections if x.get("photo")}
+        gardees = {x["photo"] for x in corrections + ajouts if x.get("photo")}
         for nom_ in os.listdir(dossier):
             p_ = os.path.join(dossier, nom_)
             if nom_ not in gardees and time.time() - os.path.getmtime(p_) > 3600:
@@ -373,7 +374,7 @@ def valider_message(d, ctx):
             "gravite": gravite, "lignes": lignes, "arrets": arrets, "lien": lien(d, "lien")}
 
 
-def valider_lieu(d, ctx):
+def valider_lieu(d, ctx, photos_dir):
     cat = d.get("cat")
     if cat not in CATEGORIES:
         raise Refus(400, "catégorie inconnue")
@@ -386,7 +387,30 @@ def valider_lieu(d, ctx):
         raise Refus(400, "position hors du territoire")
     return {"nom": texte(d, "nom", 90), "cat": cat, "lat": round(lat, 6), "lon": round(lon, 6),
             "adresse": texte(d, "adresse", 160, requis=False), "horaires": texte(d, "horaires", 200, requis=False),
-            "tel": texte(d, "tel", 30, requis=False), "web": lien(d, "web")}
+            "tel": texte(d, "tel", 30, requis=False), "web": lien(d, "web"), "description": texte(d, "description", 300, requis=False),
+            "photo": nom_photo(d, photos_dir)}
+
+
+def nom_photo(d, photos_dir):
+    """Photo d'une fiche : déjà envoyée par la route photos (nom fixé par le serveur), ou aucune."""
+    photo = d.get("photo") or ""
+    if photo and (not re.fullmatch(r"[0-9a-f]{16}\.jpg", photo) or not os.path.exists(os.path.join(photos_dir, photo))):
+        raise Refus(400, "photo introuvable : envoyez-la de nouveau")
+    return photo
+
+
+def droits_photo(doc, d, ancien, email, now, nom_commune):
+    """Une nouvelle photo exige que la mairie confirme son droit de la publier ; qui l'a confirmé et quand reste dans la base
+    (jamais publié). Photo inchangée : la confirmation d'origine est gardée."""
+    if not doc.get("photo"):
+        return
+    if ancien.get("photo") == doc["photo"] and ancien.get("photo_droits"):
+        doc["photo_droits"] = ancien["photo_droits"]
+    elif d.get("photo_droits"):
+        doc["photo_droits"] = {"email": email, "date": now}
+    else:
+        raise Refus(400, "confirmez que la mairie a le droit de publier cette photo")
+    doc["photo_credit"] = texte(d, "photo_credit", 80, requis=False) or f"Mairie {'d’' if nom_commune[:1].lower() in 'aeiouyhéèêâîô' else 'de '}{nom_commune}"
 
 
 CORRIGEABLES = ("nom", "cat", "lat", "lon", "horaires", "tel", "web", "description", "photo")
@@ -405,9 +429,7 @@ def valider_correction(d, origine, photos_dir):
         raise Refus(400, "position invalide")
     if metres((origine["lon"], origine["lat"]), (lon, lat)) > DEPLACEMENT_MAX_M:
         raise Refus(400, "le lieu ne peut être déplacé que de 1,5 km : s'il est ailleurs, masquez-le et ajoutez-le à sa bonne adresse")
-    photo = d.get("photo") or ""
-    if photo and (not re.fullmatch(r"[0-9a-f]{16}\.jpg", photo) or not os.path.exists(os.path.join(photos_dir, photo))):
-        raise Refus(400, "photo introuvable : envoyez-la de nouveau")
+    photo = nom_photo(d, photos_dir)
     v = {"nom": texte(d, "nom", 90), "cat": cat, "lat": lat, "lon": lon, "horaires": texte(d, "horaires", 200, requis=False),
          "tel": texte(d, "tel", 30, requis=False), "web": lien(d, "web"), "description": texte(d, "description", 300, requis=False), "photo": photo}
     avant = {"nom": origine["nom"], "cat": origine["cat"], "lat": round(origine["lat"], 6), "lon": round(origine["lon"], 6),
@@ -1009,20 +1031,24 @@ class Handler(BaseHTTPRequestHandler):
                 orphelines = [dict(v, cle=k) for k, v in corr.items() if k not in connus]
                 return self.envoyer(200, {"ajouts": ajouts, "osm": osm, "orphelines": orphelines})
             if methode in ("POST", "PUT"):
-                doc = valider_lieu(self.corps(), ctx)
+                d = self.corps()
+                doc = valider_lieu(d, ctx, os.path.join(CONTENUS_DIR, t, "photos"))
                 with LOCK, db() as c:
+                    ancien = c.execute("SELECT data FROM lieux WHERE id=? AND commune=?", (ident, slug)).fetchone() if methode == "PUT" else None
+                    droits_photo(doc, d, json.loads(ancien["data"]) if ancien else {}, a["email"], now, ctx["nom"])
                     if methode == "POST":
                         ident = secrets.token_urlsafe(9)
                         c.execute("INSERT INTO lieux VALUES (?,?,?,?,?,?)", (ident, slug, json.dumps(doc, ensure_ascii=False), now, now, a["email"]))
                     elif not c.execute("UPDATE lieux SET data=?, modifie=?, auteur=? WHERE id=? AND commune=?", (json.dumps(doc, ensure_ascii=False), now, a["email"], ident, slug)).rowcount:
                         raise Refus(404, "lieu introuvable")
-                    journal(c, a["email"], f"lieu {methode}", f"{slug} {ident} {doc['nom']}")
+                    journal(c, a["email"], "lieu ajouté" if methode == "POST" else "lieu modifié", f"{slug} {ident} {doc['nom']}")
                 publier(t)
                 return self.envoyer(200, {"ok": True, "id": ident})
             if methode == "DELETE" and ident:
                 with LOCK, db() as c:
+                    r_ = c.execute("SELECT data FROM lieux WHERE id=? AND commune=?", (ident, slug)).fetchone()
                     c.execute("DELETE FROM lieux WHERE id=? AND commune=?", (ident, slug))
-                    journal(c, a["email"], "lieu supprimé", f"{slug} {ident}")
+                    journal(c, a["email"], "lieu supprimé", f"{slug} {ident} {json.loads(r_['data'])['nom'] if r_ else ''}".rstrip())
                 publier(t)
                 return self.envoyer(200, {"ok": True})
         if quoi == "trace" and methode == "POST":
@@ -1122,13 +1148,8 @@ class Handler(BaseHTTPRequestHandler):
                     if not origine:
                         raise Refus(400, "lieu OpenStreetMap inconnu")
                     doc = valider_correction(d, origine, os.path.join(CONTENUS_DIR, t, "photos"))
-                    if doc.get("photo"):
-                        if not d.get("photo_droits"):
-                            raise Refus(400, "confirmez que la mairie a le droit de publier cette photo")
-                        ancien = c.execute("SELECT data FROM corrections WHERE commune=? AND cle=?", (slug, cle)).fetchone()
-                        ancien = json.loads(ancien["data"]) if ancien else {}
-                        doc["photo_droits"] = ancien.get("photo_droits") if ancien.get("photo") == doc["photo"] else {"email": a["email"], "date": now}
-                        doc["photo_credit"] = texte(d, "photo_credit", 80, requis=False) or f"Mairie {'d’' if ctx['nom'][:1].lower() in 'aeiouyhéèêâîô' else 'de '}{ctx['nom']}"
+                    ancien = c.execute("SELECT data FROM corrections WHERE commune=? AND cle=?", (slug, cle)).fetchone()
+                    droits_photo(doc, d, json.loads(ancien["data"]) if ancien else {}, a["email"], now, ctx["nom"])
                     if doc:
                         c.execute("INSERT OR REPLACE INTO corrections VALUES (?,?,?,?,?)", (slug, cle, json.dumps(doc, ensure_ascii=False), now, a["email"]))
                     else:
@@ -1184,7 +1205,50 @@ class Handler(BaseHTTPRequestHandler):
         self.traiter("DELETE")
 
 
+def resume_lieux(heures=24):
+    """Résumé du matin pour l'équipe (publier.sh --quotidien, envoyé par alerte.sh) : corrections de lieux qui ne
+    s'appliquent plus (fiche d'origine disparue des données) et changements de lieux faits par les mairies depuis la veille."""
+    depuis = (dt.datetime.now(PARIS) - dt.timedelta(hours=heures)).isoformat(timespec="seconds")
+    with db() as c:
+        corr = c.execute("SELECT commune, cle FROM corrections ORDER BY commune, cle").fetchall()
+        faits = c.execute("SELECT * FROM journal WHERE ts >= ? AND action LIKE 'lieu%' ORDER BY ts", (depuis,)).fetchall()
+    tous, connus, orph = communes(), {}, []
+    for r in corr:
+        s_ = r["commune"]
+        if s_ not in tous:
+            continue
+        if s_ not in connus:
+            connus[s_] = {p["cle"] for p in contexte(s_)["osm"]}
+        # pas un seul lieu connu : données des lieux absentes, ce n'est pas aux corrections d'alerter
+        if connus[s_] and r["cle"] not in connus[s_]:
+            orph.append(f"- {tous[s_]['nom']} : {r['cle'].split('|')[0]}")
+    sortie = []
+    if orph:
+        sortie += ["Lieux corrigés par une mairie dont la fiche d'origine a disparu des données (renommée, déplacée ou fermée) :", *orph,
+                   "La mairie voit une alerte dans son espace ; à revoir avec elle si elle ne s'en occupe pas.", ""]
+    if faits:
+        sortie.append(f"Lieux changés par les mairies depuis {heures} h :")
+        champs = {"nom": "nom", "cat": "catégorie", "lat": "position", "horaires": "horaires", "tel": "téléphone", "web": "site",
+                  "description": "description", "photo": "photo"}
+        for r in faits:
+            slug_, _, reste = r["details"].partition(" ")
+            if r["action"] in ("lieu ajouté", "lieu modifié", "lieu supprimé"):
+                reste = reste.partition(" ")[2] or reste  # identifiant interne : le nom suffit
+            else:
+                reste = re.sub(r"\|-?[\d.]+\|-?[\d.]+", "", reste)  # clé d'un lieu : son nom suffit
+            if r["action"] == "lieu OSM corrigé" and " " in reste:
+                nom_, _, liste = reste.rpartition(" ")
+                reste = f"{nom_} ({', '.join(champs[k] for k in liste.split(',') if k in champs)})"
+            sortie.append(f"- {r['ts'][8:10]}/{r['ts'][5:7]} {r['ts'][11:16]} · {tous.get(slug_, {}).get('nom', slug_)} · {r['action']} · {reste} ({r['email']})")
+    return "\n".join(sortie).strip()
+
+
 def main():
+    if sys.argv[1:] == ["--resume"]:
+        init_db()
+        if r := resume_lieux():
+            print(r)
+        return
     init_db()
     publier_tout()
     # chaque nuit, les messages arrivés à échéance disparaissent des fichiers publiés

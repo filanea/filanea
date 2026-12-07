@@ -75,9 +75,14 @@ export function LieuView({ net, poi, pois, evenements, parcours, now, onBack, on
         {arrets.length ? arrets.map(s => <PlaceCard key={s.i} net={net} place={s.i} now={now} dist={s.d} onOpen={onPlace} />)
           : <p class="muted">Aucun arrêt à moins de 500 m : « Comment y aller » propose aussi la marche.</p>}
       </section>
-      <p class="tip-src">{poi.src ? `Données : ${POI_SOURCES[poi.src] ?? 'annuaire public'} et OpenStreetMap` : 'Données OpenStreetMap'}{poi.mairie
-        ? `, fiche complétée par la mairie ${/^[aeiouyhàâéèêëîïôöûü]/i.test(poi.mairie) ? 'd’' : 'de '}${poi.mairie} (ODbL).`
-        : '. Une erreur ? La mairie peut corriger cette fiche.'}</p>
+      <p class="tip-src">{poi.ajout
+        ? `Fiche publiée par la mairie ${de(poi.mairie ?? '')}${poi.mairie ?? ''}.`
+        : `${poi.src ? `Données : ${POI_SOURCES[poi.src] ?? 'annuaire public'} et OpenStreetMap` : 'Données OpenStreetMap'}${poi.mairie
+          ? `, fiche complétée par la mairie ${de(poi.mairie)}${poi.mairie} (ODbL).`
+          : '. Une erreur ? La mairie peut corriger cette fiche.'}`}</p>
     </div>
   )
 }
+
+/** « de » ou « d’ » devant un nom de commune. */
+const de = (nom: string) => /^[aeiouyhàâéèêëîïôöûü]/i.test(nom) ? 'd’' : 'de '

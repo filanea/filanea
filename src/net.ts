@@ -273,6 +273,8 @@ export interface Poi {
   src?: string
   /** fiche complétée ou corrigée par la mairie (espace mairie) : nom de la commune, description, photo et son crédit */
   mairie?: string; desc?: string; photo?: string; photoCredit?: string
+  /** lieu créé par la mairie elle-même (pas une fiche OpenStreetMap corrigée) */
+  ajout?: boolean
 }
 /** Nom affiché de chaque annuaire public (pipeline/lieux_publics.py). */
 export const POI_SOURCES: Record<string, string> = { sp: 'Service-Public.fr', edu: 'Annuaire de l’éducation', finess: 'FINESS (ministère de la Santé)' }
@@ -298,7 +300,9 @@ export async function loadPois(): Promise<Pois | null> {
     })
     for (const a of extra.ajouts) {
       pois.push({ i: pois.length, name: a.nom, cat: a.cat, type: cats.find(c => c.id === a.cat)?.label ?? a.cat, commune: a.commune_nom ?? '',
-        lat: a.lat, lon: a.lon, hours: a.horaires || undefined, phone: a.tel || undefined, web: a.web || undefined })
+        lat: a.lat, lon: a.lon, hours: a.horaires || undefined, phone: a.tel || undefined, web: a.web || undefined,
+        ajout: true, mairie: a.commune_nom || a.commune, desc: a.description || undefined,
+        photo: a.photo ? contenusUrl(`photos/${a.photo}`) : undefined, photoCredit: a.photo ? a.photo_credit : undefined })
     }
     return { source: d.source, categories: cats, pois }
   } catch { return null }
@@ -327,7 +331,8 @@ export interface MairieMessage {
 /** Correction d'un lieu OpenStreetMap par une mairie : seuls les champs changés (ODbL, ADR-032). */
 export interface CorrectionLieu { commune: string; commune_nom?: string; cle: string; nom?: string; cat?: string; lat?: number; lon?: number
   horaires?: string; tel?: string; web?: string; description?: string; photo?: string; photo_credit?: string }
-interface LieuxMairie { ajouts: { nom: string; cat: string; lat: number; lon: number; horaires: string; tel: string; web: string; commune: string; commune_nom?: string }[]
+interface LieuxMairie { ajouts: { nom: string; cat: string; lat: number; lon: number; horaires: string; tel: string; web: string; commune: string; commune_nom?: string
+    description?: string; photo?: string; photo_credit?: string }[]
   masques: { commune: string; cle: string }[]; corrections: CorrectionLieu[] }
 
 async function loadLieuxMairie(): Promise<LieuxMairie> {
