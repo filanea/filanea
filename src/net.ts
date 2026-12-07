@@ -461,55 +461,85 @@ export function hoursLabel(h: string): string[] {
 }
 
 // ouvert ou fermé maintenant, d'après les horaires OSM : seulement la forme courante (« Mo-Fr 08:30-12:00,14:00-18:00; Sa 09:00-12:00 ;
-// Su off », « 24/7 ») ; au-delà (mois, semaines, lever du soleil…), rien n'est affiché plutôt qu'un état deviné
+// Su,PH off », « 24/7 ») ; au-delà (mois, semaines, lever du soleil…), rien n'est affiché plutôt qu'un état deviné
 const JOUR_OSM = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa']
 const JOUR_NOM = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi']
 const J_OSM = '(?:Mo|Tu|We|Th|Fr|Sa|Su)'
 const RE_JOURS = new RegExp(`^${J_OSM}(?:-${J_OSM})?(?:,${J_OSM}(?:-${J_OSM})?)*$`)
 const RE_PLAGES = /^\d{1,2}:\d{2}-\d{1,2}:\d{2}(?:,\d{1,2}:\d{2}-\d{1,2}:\d{2})*$/
 
-/** Plages de chaque jour (0 = dimanche), en minutes depuis minuit ; une plage qui passe minuit finit après 1440. */
-function semaineOsm(h: string): [number, number][][] | null {
-  if (h.trim() === '24/7') return Array.from({ length: 7 }, () => [[0, 1440]])
-  const sem: [number, number][][] = Array.from({ length: 7 }, () => [])
+type Plages = [number, number][]
+/** Plages de chaque jour (0 = dimanche) et des jours fériés (ph, absent si les horaires n'en disent rien), en minutes
+ *  depuis minuit ; une plage qui passe minuit finit après 1440. */
+function semaineOsm(h: string): { sem: Plages[]; ph?: Plages } | null {
+  if (h.trim() === '24/7') return { sem: Array.from({ length: 7 }, () => [[0, 1440]]), ph: [[0, 1440]] }
+  const sem: Plages[] = Array.from({ length: 7 }, () => [])
+  let ph: Plages | undefined
   for (const regle of h.split(/\s*;\s*/).filter(Boolean)) {
-    if (/^PH\b/.test(regle)) continue // jours fériés : inconnus ici
     const [tete, ...reste] = regle.trim().split(/\s+/)
-    const jours = tete.replace(/,PH\b|\bPH,/g, '')
+    const morceaux = tete.split(','), avecPH = morceaux.includes('PH')
+    const jours = morceaux.filter(m => m !== 'PH').join(',')
     let liste = [0, 1, 2, 3, 4, 5, 6], plages = regle.replace(/\s+/g, '')
-    if (RE_JOURS.test(jours)) {
+    if (avecPH && !jours) { liste = []; plages = reste.join('') }
+    else if (RE_JOURS.test(jours)) {
       liste = []
       for (const morceau of jours.split(',')) {
         const [a, b = a] = morceau.split('-').map(j => JOUR_OSM.indexOf(j))
         for (let j = a; ; j = (j + 1) % 7) { liste.push(j); if (j === b) break }
       }
       plages = reste.join('')
+    } else if (avecPH) return null
+    let p: Plages = []
+    if (plages !== 'off' && plages !== 'closed') {
+      if (!RE_PLAGES.test(plages)) return null
+      p = plages.split(',').map(x => {
+        const [s, e] = x.split('-').map(t => { const [hh, mm] = t.split(':').map(Number); return hh * 60 + mm })
+        return [s, e <= s ? e + 1440 : e]
+      })
     }
-    if (plages === 'off' || plages === 'closed') { for (const j of liste) sem[j] = []; continue }
-    if (!RE_PLAGES.test(plages)) return null
-    const p = plages.split(',').map(x => {
-      const [s, e] = x.split('-').map(t => { const [hh, mm] = t.split(':').map(Number); return hh * 60 + mm })
-      return [s, e <= s ? e + 1440 : e] as [number, number]
-    })
     for (const j of liste) sem[j] = p // une règle placée plus loin remplace les précédentes pour ses jours (règle OSM)
+    if (avecPH) ph = p
   }
-  return sem
+  return { sem, ph }
+}
+
+/** Jours fériés nationaux d'une année (dates ISO) : dates fixes, lundi de Pâques, Ascension, lundi de Pentecôte. */
+const feriesAnnee = new Map<number, Set<string>>()
+export function jourFerie(date: string): boolean {
+  const an = Number(date.slice(0, 4))
+  let f = feriesAnnee.get(an)
+  if (!f) {
+    // dimanche de Pâques (calendrier grégorien, méthode de Meeus)
+    const a = an % 19, b = Math.floor(an / 100), c = an % 100, d = Math.floor(b / 4), e = b % 4, g = Math.floor((8 * b + 13) / 25)
+    const hh = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - hh - k) % 7
+    const m = Math.floor((a + 11 * hh + 19 * l) / 433), mois = Math.floor((hh + l - 7 * m + 90) / 25), jour = (hh + l - 7 * m + 33 * mois + 19) % 32
+    const paques = `${an}-${String(mois).padStart(2, '0')}-${String(jour).padStart(2, '0')}`
+    f = new Set([...['01-01', '05-01', '05-08', '07-14', '08-15', '11-01', '11-11', '12-25'].map(x => `${an}-${x}`),
+      addDays(paques, 1), addDays(paques, 39), addDays(paques, 50)])
+    feriesAnnee.set(an, f)
+  }
+  return f.has(date)
 }
 
 const heureMin = (m: number) => { m %= 1440; const h = Math.floor(m / 60), mm = m % 60; return m === 0 ? 'minuit' : `${h} h${mm ? ` ${String(mm).padStart(2, '0')}` : ''}` }
 
-/** « Ouvert · ferme à 18 h », « Fermé · ouvre lundi à 9 h », ou null si les horaires ne se lisent pas avec certitude. */
+/** « Ouvert · ferme à 18 h », « Fermé · ouvre lundi à 9 h », ou null si les horaires ne se lisent pas avec certitude.
+ *  Un jour férié dont les horaires ne disent rien (pas de règle « PH ») n'est pas deviné : rien aujourd'hui, et la
+ *  prochaine ouverture n'est pas annoncée au-delà. */
 export function etatOuverture(h: string, date: string, sec: number): { ouvert: boolean; suite: string } | null {
-  const sem = semaineOsm(h)
-  if (!sem || sem.every(j => !j.length)) return null
-  const jour = new Date(`${date}T12:00:00Z`).getUTCDay(), t = Math.floor(sec / 60) % 1440
-  const enCours = [...sem[jour].map(([s, e]) => [s, e] as const), ...sem[(jour + 6) % 7].filter(([, e]) => e > 1440).map(([s, e]) => [s - 1440, e - 1440] as const)]
-    .find(([s, e]) => s <= t && t < e)
+  const lu = semaineOsm(h)
+  if (!lu || lu.sem.every(j => !j.length)) return null
+  const plagesDu = (d: string): Plages | null => jourFerie(d) ? lu.ph ?? null : lu.sem[new Date(`${d}T12:00:00Z`).getUTCDay()]
+  const auj = plagesDu(date), veille = plagesDu(addDays(date, -1)) ?? []
+  if (!auj) return null
+  const t = Math.floor(sec / 60) % 1440
+  const enCours = [...auj, ...veille.filter(([, e]) => e > 1440).map(([s, e]): [number, number] => [s - 1440, e - 1440])].find(([s, e]) => s <= t && t < e)
   if (enCours) return { ouvert: true, suite: enCours[1] - enCours[0] >= 1440 ? '24 h/24' : `ferme à ${heureMin(enCours[1])}` }
-  for (let k = 0; k < 7; k++) {
-    const j = (jour + k) % 7
-    const debut = sem[j].map(([s]) => s).filter(s => k > 0 || s > t).sort((a, b) => a - b)[0]
-    if (debut != null) return { ouvert: false, suite: `ouvre ${k === 0 ? '' : k === 1 ? 'demain ' : `${JOUR_NOM[j]} `}à ${heureMin(debut)}` }
+  for (let k = 0; k < 8; k++) {
+    const d = addDays(date, k), p = plagesDu(d)
+    if (!p) break
+    const debut = p.map(([s]) => s).filter(s => k > 0 || s > t).sort((a, b) => a - b)[0]
+    if (debut != null) return { ouvert: false, suite: `ouvre ${k === 0 ? '' : k === 1 ? 'demain ' : `${JOUR_NOM[new Date(`${d}T12:00:00Z`).getUTCDay()]} `}à ${heureMin(debut)}` }
   }
   return { ouvert: false, suite: '' }
 }
