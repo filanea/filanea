@@ -418,6 +418,8 @@ export interface Evenement {
   source?: string
   /** événement repris que la mairie met en avant (publié avec ses événements) */
   avant?: boolean
+  /** photo publiée par la mairie (contenus/<territoire>/photos/) et son crédit */
+  photo?: string; photo_credit?: string
 }
 const lireEvenements = (url: string): Promise<Evenement[]> => fetch(url, { cache: 'no-cache' })
   .then(r => (r.ok ? r.json() : { evenements: [] })).then(d => (Array.isArray(d.evenements) ? d.evenements : [])).catch(() => [])
@@ -453,8 +455,63 @@ export function usePois(): Pois | null {
 /** Horaires OSM (« Mo-Fr 08:30-12:00; Sa off ») en clair, une ligne par règle : « lun.-ven. 08:30-12:00 », « sam. fermé ». */
 export function hoursLabel(h: string): string[] {
   const days: Record<string, string> = { Mo: 'lun.', Tu: 'mar.', We: 'mer.', Th: 'jeu.', Fr: 'ven.', Sa: 'sam.', Su: 'dim.', PH: 'jours fériés' }
-  return h.replace(/\b(Mo|Tu|We|Th|Fr|Sa|Su|PH)\b/g, d => days[d]).replace(/\boff\b/g, 'fermé').replace(/24\/7/, '24 h/24, 7 j/7')
+  const mois: Record<string, string> = { Jan: 'janv.', Feb: 'févr.', Mar: 'mars', Apr: 'avr.', May: 'mai', Jun: 'juin', Jul: 'juil.', Aug: 'août', Sep: 'sept.', Oct: 'oct.', Nov: 'nov.', Dec: 'déc.' }
+  return h.replace(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/g, m => mois[m]).replace(/\b(Mo|Tu|We|Th|Fr|Sa|Su|PH)\b/g, d => days[d]).replace(/\boff\b/g, 'fermé').replace(/24\/7/, '24 h/24, 7 j/7')
     .replace(/,(?=\d)/g, ', ').split(/\s*;\s*/).filter(Boolean)
+}
+
+// ouvert ou fermé maintenant, d'après les horaires OSM : seulement la forme courante (« Mo-Fr 08:30-12:00,14:00-18:00; Sa 09:00-12:00 ;
+// Su off », « 24/7 ») ; au-delà (mois, semaines, lever du soleil…), rien n'est affiché plutôt qu'un état deviné
+const JOUR_OSM = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa']
+const JOUR_NOM = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi']
+const J_OSM = '(?:Mo|Tu|We|Th|Fr|Sa|Su)'
+const RE_JOURS = new RegExp(`^${J_OSM}(?:-${J_OSM})?(?:,${J_OSM}(?:-${J_OSM})?)*$`)
+const RE_PLAGES = /^\d{1,2}:\d{2}-\d{1,2}:\d{2}(?:,\d{1,2}:\d{2}-\d{1,2}:\d{2})*$/
+
+/** Plages de chaque jour (0 = dimanche), en minutes depuis minuit ; une plage qui passe minuit finit après 1440. */
+function semaineOsm(h: string): [number, number][][] | null {
+  if (h.trim() === '24/7') return Array.from({ length: 7 }, () => [[0, 1440]])
+  const sem: [number, number][][] = Array.from({ length: 7 }, () => [])
+  for (const regle of h.split(/\s*;\s*/).filter(Boolean)) {
+    if (/^PH\b/.test(regle)) continue // jours fériés : inconnus ici
+    const [tete, ...reste] = regle.trim().split(/\s+/)
+    const jours = tete.replace(/,PH\b|\bPH,/g, '')
+    let liste = [0, 1, 2, 3, 4, 5, 6], plages = regle.replace(/\s+/g, '')
+    if (RE_JOURS.test(jours)) {
+      liste = []
+      for (const morceau of jours.split(',')) {
+        const [a, b = a] = morceau.split('-').map(j => JOUR_OSM.indexOf(j))
+        for (let j = a; ; j = (j + 1) % 7) { liste.push(j); if (j === b) break }
+      }
+      plages = reste.join('')
+    }
+    if (plages === 'off' || plages === 'closed') { for (const j of liste) sem[j] = []; continue }
+    if (!RE_PLAGES.test(plages)) return null
+    const p = plages.split(',').map(x => {
+      const [s, e] = x.split('-').map(t => { const [hh, mm] = t.split(':').map(Number); return hh * 60 + mm })
+      return [s, e <= s ? e + 1440 : e] as [number, number]
+    })
+    for (const j of liste) sem[j] = p // une règle placée plus loin remplace les précédentes pour ses jours (règle OSM)
+  }
+  return sem
+}
+
+const heureMin = (m: number) => { m %= 1440; const h = Math.floor(m / 60), mm = m % 60; return m === 0 ? 'minuit' : `${h} h${mm ? ` ${String(mm).padStart(2, '0')}` : ''}` }
+
+/** « Ouvert · ferme à 18 h », « Fermé · ouvre lundi à 9 h », ou null si les horaires ne se lisent pas avec certitude. */
+export function etatOuverture(h: string, date: string, sec: number): { ouvert: boolean; suite: string } | null {
+  const sem = semaineOsm(h)
+  if (!sem || sem.every(j => !j.length)) return null
+  const jour = new Date(`${date}T12:00:00Z`).getUTCDay(), t = Math.floor(sec / 60) % 1440
+  const enCours = [...sem[jour].map(([s, e]) => [s, e] as const), ...sem[(jour + 6) % 7].filter(([, e]) => e > 1440).map(([s, e]) => [s - 1440, e - 1440] as const)]
+    .find(([s, e]) => s <= t && t < e)
+  if (enCours) return { ouvert: true, suite: enCours[1] - enCours[0] >= 1440 ? '24 h/24' : `ferme à ${heureMin(enCours[1])}` }
+  for (let k = 0; k < 7; k++) {
+    const j = (jour + k) % 7
+    const debut = sem[j].map(([s]) => s).filter(s => k > 0 || s > t).sort((a, b) => a - b)[0]
+    if (debut != null) return { ouvert: false, suite: `ouvre ${k === 0 ? '' : k === 1 ? 'demain ' : `${JOUR_NOM[j]} `}à ${heureMin(debut)}` }
+  }
+  return { ouvert: false, suite: '' }
 }
 
 export const fmtEur =(v: number) => (v === 0 ? 'Gratuit' : v.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' }))

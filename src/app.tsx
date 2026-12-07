@@ -182,7 +182,7 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
       g => {
         const { latitude: lat, longitude: lon } = g.coords
         if (distance(lat, lon, net.tenant.center[1], net.tenant.center[0]) > 25000) setPos({ ...hub, simulated: true, reason: 'Vous êtes hors du territoire' })
-        else { setPos({ lat, lon, simulated: false }); setFocus({ lat, lon, zoom: 15.5, key: Date.now() }) }
+        else { setPos({ lat, lon, simulated: false }); setFocus({ lat, lon, zoom: 15.5, force: true, key: Date.now() }) }
       },
       () => setPos({ ...hub, simulated: true, reason: 'Localisation refusée' }),
       { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 },
@@ -249,7 +249,7 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
   const basemapBtn = useRef<HTMLButtonElement>(null)
   const [trip, setTripState] = useState<TripState>(initialTrip)
   const setTrip = (u: (s: TripState) => TripState) => setTripState(u)
-  const [focus, setFocus] = useState<{ lat: number; lon: number; zoom?: number; key: number } | null>(null)
+  const [focus, setFocus] = useState<{ lat: number; lon: number; zoom?: number; force?: boolean; key: number } | null>(null)
   const [snap, setSnap] = useState<Snap>('half')
   // aperçu d'une ligne survolée dans le panneau
   const [previewRoute, setPreviewRoute] = useState<number | null>(null)
@@ -393,10 +393,10 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
   if (tab === 'explore') {
     if (detail?.kind === 'place') content = <PlaceView key={detail.id} net={net} id={detail.id} now={now} pos={pos} fav={fav} toggleFav={toggle} onBack={back} onRoute={openRoute} onGo={goTo} onFrom={goFrom} />
     else if (detail?.kind === 'route') content = <RouteView key={`${detail.id}-${detail.from ?? ''}-${detail.dir ?? ''}`} net={net} id={detail.id} fromPlace={detail.from} fromDir={detail.dir} now={now} fav={fav} toggleFav={toggle} onBack={back} onPlace={openPlace} onTrip={setRouteTrip} />
-    else if (detail?.kind === 'parcours' && parcours.some(p => p.id === detail.id)) content = <ParcoursView key={detail.id} net={net} p={parcours.find(p => p.id === detail.id)!} now={now} pois={pois} onPoi={p => openPoi(p.i)} onBack={back} onPlace={openPlace} evenements={evenements} onEvenement={openEvenement} onGo={goLocation} onFrom={goFromLocation} />
-    else if (detail?.kind === 'evenement' && evenements.some(e => e.id === detail.id)) content = <EvenementView key={detail.id} net={net} e={evenements.find(e => e.id === detail.id)!} now={now} onBack={back} onPlace={openPlace} onGo={goEvenement} pois={pois} onPoi={openPoi} />
-    else if (detail?.kind === 'salle' && toutesSalles.some(x => x.cle === detail.cle)) content = <SalleView key={detail.cle} net={net} salle={toutesSalles.find(x => x.cle === detail.cle)!} now={now} onBack={back} onPlace={openPlace} onEvenement={openEvenement} onGo={goLocation} />
-    else if (detail?.kind === 'poi' && pois?.pois[detail.id]) content = <LieuView key={detail.id} net={net} poi={pois.pois[detail.id]} pois={pois} evenements={evenements} parcours={parcours} now={now} onBack={back} onGo={goPoi} onPlace={openPlace} onEvenement={openEvenement} onParcours={openParcours} />
+    else if (detail?.kind === 'parcours' && parcours.some(p => p.id === detail.id)) content = <ParcoursView key={detail.id} net={net} p={parcours.find(p => p.id === detail.id)!} now={now} pos={pos} pois={pois} onPoi={p => openPoi(p.i)} onBack={back} onPlace={openPlace} evenements={evenements} onEvenement={openEvenement} onGo={goLocation} onFrom={goFromLocation} />
+    else if (detail?.kind === 'evenement' && evenements.some(e => e.id === detail.id)) content = <EvenementView key={detail.id} net={net} e={evenements.find(e => e.id === detail.id)!} now={now} pos={pos} onBack={back} onPlace={openPlace} onGo={goEvenement} pois={pois} onPoi={openPoi} />
+    else if (detail?.kind === 'salle' && toutesSalles.some(x => x.cle === detail.cle)) content = <SalleView key={detail.cle} net={net} salle={toutesSalles.find(x => x.cle === detail.cle)!} now={now} pos={pos} onBack={back} onPlace={openPlace} onEvenement={openEvenement} onGo={goLocation} />
+    else if (detail?.kind === 'poi' && pois?.pois[detail.id]) content = <LieuView key={detail.id} net={net} poi={pois.pois[detail.id]} pois={pois} evenements={evenements} parcours={parcours} now={now} pos={pos} onBack={back} onGo={goPoi} onPlace={openPlace} onEvenement={openEvenement} onParcours={openParcours} />
     else if (detail?.kind === 'sources') content = <SourcesView net={net} onBack={back} />
     else if (detail?.kind === 'fares' && fares) content = <FaresView net={net} fares={fares} onBack={back} />
     else if (recherche != null) content = <Recherche net={net} pois={pois} evenements={evenements} parcours={parcours} today={now.date} near={pos} q={recherche} setQ={setRecherche}

@@ -12,7 +12,7 @@ type Identite = { nom?: string; couleur?: string; logo?: string; carte?: Partial
 type Moi = { email: string; nom: string; communes: Commune[] }
 type Ligne = { code: string; nom: string; couleur: string; texte: string }
 type Contexte = { slug: string; nom: string; commune_ban: string; territoire: string; reseau: string; bbox: number[]; center: [number, number] | null; lignes: Ligne[]; arrets: string[]; categories: { id: string; label: string; color?: string }[]; evt_categories: { id: string; label: string }[] }
-type Evenement = { id?: string; titre: string; texte: string; cat: string; debut: string; fin: string; heure_debut: string; heure_fin: string; lieu: string; adresse: string; lat: number; lon: number; prix: string; lien: string; publie: boolean; modifie?: string }
+type Evenement = { id?: string; titre: string; texte: string; cat: string; debut: string; fin: string; heure_debut: string; heure_fin: string; lieu: string; adresse: string; lat: number; lon: number; prix: string; lien: string; publie: boolean; modifie?: string; photo?: string; photo_credit?: string }
 type Message = { id?: string; titre: string; texte: string; debut: string; fin: string; gravite: 'info' | 'perturbation'; lignes: string[]; arrets: string[]; lien: string; modifie?: string; auteur?: string }
 type Lieu = { id?: string; nom: string; cat: string; lat: number; lon: number; adresse: string; horaires: string; tel: string; web: string; description?: string; photo?: string; photo_credit?: string }
 type Correction = { nom?: string; cat?: string; lat?: number; lon?: number; horaires?: string; tel?: string; web?: string; description?: string; photo?: string; photo_credit?: string; modifie?: string }
@@ -520,6 +520,7 @@ async function vueEvenements(vue: HTMLElement, edition?: Evenement) {
           <label class="m-field"><span>Tarif <small>(facultatif)</small></span><input type="text" name="prix" maxlength="60" placeholder="Ex. : Gratuit · 5 € · Sur inscription" /></label>
           <label class="m-field"><span>Lien <small>(facultatif, https://)</small></span><input type="url" name="lien" placeholder="https://…" /></label>
         </div>
+        ${blocPhoto()}
         <div class="m-actions"><button class="m-btn primary" type="submit" data-publier="1">${ic('check')}Publier</button><button class="m-btn" type="submit" data-publier="0">Enregistrer en brouillon</button>${edition ? '<button class="m-btn" type="button" id="b-annuler">Annuler</button>' : ''}</div>
       </form>
     </section>
@@ -536,6 +537,7 @@ async function vueEvenements(vue: HTMLElement, edition?: Evenement) {
   if (edition) {
     for (const k of ['titre', 'texte', 'cat', 'debut', 'heure_debut', 'heure_fin', 'lieu', 'adresse', 'prix', 'lien'] as const) el(k).value = edition[k]
     el('fin').value = edition.fin; plusieurs.checked = edition.fin !== edition.debut
+    el('photo_credit').value = edition.photo_credit ?? ''
     if (edition.lat) { el('lat').value = String(edition.lat); el('lon').value = String(edition.lon); $('#geo', vue).textContent = `Position : ${edition.lat.toFixed(5)}, ${edition.lon.toFixed(5)}` }
     f.scrollIntoView({ behavior: 'smooth', block: 'start' })
   } else el('debut').value = auj()
@@ -548,14 +550,16 @@ async function vueEvenements(vue: HTMLElement, edition?: Evenement) {
     $('#geo', vue).innerHTML = `Position : ${esc(c.nom)} · <a href="https://www.openstreetmap.org/?mlat=${c.lat}&mlon=${c.lon}#map=18/${c.lat}/${c.lon}" target="_blank" rel="noopener">vérifier sur la carte</a>`
   }
   const annuler = $('#b-annuler', vue); if (annuler) annuler.onclick = () => vueEvenements(vue)
+  const ph = brancherPhoto(vue, edition?.photo ?? '', edition?.titre ?? 'cet événement')
   f.onsubmit = async ev => {
     ev.preventDefault()
     const publie = (ev.submitter as HTMLButtonElement | null)?.dataset.publier !== '0'
+    if (!ph.verifier()) return
     if (!el('lat').value) { statut('Indiquez où a lieu l’événement : choisissez un lieu de la commune, ou une adresse dans les suggestions.'); el('adresse').focus(); return }
     const fd = new FormData(f)
     const v = (k: string) => String(fd.get(k) ?? '').trim()
     const body = { titre: v('titre'), texte: v('texte'), cat: v('cat'), debut: v('debut'), fin: plusieurs.checked ? v('fin') : v('debut'), heure_debut: v('heure_debut'), heure_fin: v('heure_fin'),
-      lieu: v('lieu'), adresse: v('adresse'), lat: Number(v('lat')), lon: Number(v('lon')), prix: v('prix'), lien: v('lien'), publie }
+      lieu: v('lieu'), adresse: v('adresse'), lat: Number(v('lat')), lon: Number(v('lon')), prix: v('prix'), lien: v('lien'), publie, ...ph.champs(v('photo_credit')) }
     try {
       await api(`/communes/${commune.slug}/evenements${edition?.id ? '/' + edition.id : ''}`, { method: edition?.id ? 'PUT' : 'POST', body })
       statut(publie ? `« ${body.titre} » est publié : visible dans une minute au plus.` : `« ${body.titre} » est enregistré en brouillon.`)
@@ -675,7 +679,7 @@ async function photoJpeg(fichier: File): Promise<string> {
 const horairesClairs = (h: string) => h.replace(/\b(Mo|Tu|We|Th|Fr|Sa|Su|PH)\b/g, d => ({ Mo: 'lun.', Tu: 'mar.', We: 'mer.', Th: 'jeu.', Fr: 'ven.', Sa: 'sam.', Su: 'dim.', PH: 'jours fériés' }[d]!))
   .replace(/\boff\b/g, 'fermé').replace(/24\/7/, '24 h/24, 7 j/7').replace(/,(?=\d)/g, ', ').split(/\s*;\s*/).filter(Boolean).join(' ; ')
 
-/** Bloc photo des fiches (lieu ajouté par la mairie, lieu corrigé) : aperçu, envoi, crédit, confirmation des droits. */
+/** Bloc photo des fiches (lieu ajouté par la mairie, lieu corrigé, événement) : aperçu, envoi, crédit, confirmation des droits. */
 function blocPhoto() {
   const de = /^[aeiouyhàâéèêëîïôöûü]/i.test(ctx.nom) ? 'd’' : 'de '
   return `<fieldset><legend>Photo <small>(facultatif)</small></legend>

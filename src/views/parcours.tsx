@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { addDays, distance, fmtHM, type Evenement, type Network, type Parcours, type Poi, type Pois } from '../net'
 import { EvtRow } from './evenements'
 import { PoiBadge } from '../poiIcons'
-import { Header, Icon } from '../ui'
+import { DistanceVous, Header, Icon } from '../ui'
 import { contenusUrl } from '../tenant'
 import { PlaceCard } from './explore'
 
@@ -151,8 +151,8 @@ function Profil({ p }: { p: Parcours }) {
   )
 }
 
-export function ParcoursView({ net, p, pois, onPoi, now, onBack, onPlace, evenements, onEvenement, onGo, onFrom }: {
-  net: Network; p: Parcours; pois: Pois | null; onPoi: (x: Poi) => void; now: { date: string; sec: number }; onBack: () => void; onPlace: (i: number) => void
+export function ParcoursView({ net, p, pois, onPoi, now, pos, onBack, onPlace, evenements, onEvenement, onGo, onFrom }: {
+  net: Network; p: Parcours; pois: Pois | null; onPoi: (x: Poi) => void; now: { date: string; sec: number }; pos: { lat: number; lon: number; simulated: boolean }; onBack: () => void; onPlace: (i: number) => void
   evenements: Evenement[]; onEvenement: (id: string) => void
   /** itinéraire vers un point / depuis un point */
   onGo: (l: { lat: number; lon: number; name: string }) => void; onFrom: (l: { lat: number; lon: number; name: string }) => void
@@ -181,6 +181,7 @@ export function ParcoursView({ net, p, pois, onPoi, now, onBack, onPlace, evenem
     <div class="sheet-body">
       <Header title={p.nom} onBack={onBack} sub={<>{USAGE[p.usage]}{p.forme !== 'simple' ? ` · ${p.forme}` : ''}{auteur(p)}</>} />
       {p.photos && p.photos.length > 0 && <Galerie p={p} />}
+      <DistanceVous pos={pos} lon={p.coords[0][0]} lat={p.coords[0][1]} depart />
       {sansTrace ? <p class="notice"><Icon name="info" size={16} /> Le tracé de cette balade n’est pas publié : seul son point de départ est connu{p.lien ? ', le détail est sur le site de l’office de tourisme' : ''}.</p> : <>
       <dl class="parcours-chiffres">
         <div><dt>Distance</dt><dd>{km(p.metres)}</dd></div>

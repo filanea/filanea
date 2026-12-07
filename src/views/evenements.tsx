@@ -4,7 +4,8 @@ import { addDays, distance, fmtHM, inWindow, type Evenement, type Network, type 
 import { lieuDeLEvenement } from './lieu'
 import { normalize } from '../search'
 import { PERIODES, type Periode, type Salle } from '../agenda'
-import { Bloc, Header, Icon } from '../ui'
+import { Bloc, DistanceVous, Header, Icon } from '../ui'
+import { contenusUrl } from '../tenant'
 import { PlaceCard } from './explore'
 
 const heure = (h: string) => h.replace(':', ' h ').replace(/ h 00$/, ' h')
@@ -57,14 +58,15 @@ export function EvenementsList({ evts, tous, today, onOpen, periode, setPeriode 
 }
 
 /** Lieu d'événements qui n'est pas sur la carte des lieux : ce qui s'y passe, arrêts proches, comment y aller. */
-export function SalleView({ net, salle, now, onBack, onPlace, onEvenement, onGo }: {
-  net: Network; salle: Salle; now: { date: string; sec: number }; onBack: () => void; onPlace: (i: number) => void; onEvenement: (id: string) => void
+export function SalleView({ net, salle, now, pos, onBack, onPlace, onEvenement, onGo }: {
+  net: Network; salle: Salle; now: { date: string; sec: number }; pos: { lat: number; lon: number; simulated: boolean }; onBack: () => void; onPlace: (i: number) => void; onEvenement: (id: string) => void
   onGo: (l: { lat: number; lon: number; name: string }) => void
 }) {
   const stops = useMemo(() => net.places.map(p => ({ i: p.i, d: distance(p.lat, p.lon, salle.lat, salle.lon) })).filter(s => s.d <= 500).sort((a, b) => a.d - b.d).slice(0, 3), [net, salle])
   return (
     <div class="sheet-body">
       <Header title={salle.nom} onBack={onBack} sub={salle.adresse && normalize(salle.adresse) !== normalize(salle.nom) ? salle.adresse : 'Lieu d’événements'} />
+      <DistanceVous pos={pos} lat={salle.lat} lon={salle.lon} />
       <button class="btn primary evt-go" onClick={() => onGo({ lat: salle.lat, lon: salle.lon, name: salle.nom })}><Icon name="route" size={18} /> Comment y aller</button>
       <section>
         <h3 class="section-title"><Icon name="calendar" size={16} /> Ici prochainement</h3>
@@ -78,7 +80,7 @@ export function SalleView({ net, salle, now, onBack, onPlace, onEvenement, onGo 
   )
 }
 
-export function EvenementView({ net, e, now, onBack, onPlace, onGo, pois, onPoi }: { net: Network; e: Evenement; now: { date: string; sec: number }; onBack: () => void; onPlace: (i: number) => void; onGo: (e: Evenement) => void; pois: Pois | null; onPoi: (i: number) => void }) {
+export function EvenementView({ net, e, now, pos, onBack, onPlace, onGo, pois, onPoi }: { net: Network; e: Evenement; now: { date: string; sec: number }; pos: { lat: number; lon: number; simulated: boolean }; onBack: () => void; onPlace: (i: number) => void; onGo: (e: Evenement) => void; pois: Pois | null; onPoi: (i: number) => void }) {
   const lieu = useMemo(() => lieuDeLEvenement(e, pois), [e, pois])
   const stops = useMemo(() => net.places.map(p => ({ i: p.i, d: distance(p.lat, p.lon, e.lat, e.lon) })).filter(s => s.d <= 500).sort((a, b) => a.d - b.d).slice(0, 3), [net, e])
   // départs affichés : ceux du jour de l'événement, une heure avant son début (sinon, ceux d'aujourd'hui)
@@ -87,9 +89,13 @@ export function EvenementView({ net, e, now, onBack, onPlace, onGo, pois, onPoi 
   return (
     <div class="sheet-body">
       <Header title={e.titre} onBack={onBack} sub={<>{e.cat_label}{e.commune_nom ? ` · ${e.commune_nom}` : ''}</>} />
+      {e.photo
+        ? <figure class="lieu-photo"><img src={contenusUrl(`photos/${e.photo}`)} alt="" loading="lazy" />{e.photo_credit && <figcaption>Photo : {e.photo_credit}</figcaption>}</figure>
+        : lieu?.photo && <figure class="lieu-photo"><img src={lieu.photo} alt="" loading="lazy" /><figcaption>Le lieu : {lieu.name}{lieu.photoCredit ? ` · photo : ${lieu.photoCredit}` : ''}</figcaption></figure>}
       <p class="evt-quand"><Icon name="calendar" size={18} /><strong>{quand(e, now.date)}</strong></p>
       <p class="evt-lieu"><Icon name="pin" size={18} /><span>{lieu ? <button class="link evt-lieu-lien" onClick={() => onPoi(lieu.i)}><strong>{e.lieu}</strong></button> : <strong>{e.lieu}</strong>}{e.adresse && normalize(e.adresse) !== normalize(e.lieu) && <span class="muted"> · {e.adresse}</span>}</span></p>
       {e.prix && <p class="evt-lieu"><Icon name="ticket" size={18} /><span>{e.prix}</span></p>}
+      <DistanceVous pos={pos} lat={e.lat} lon={e.lon} />
       <button class="btn primary evt-go" onClick={() => onGo(e)}><Icon name="route" size={18} /> Comment y aller</button>
       {e.texte && <p class="evt-texte">{e.texte}</p>}
       {e.lien && <p><a href={e.lien} target="_blank" rel="noopener" class="link">Plus d’informations <Icon name="external" size={14} /><span class="sr-only"> (nouvel onglet)</span></a></p>}
