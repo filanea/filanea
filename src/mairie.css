@@ -203,3 +203,12 @@ pre.m-code { background: #14201f; color: #e6efed; padding: 14px; border-radius: 
 .m-sugg [role=option] { padding: 10px 14px; cursor: pointer; font-size: 15px; }
 .m-sugg [role=option] span { color: var(--muted); font-size: 13px; }
 .m-sugg [role=option]:hover, .m-sugg [role=option][aria-selected=true] { background: var(--brand-soft); }
+
+/* correction d'un lieu : carte, photo, alerte des corrections orphelines */
+.c-carte { height: 300px; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); margin: 6px 0 10px; }
+.c-origine { width: 12px; height: 12px; border-radius: 50%; background: #9aa3b5; border: 2px solid #fff; box-shadow: 0 0 0 1px #9aa3b5; }
+.c-pos-actions { align-self: end; }
+.c-photo-vue { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+.c-photo-vue img { max-width: 260px; max-height: 180px; border-radius: 10px; object-fit: cover; }
+.m-alerte { border-left: 4px solid var(--warn); }
+.m-alerte h3 { margin: 0 0 6px; font-size: 17px; }

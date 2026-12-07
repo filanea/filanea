@@ -271,6 +271,8 @@ export interface Poi {
   hours?: string; phone?: string; web?: string; access?: 'yes' | 'limited' | 'no'
   /** annuaire public qui a fourni ou complété la fiche ('sp' Service-Public.fr, 'edu' éducation, 'finess' santé) */
   src?: string
+  /** fiche complétée ou corrigée par la mairie (espace mairie) : nom de la commune, description, photo et son crédit */
+  mairie?: string; desc?: string; photo?: string; photoCredit?: string
 }
 /** Nom affiché de chaque annuaire public (pipeline/lieux_publics.py). */
 export const POI_SOURCES: Record<string, string> = { sp: 'Service-Public.fr', edu: 'Annuaire de l’éducation', finess: 'FINESS (ministère de la Santé)' }
@@ -284,11 +286,16 @@ export async function loadPois(): Promise<Pois | null> {
     if (!Array.isArray(d?.pois)) return null
     // lieux masqués par une mairie (clé nom|lat|lon, nom d'origine si le nom affiché a été précisé) et lieux qu'elle a ajoutés
     const masques = new Set(extra.masques.map(m => m.cle))
-    const osm = d.pois.filter(([name, , , , lat, lon, x]: any[]) => !masques.has(`${x?.n ?? name}|${lat.toFixed(5)}|${lon.toFixed(5)}`))
+    const cle = ([name, , , , lat, lon, x]: any[]) => `${x?.n ?? name}|${lat.toFixed(5)}|${lon.toFixed(5)}`
+    const osm = d.pois.filter((p: any[]) => !masques.has(cle(p)))
     const cats: PoiCategory[] = d.categories
-    const pois: Poi[] = osm.map(([name, cat, type, commune, lat, lon, x]: any[], i: number) => ({
-      i, name, cat, type, commune, lat, lon, hours: x?.h, phone: x?.t, web: x?.w, access: x?.a, src: x?.s,
-    }))
+    const corr = new Map(extra.corrections.map(c => [c.cle, c]))
+    const pois: Poi[] = osm.map((p: any[], i: number) => {
+      const [name, cat, type, commune, lat, lon, x] = p
+      const poi: Poi = { i, name, cat, type, commune, lat, lon, hours: x?.h, phone: x?.t, web: x?.w, access: x?.a, src: x?.s }
+      const c = corr.get(cle(p))
+      return c ? appliquerCorrection(poi, c, cats) : poi
+    })
     for (const a of extra.ajouts) {
       pois.push({ i: pois.length, name: a.nom, cat: a.cat, type: cats.find(c => c.id === a.cat)?.label ?? a.cat, commune: a.commune_nom ?? '',
         lat: a.lat, lon: a.lon, hours: a.horaires || undefined, phone: a.tel || undefined, web: a.web || undefined })
@@ -297,20 +304,38 @@ export async function loadPois(): Promise<Pois | null> {
   } catch { return null }
 }
 
+/** Fiche d'un lieu corrigée par sa mairie : les champs qu'elle a changés remplacent ceux d'OpenStreetMap. */
+export function appliquerCorrection(poi: Poi, c: CorrectionLieu, cats: PoiCategory[]): Poi {
+  const p = { ...poi, mairie: c.commune_nom || c.commune }
+  if (c.nom) p.name = c.nom
+  if (c.cat) { p.cat = c.cat; p.type = cats.find(k => k.id === c.cat)?.label ?? c.cat }
+  if (c.lat != null && c.lon != null) { p.lat = c.lat; p.lon = c.lon }
+  if (c.horaires != null) p.hours = c.horaires || undefined
+  if (c.tel != null) p.phone = c.tel || undefined
+  if (c.web != null) p.web = c.web || undefined
+  if (c.description) p.desc = c.description
+  if (c.photo) { p.photo = contenusUrl(`photos/${c.photo}`); p.photoCredit = c.photo_credit }
+  return p
+}
+
 // ------------------------------------------------------------------ contenus des mairies (espace mairie)
 
 export interface MairieMessage {
   id: string; commune: string; commune_nom: string; titre: string; texte: string; debut: string; fin: string
   gravite: 'info' | 'perturbation'; lignes: string[]; arrets: string[]; lien: string
 }
-interface LieuxMairie { ajouts: { nom: string; cat: string; lat: number; lon: number; horaires: string; tel: string; web: string; commune: string; commune_nom?: string }[]; masques: { commune: string; cle: string }[] }
+/** Correction d'un lieu OpenStreetMap par une mairie : seuls les champs changés (ODbL, ADR-032). */
+export interface CorrectionLieu { commune: string; commune_nom?: string; cle: string; nom?: string; cat?: string; lat?: number; lon?: number
+  horaires?: string; tel?: string; web?: string; description?: string; photo?: string; photo_credit?: string }
+interface LieuxMairie { ajouts: { nom: string; cat: string; lat: number; lon: number; horaires: string; tel: string; web: string; commune: string; commune_nom?: string }[]
+  masques: { commune: string; cle: string }[]; corrections: CorrectionLieu[] }
 
 async function loadLieuxMairie(): Promise<LieuxMairie> {
   try {
     const r = await fetch(contenusUrl('lieux.json'), { cache: 'no-cache' })
-    if (r.ok) { const d = await r.json(); return { ajouts: d.ajouts ?? [], masques: d.masques ?? [] } }
+    if (r.ok) { const d = await r.json(); return { ajouts: d.ajouts ?? [], masques: d.masques ?? [], corrections: d.corrections ?? [] } }
   } catch { /* pas de contenu publié */ }
-  return { ajouts: [], masques: [] }
+  return { ajouts: [], masques: [], corrections: [] }
 }
 
 let messagesOnce: Promise<MairieMessage[]> | null = null

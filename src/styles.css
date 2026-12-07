@@ -241,6 +241,10 @@ input:focus, select:focus { border-color: var(--brand); outline: none; backgroun
 .swatch-transports { background: var(--brand); }
 .legend-trait { width: 24px; height: 6px; border-radius: 3px; flex: none; }
 /* fiche lieu */
+.lieu-photo { margin: 0 0 14px; }
+.lieu-photo img { display: block; width: 100%; max-height: 220px; object-fit: cover; border-radius: 12px; background: var(--surface-2, #eef0f6); }
+.lieu-photo figcaption { font-size: 12px; color: var(--muted); margin-top: 4px; }
+.lieu-desc { margin: 0 0 14px; line-height: 1.5; }
 .lieu-tete { display: flex; align-items: center; gap: 10px; margin: 4px 0 14px; }
 .lieu-cat { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
 .lieu-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }

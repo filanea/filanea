@@ -23,6 +23,7 @@ Configuration (variables d'environnement) :
 
 Usage : python3 -I mairie/serveur.py
 """
+import base64
 import collections
 import datetime as dt
 import hashlib
@@ -100,6 +101,7 @@ def init_db():
           CREATE TABLE IF NOT EXISTS parcours (id TEXT PRIMARY KEY, commune TEXT, data TEXT, cree TEXT, modifie TEXT, auteur TEXT);
           CREATE TABLE IF NOT EXISTS evenements (id TEXT PRIMARY KEY, commune TEXT, data TEXT, cree TEXT, modifie TEXT, auteur TEXT);
           CREATE TABLE IF NOT EXISTS masques (commune TEXT, cle TEXT, PRIMARY KEY (commune, cle));
+          CREATE TABLE IF NOT EXISTS corrections (commune TEXT, cle TEXT, data TEXT, modifie TEXT, auteur TEXT, PRIMARY KEY (commune, cle));
           CREATE TABLE IF NOT EXISTS choix_imports (commune TEXT, type TEXT, id TEXT, choix TEXT, modifie TEXT, auteur TEXT, PRIMARY KEY (commune, type, id));
           CREATE TABLE IF NOT EXISTS signalements (ts TEXT, commune TEXT, type TEXT, id TEXT, titre TEXT, source TEXT, texte TEXT, email TEXT);
           CREATE TABLE IF NOT EXISTS journal (ts TEXT, email TEXT, action TEXT, details TEXT);
@@ -232,6 +234,7 @@ def publier(territoire):
         ajouts = [dict(json.loads(r["data"]), id=r["id"], commune=r["commune"]) for r in c.execute(f"SELECT * FROM lieux WHERE commune IN ({q})", slugs)]
         parcours = [dict(json.loads(r["data"]), id=r["id"], commune=r["commune"]) for r in c.execute(f"SELECT * FROM parcours WHERE commune IN ({q}) ORDER BY json_extract(data,'$.nom')", slugs)]
         masques = [dict(commune=r["commune"], cle=r["cle"]) for r in c.execute(f"SELECT * FROM masques WHERE commune IN ({q})", slugs)]
+        corrections = [dict(json.loads(r["data"]), commune=r["commune"], cle=r["cle"]) for r in c.execute(f"SELECT * FROM corrections WHERE commune IN ({q})", slugs)]
         evts = [dict(json.loads(r["data"]), id=r["id"], commune=r["commune"]) for r in c.execute(f"SELECT * FROM evenements WHERE commune IN ({q})", slugs)]
         choix = [dict(r) for r in c.execute(f"SELECT commune, type, id, choix FROM choix_imports WHERE commune IN ({q})", slugs)]
     # contenus repris des offices de tourisme et d'OpenStreetMap : masqués par la mairie (l'application les retire),
@@ -269,7 +272,20 @@ def publier(territoire):
         ecrire_texte(os.path.join(CONTENUS_DIR, territoire, f"agenda-{s_}.ics"),
                      ical([e for e in evts if e["commune"] == s_], f"Agenda {'d’' if nom[:1].lower() in 'aeiouyhéèêâîô' else 'de '}{nom}", ORIGIN, territoire, s_))
     ecrire_json(os.path.join(CONTENUS_DIR, territoire, "messages.json"), {"version": 1, "generated_at": gen, "messages": msgs})
-    ecrire_json(os.path.join(CONTENUS_DIR, territoire, "lieux.json"), {"version": 1, "generated_at": gen, "ajouts": ajouts, "masques": masques})
+    # corrections des lieux OpenStreetMap (ODbL, ADR-032) : seuls les champs changés, réappliqués à chaque mise à jour par la clé du lieu
+    for x in corrections:
+        x["commune_nom"] = noms.get(x["commune"], x["commune"])
+        x.pop("photo_droits", None)
+    ecrire_json(os.path.join(CONTENUS_DIR, territoire, "lieux.json"), {"version": 1, "generated_at": gen, "ajouts": ajouts, "masques": masques, "corrections": corrections})
+    # photos qui ne servent plus (correction annulée, photo remplacée) : retirées après une heure
+    # (une photo envoyée attend l'enregistrement de sa fiche)
+    dossier = os.path.join(CONTENUS_DIR, territoire, "photos")
+    if os.path.isdir(dossier):
+        gardees = {x["photo"] for x in corrections if x.get("photo")}
+        for nom_ in os.listdir(dossier):
+            p_ = os.path.join(dossier, nom_)
+            if nom_ not in gardees and time.time() - os.path.getmtime(p_) > 3600:
+                os.remove(p_)
     ecrire_json(os.path.join(CONTENUS_DIR, territoire, "parcours.json"), {"version": 1, "generated_at": gen, "parcours": parcours})
     ecrire_json(os.path.join(CONTENUS_DIR, territoire, "imports.json"), {"version": 1, "generated_at": gen, "masques": masques_imports})
 
@@ -371,6 +387,64 @@ def valider_lieu(d, ctx):
     return {"nom": texte(d, "nom", 90), "cat": cat, "lat": round(lat, 6), "lon": round(lon, 6),
             "adresse": texte(d, "adresse", 160, requis=False), "horaires": texte(d, "horaires", 200, requis=False),
             "tel": texte(d, "tel", 30, requis=False), "web": lien(d, "web")}
+
+
+CORRIGEABLES = ("nom", "cat", "lat", "lon", "horaires", "tel", "web", "description", "photo")
+DEPLACEMENT_MAX_M = 1500
+PHOTO_MAX = 600 * 1024
+
+
+def valider_correction(d, origine, photos_dir):
+    """Correction d'un lieu OpenStreetMap : on ne garde que ce qui diffère de la fiche d'origine."""
+    cat = d.get("cat")
+    if cat not in CATEGORIES:
+        raise Refus(400, "catégorie inconnue")
+    try:
+        lat, lon = round(float(d.get("lat")), 6), round(float(d.get("lon")), 6)
+    except (TypeError, ValueError):
+        raise Refus(400, "position invalide")
+    if metres((origine["lon"], origine["lat"]), (lon, lat)) > DEPLACEMENT_MAX_M:
+        raise Refus(400, "le lieu ne peut être déplacé que de 1,5 km : s'il est ailleurs, masquez-le et ajoutez-le à sa bonne adresse")
+    photo = d.get("photo") or ""
+    if photo and (not re.fullmatch(r"[0-9a-f]{16}\.jpg", photo) or not os.path.exists(os.path.join(photos_dir, photo))):
+        raise Refus(400, "photo introuvable : envoyez-la de nouveau")
+    v = {"nom": texte(d, "nom", 90), "cat": cat, "lat": lat, "lon": lon, "horaires": texte(d, "horaires", 200, requis=False),
+         "tel": texte(d, "tel", 30, requis=False), "web": lien(d, "web"), "description": texte(d, "description", 300, requis=False), "photo": photo}
+    avant = {"nom": origine["nom"], "cat": origine["cat"], "lat": round(origine["lat"], 6), "lon": round(origine["lon"], 6),
+             "horaires": origine.get("horaires", ""), "tel": origine.get("tel", ""), "web": origine.get("web", ""), "description": "", "photo": ""}
+    # une position à moins de 2 m de l'origine n'est pas un déplacement
+    if metres((avant["lon"], avant["lat"]), (lon, lat)) < 2:
+        v["lat"], v["lon"] = avant["lat"], avant["lon"]
+    return {k: v[k] for k in CORRIGEABLES if v[k] != avant[k]}
+
+
+def jpeg_nettoye(b):
+    """JPEG vérifié (dimensions lues dans l'en-tête) et débarrassé de ses métadonnées (EXIF, position GPS, commentaires)."""
+    if b[:2] != b"\xff\xd8":
+        raise Refus(400, "la photo doit être au format JPEG")
+    out, i, taille = bytearray(b"\xff\xd8"), 2, None
+    while i + 4 <= len(b):
+        if b[i] != 0xFF:
+            raise Refus(400, "photo illisible")
+        m = b[i + 1]
+        if m == 0xFF:
+            i += 1
+            continue
+        n = int.from_bytes(b[i + 2:i + 4], "big")
+        seg = b[i:i + 2 + n]
+        if 0xC0 <= m <= 0xCF and m not in (0xC4, 0xC8, 0xCC):
+            taille = (int.from_bytes(b[i + 7:i + 9], "big"), int.from_bytes(b[i + 5:i + 7], "big"))  # largeur, hauteur
+        if m == 0xDA:  # début des données de l'image : le reste est copié tel quel
+            out += b[i:]
+            break
+        if not (0xE1 <= m <= 0xEF or m == 0xFE):  # APP1…APP15 (EXIF, XMP…) et commentaires écartés
+            out += seg
+        i += 2 + n
+    else:
+        raise Refus(400, "photo incomplète")
+    if not taille or not (200 <= min(taille) and max(taille) <= 2400):
+        raise Refus(400, "photo trop petite ou trop grande (200 à 2 400 pixels de côté)")
+    return bytes(out)
 
 
 # ------------------------------------------------------------------ événements
@@ -596,8 +670,9 @@ def contexte(slug):
     lignes = [{"code": r["short"], "nom": r["long"], "couleur": r["color"], "texte": r["text"]} for r in w.get("routes", [])]
     arrets = sorted({s["name"] for s in w.get("stops", [])} | set(e.get("poles", [])))
     # clé de masquage : nom d'origine du lieu (« Crèche »), même s'il est affiché précisé par sa commune (« Crèche, Annonay »)
-    osm = [{"cle": cle_lieu((p[6] if len(p) > 6 else {}).get("n") or p[0], p[4], p[5]), "nom": p[0], "cat": p[1], "type": p[2], "lat": p[4], "lon": p[5]}
-           for p in pois.get("pois", []) if p[3] == e["nom"]]
+    osm = [{"cle": cle_lieu((p[6] if len(p) > 6 else {}).get("n") or p[0], p[4], p[5]), "nom": p[0], "cat": p[1], "type": p[2], "lat": p[4], "lon": p[5],
+            "horaires": (p[6] if len(p) > 6 else {}).get("h", ""), "tel": (p[6] if len(p) > 6 else {}).get("t", ""), "web": (p[6] if len(p) > 6 else {}).get("w", "")}
+           for p in pois.get("pois", []) if p[3] == (e.get("commune_osm") or e["nom"])]
     # « commune_ban » : nom de la commune pour la Base adresse nationale (peut différer du nom affiché de la commune)
     return {"slug": slug, "nom": e["nom"], "commune_ban": e.get("commune_osm") or e["nom"], "territoire": t, "reseau": net.get("tenant", {}).get("name", t),
             "bbox": net.get("tenant", {}).get("bbox", [-180, -90, 180, 90]), "center": net.get("tenant", {}).get("center"),
@@ -771,7 +846,7 @@ def limiter(cle, n, secondes):
 
 # ------------------------------------------------------------------ HTTP
 
-ROUTES = re.compile(r"^/api/mairie/communes/([a-z0-9-]+)/(contexte|messages|lieux|masques|stats|parcours|trace|evenements|imports|signalements)(?:/([A-Za-z0-9_-]{6,40}))?$")
+ROUTES = re.compile(r"^/api/mairie/communes/([a-z0-9-]+)/(contexte|messages|lieux|masques|corrections|photos|stats|parcours|trace|evenements|imports|signalements)(?:/([A-Za-z0-9_-]{6,40}))?$")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -793,9 +868,9 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(corps)
 
-    def corps(self):
+    def corps(self, maxi=MAX_CORPS):
         n = int(self.headers.get("Content-Length") or 0)
-        if n > MAX_CORPS:
+        if n > maxi:
             raise Refus(413, "requête trop grosse")
         if n and "application/json" not in (self.headers.get("Content-Type") or ""):
             raise Refus(415, "JSON attendu")
@@ -927,8 +1002,12 @@ class Handler(BaseHTTPRequestHandler):
                 with db() as c:
                     ajouts = [dict(json.loads(r["data"]), id=r["id"]) for r in c.execute("SELECT * FROM lieux WHERE commune=? ORDER BY modifie DESC", (slug,))]
                     masques = {r["cle"] for r in c.execute("SELECT cle FROM masques WHERE commune=?", (slug,))}
-                osm = [dict(p, masque=p["cle"] in masques) for p in ctx["osm"]]
-                return self.envoyer(200, {"ajouts": ajouts, "osm": osm})
+                    corr = {r["cle"]: dict(json.loads(r["data"]), modifie=r["modifie"]) for r in c.execute("SELECT * FROM corrections WHERE commune=?", (slug,))}
+                osm = [dict(p, masque=p["cle"] in masques, correction=corr.get(p["cle"])) for p in ctx["osm"]]
+                # corrections dont le lieu d'origine a disparu des données (fermé, renommé ou déplacé dans OpenStreetMap)
+                connus = {p["cle"] for p in ctx["osm"]}
+                orphelines = [dict(v, cle=k) for k, v in corr.items() if k not in connus]
+                return self.envoyer(200, {"ajouts": ajouts, "osm": osm, "orphelines": orphelines})
             if methode in ("POST", "PUT"):
                 doc = valider_lieu(self.corps(), ctx)
                 with LOCK, db() as c:
@@ -1031,6 +1110,52 @@ class Handler(BaseHTTPRequestHandler):
                 journal(c, a["email"], f"{typ} repris : erreur signalée", f"{slug} {ident_}")
             envoyer_signalement(ctx["nom"], a["email"], typ, x, msg_)
             return self.envoyer(200, {"ok": True})
+        if quoi == "corrections" and methode == "POST":
+            d = self.corps()
+            cle = texte(d, "cle", 200)
+            with LOCK, db() as c:
+                if d.get("annuler"):
+                    c.execute("DELETE FROM corrections WHERE commune=? AND cle=?", (slug, cle))
+                    journal(c, a["email"], "lieu OSM : correction annulée", f"{slug} {cle}")
+                else:
+                    origine = next((p for p in ctx["osm"] if p["cle"] == cle), None)
+                    if not origine:
+                        raise Refus(400, "lieu OpenStreetMap inconnu")
+                    doc = valider_correction(d, origine, os.path.join(CONTENUS_DIR, t, "photos"))
+                    if doc.get("photo"):
+                        if not d.get("photo_droits"):
+                            raise Refus(400, "confirmez que la mairie a le droit de publier cette photo")
+                        ancien = c.execute("SELECT data FROM corrections WHERE commune=? AND cle=?", (slug, cle)).fetchone()
+                        ancien = json.loads(ancien["data"]) if ancien else {}
+                        doc["photo_droits"] = ancien.get("photo_droits") if ancien.get("photo") == doc["photo"] else {"email": a["email"], "date": now}
+                        doc["photo_credit"] = texte(d, "photo_credit", 80, requis=False) or f"Mairie {'d’' if ctx['nom'][:1].lower() in 'aeiouyhéèêâîô' else 'de '}{ctx['nom']}"
+                    if doc:
+                        c.execute("INSERT OR REPLACE INTO corrections VALUES (?,?,?,?,?)", (slug, cle, json.dumps(doc, ensure_ascii=False), now, a["email"]))
+                    else:
+                        c.execute("DELETE FROM corrections WHERE commune=? AND cle=?", (slug, cle))
+                    journal(c, a["email"], "lieu OSM corrigé", f"{slug} {cle} {','.join(sorted(doc))}")
+            publier(t)
+            return self.envoyer(200, {"ok": True})
+        if quoi == "photos" and methode == "POST":
+            limiter("photo:" + a["email"], 30, 3600)
+            d = self.corps(PHOTO_MAX * 4 // 3 + 4096)
+            m_ = re.fullmatch(r"data:image/jpeg;base64,([A-Za-z0-9+/=]+)", d.get("image") or "")
+            if not m_:
+                raise Refus(400, "photo JPEG attendue")
+            try:
+                brut = base64.b64decode(m_.group(1), validate=True)
+            except ValueError:
+                raise Refus(400, "photo illisible")
+            if len(brut) > PHOTO_MAX:
+                raise Refus(413, "photo trop lourde (600 Ko au plus)")
+            propre = jpeg_nettoye(brut)
+            nom_ = hashlib.sha1(propre).hexdigest()[:16] + ".jpg"
+            dossier = os.path.join(CONTENUS_DIR, t, "photos")
+            os.makedirs(dossier, exist_ok=True)
+            with open(os.path.join(dossier, nom_ + ".tmp"), "wb") as fh:
+                fh.write(propre)
+            os.replace(os.path.join(dossier, nom_ + ".tmp"), os.path.join(dossier, nom_))
+            return self.envoyer(200, {"ok": True, "photo": nom_})
         if quoi == "masques" and methode == "POST":
             d = self.corps()
             cle = texte(d, "cle", 200)
