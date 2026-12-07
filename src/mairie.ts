@@ -43,6 +43,8 @@ const ICONES: Record<string, string> = {
   info: 'M12 16v-4m0-4h.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
   agenda: 'M8 3v4m8-4v4M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm3 8h2m4 0h2m-8 4h2',
 }
+// application des voyageurs, sur le territoire de la commune choisie
+const appliHref = () => `./?reseau=${encodeURIComponent(commune.territoire)}`
 const ic = (n: string, cls = '') => `<svg class="ic${cls ? ' ' + cls : ''}" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONES[n]}"/></svg>`
 const vide = (n: string, t: string) => `<div class="m-empty">${ic(n, 'lg')}<span>${t}</span></div>`
 
@@ -121,10 +123,12 @@ async function demarrer() {
   commune = moi.communes.find(c => c.slug === choix) ?? moi.communes[0]
   compteEl.innerHTML = `
     ${moi.communes.length > 1 ? `<label><span class="m-sr">Commune</span><select id="m-commune">${moi.communes.map(c => `<option value="${c.slug}"${c.slug === commune.slug ? ' selected' : ''}>${esc(c.nom)}</option>`).join('')}</select></label>` : ''}
-    <span class="m-avatar" aria-hidden="true">${esc((moi.nom || moi.email).replace(/^(mairie|ville|commune)\s+(d'|de\s+|du\s+)?/i, '').slice(0, 1).toUpperCase())}</span><span class="m-email">${esc(moi.email)}</span><button class="m-btn small" id="m-deco">Se déconnecter</button>`
+    <span class="m-avatar" aria-hidden="true">${esc((moi.nom || moi.email).replace(/^(mairie|ville|commune)\s+(d'|de\s+|du\s+)?/i, '').slice(0, 1).toUpperCase())}</span><span class="m-email">${esc(moi.email)}</span>
+    <a class="m-btn small m-voir" id="m-voir" href="${appliHref()}" target="_blank" rel="noopener">${ic('eye')}<span class="m-voir-txt">Voir l'application</span><span class="m-sr"> des voyageurs (nouvel onglet)</span></a>
+    <button class="m-btn small" id="m-deco">Se déconnecter</button>`
   $('#m-deco', compteEl).onclick = async () => { await api('/deconnexion', { body: {} }).catch(() => {}); connexion('Vous êtes déconnecté.') }
   const sel = $<HTMLSelectElement>('#m-commune', compteEl)
-  if (sel) sel.onchange = () => { if (!quitterDessin()) { sel.value = commune.slug; return }; commune = moi.communes.find(c => c.slug === sel.value)!; localStorage.setItem('maillage-mairie-commune', commune.slug); charger() }
+  if (sel) sel.onchange = () => { if (!quitterDessin()) { sel.value = commune.slug; return }; commune = moi.communes.find(c => c.slug === sel.value)!; localStorage.setItem('maillage-mairie-commune', commune.slug); $<HTMLAnchorElement>('#m-voir', compteEl).href = appliHref(); charger() }
   charger()
 }
 
