@@ -1,9 +1,9 @@
 // Fiche d'un lieu de la carte : infos pratiques, ce qui s'y passe, balades qui y passent, arrêts proches, « comment y aller ».
 import { useMemo } from 'preact/hooks'
-import { distance, hoursLabel, POI_SOURCES, type Evenement, type Network, type Parcours, type Poi, type Pois } from '../net'
+import { distance, etatOuverture, hoursLabel, POI_SOURCES, type Evenement, type Network, type Parcours, type Poi, type Pois } from '../net'
 import { normalize } from '../search'
 import { PoiBadge } from '../poiIcons'
-import { Header, Icon } from '../ui'
+import { DistanceVous, Header, Icon } from '../ui'
 import { PlaceCard } from './explore'
 import { EvtRow } from './evenements'
 import { auTrace, resume } from './parcours'
@@ -21,8 +21,8 @@ export function lieuDeLEvenement(e: Evenement, pois: Pois | null): Poi | undefin
   return (pois?.pois ?? []).filter(p => evenementIci(e, p)).sort((a, b) => distance(e.lat, e.lon, a.lat, a.lon) - distance(e.lat, e.lon, b.lat, b.lon))[0]
 }
 
-export function LieuView({ net, poi, pois, evenements, parcours, now, onBack, onGo, onPlace, onEvenement, onParcours }: {
-  net: Network; poi: Poi; pois: Pois; evenements: Evenement[]; parcours: Parcours[]; now: Now
+export function LieuView({ net, poi, pois, evenements, parcours, now, pos, onBack, onGo, onPlace, onEvenement, onParcours }: {
+  net: Network; poi: Poi; pois: Pois; evenements: Evenement[]; parcours: Parcours[]; now: Now; pos: { lat: number; lon: number; simulated: boolean }
   onBack: () => void; onGo: (p: Poi) => void; onPlace: (i: number) => void; onEvenement: (id: string) => void; onParcours: (id: string) => void
 }) {
   const cat = pois.categories.find(c => c.id === poi.cat)
@@ -30,6 +30,7 @@ export function LieuView({ net, poi, pois, evenements, parcours, now, onBack, on
   const balades = useMemo(() => parcours.map(p => ({ p, d: auTrace(p, poi).d })).filter(x => x.d <= 150).sort((a, b) => a.d - b.d).slice(0, 3), [parcours, poi])
   const arrets = useMemo(() => net.places.map(p => ({ i: p.i, d: distance(p.lat, p.lon, poi.lat, poi.lon) })).filter(s => s.d <= 500).sort((a, b) => a.d - b.d).slice(0, 3), [net, poi])
   const heures = poi.hours ? hoursLabel(poi.hours) : []
+  const etat = poi.hours ? etatOuverture(poi.hours, now.date, now.sec) : null
   return (
     <div class="sheet-body lieu">
       <Header title={poi.name} onBack={onBack} sub={<>{poi.type}{poi.commune ? ` · ${poi.commune}` : ''}</>} />
@@ -38,6 +39,8 @@ export function LieuView({ net, poi, pois, evenements, parcours, now, onBack, on
         <PoiBadge cat={poi.cat} color={cat?.color} size={40} />
         <span class="lieu-cat">{cat?.label ?? 'Lieu'}</span>
       </div>
+      {etat && <p class={`lieu-etat ${etat.ouvert ? 'ouvert' : 'ferme'}`}><Icon name="clock" size={18} /><span><strong>{etat.ouvert ? 'Ouvert' : 'Fermé'}</strong>{etat.suite && ` · ${etat.suite}`}</span></p>}
+      <DistanceVous pos={pos} lat={poi.lat} lon={poi.lon} />
       {poi.desc && <p class="lieu-desc">{poi.desc}</p>}
       <div class="lieu-actions">
         <button class="btn primary" onClick={() => onGo(poi)}><Icon name="route" size={18} /> Comment y aller</button>

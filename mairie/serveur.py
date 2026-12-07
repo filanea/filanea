@@ -267,7 +267,8 @@ def publier(territoire):
         parcours += [dict(b, commune=avant[("balade", b["id"])], commune_nom=noms.get(avant[("balade", b["id"])], ""), avant=True)
                      for b in importes(territoire)[1] if ("balade", b["id"]) in avant]
     # événements publiés et pas encore terminés, du plus proche au plus lointain
-    evts = sorted(({k: v for k, v in e.items() if k != "publie"} | {"commune_nom": noms.get(e["commune"], ""), "cat_label": e.get("cat_label") or EVT_CATEGORIES.get(e["cat"], "")}
+    photos_evts = {e["photo"] for e in evts if e.get("photo")}  # brouillons compris : leurs photos restent
+    evts = sorted(({k: v for k, v in e.items() if k not in ("publie", "photo_droits")} | {"commune_nom": noms.get(e["commune"], ""), "cat_label": e.get("cat_label") or EVT_CATEGORIES.get(e["cat"], "")}
                    for e in evts if e["publie"] and e["fin"] >= jour), key=lambda e: (e["debut"], e["heure_debut"] or "00:00", e["titre"]))
     gen = dt.datetime.now(PARIS).isoformat(timespec="seconds")
     ecrire_json(os.path.join(CONTENUS_DIR, territoire, "evenements.json"), {"version": 1, "generated_at": gen, "evenements": evts})
@@ -287,7 +288,7 @@ def publier(territoire):
     # (une photo envoyée attend l'enregistrement de sa fiche)
     dossier = os.path.join(CONTENUS_DIR, territoire, "photos")
     if os.path.isdir(dossier):
-        gardees = {x["photo"] for x in corrections + ajouts if x.get("photo")} | photos_parcours_
+        gardees = {x["photo"] for x in corrections + ajouts if x.get("photo")} | photos_parcours_ | photos_evts
         for nom_ in os.listdir(dossier):
             p_ = os.path.join(dossier, nom_)
             if nom_ not in gardees and time.time() - os.path.getmtime(p_) > 3600:
@@ -582,7 +583,7 @@ def heure(d, k):
     return v
 
 
-def valider_evenement(d, ctx):
+def valider_evenement(d, ctx, photos_dir=None):
     cat = d.get("cat")
     if cat not in EVT_CATEGORIES:
         raise Refus(400, "catégorie inconnue")
@@ -605,10 +606,13 @@ def valider_evenement(d, ctx):
     except (TypeError, ValueError):
         raise Refus(400, "indiquez où a lieu l'événement")
     point([lon, lat], ctx)
-    return {"titre": texte(d, "titre", 90), "texte": texte(d, "texte", 600, requis=False), "cat": cat,
+    doc = {"titre": texte(d, "titre", 90), "texte": texte(d, "texte", 600, requis=False), "cat": cat,
             "debut": debut, "fin": fin, "heure_debut": h_debut, "heure_fin": h_fin,
             "lieu": texte(d, "lieu", 90), "adresse": texte(d, "adresse", 160, requis=False), "lat": round(lat, 6), "lon": round(lon, 6),
             "prix": texte(d, "prix", 60, requis=False), "lien": lien(d, "lien"), "publie": publie}
+    # photo facultative, envoyée avant par la route photos (comme celle d'un lieu) ; absente du document sinon
+    photo = nom_photo(d, photos_dir) if photos_dir else ""
+    return doc | {"photo": photo} if photo else doc
 
 
 # ------------------------------------------------------------------ parcours à pied et à vélo
@@ -1219,8 +1223,11 @@ class Handler(BaseHTTPRequestHandler):
                     rows = c.execute("SELECT * FROM evenements WHERE commune=? ORDER BY json_extract(data,'$.debut'), json_extract(data,'$.heure_debut')", (slug,)).fetchall()
                 return self.envoyer(200, {"evenements": [dict(json.loads(r["data"]), id=r["id"], modifie=r["modifie"], auteur=r["auteur"]) for r in rows]})
             if methode in ("POST", "PUT"):
-                doc = valider_evenement(self.corps(), ctx)
+                d = self.corps()
+                doc = valider_evenement(d, ctx, os.path.join(CONTENUS_DIR, t, "photos"))
                 with LOCK, db() as c:
+                    ancien = c.execute("SELECT data FROM evenements WHERE id=? AND commune=?", (ident, slug)).fetchone() if methode == "PUT" else None
+                    droits_photo(doc, d, json.loads(ancien["data"]) if ancien else {}, a["email"], now, ctx["nom"])
                     if methode == "POST":
                         ident = secrets.token_urlsafe(9)
                         c.execute("INSERT INTO evenements VALUES (?,?,?,?,?,?)", (ident, slug, json.dumps(doc, ensure_ascii=False), now, now, a["email"]))

@@ -41,6 +41,21 @@ class Validation(unittest.TestCase):
         self.assertEqual(v["fin"], v["debut"])  # un seul jour par défaut
         self.assertEqual((v["heure_debut"], v["heure_fin"]), ("18:00", "23:30"))
         self.assertTrue(v["publie"])
+        self.assertNotIn("photo", v)  # sans photo, pas de champ
+
+    def test_photo(self):
+        dossier = tempfile.mkdtemp(prefix="photos-test-")
+        open(os.path.join(dossier, "abcdef0123456789.jpg"), "wb").close()
+        self.assertEqual(S.valider_evenement(evt(photo="abcdef0123456789.jpg"), CTX, dossier)["photo"], "abcdef0123456789.jpg")
+        for nom in ("0000000000000000.jpg", "../serveur.py"):  # pas envoyée, ou nom forgé
+            with self.assertRaises(S.Refus):
+                S.valider_evenement(evt(photo=nom), CTX, dossier)
+        # la confirmation des droits est exigée, et jamais publiée
+        doc = S.valider_evenement(evt(photo="abcdef0123456789.jpg"), CTX, dossier)
+        with self.assertRaises(S.Refus):
+            S.droits_photo(dict(doc), {}, {}, "agent@mairie.fr", "2026-12-07", "Ornex")
+        S.droits_photo(doc, {"photo_droits": True}, {}, "agent@mairie.fr", "2026-12-07", "Ornex")
+        self.assertEqual(doc["photo_credit"], "Mairie d’Ornex")
 
     def test_sans_heure(self):
         v = S.valider_evenement(evt(heure_debut="", heure_fin=""), CTX)

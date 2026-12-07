@@ -2,7 +2,7 @@
 import { BRAND } from './brand'
 import { createContext, type ComponentChildren } from 'preact'
 import { useContext } from 'preact/hooks'
-import { Network, Route, fmtHM, fmtDay, addDays, parisNow, type MairieMessage } from './net'
+import { Network, Route, fmtHM, fmtDay, addDays, parisNow, distance, walkSeconds, type MairieMessage } from './net'
 import type { BusStatus } from './busRealtime'
 
 const PATHS: Record<string, string> = {
@@ -96,6 +96,19 @@ export function BusWhen({ st, abs, now, theoretical = true }: { st: BusStatus | 
     )
   }
   return <When abs={abs} now={now} theoretical={theoretical} />
+}
+
+/** « À 650 m de vous · environ 8 min à pied », en tête d'une fiche ; rien si la position n'est pas celle de l'appareil. */
+export function DistanceVous({ pos, lat, lon, depart }: { pos: { lat: number; lon: number; simulated: boolean }; lat: number; lon: number; depart?: boolean }) {
+  if (pos.simulated) return null
+  const d = distance(pos.lat, pos.lon, lat, lon)
+  if (d > 30000) return null
+  const min = Math.max(1, Math.round(walkSeconds(d) / 60))
+  return (
+    <p class="fiche-dist"><Icon name="walk" size={18} />
+      <span>{depart ? 'Départ à ' : 'À '}{d < 1000 ? `${Math.max(10, Math.round(d / 10) * 10)} m` : `${(d / 1000).toFixed(1).replace('.', ',')} km`} de vous{min <= 90 && <span class="muted"> · environ {min} min à pied</span>}</span>
+    </p>
+  )
 }
 
 export function Header({ title, onBack, right, sub }: { title: ComponentChildren; onBack?: () => void; right?: ComponentChildren; sub?: ComponentChildren }) {
