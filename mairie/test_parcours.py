@@ -133,6 +133,49 @@ class Validation(unittest.TestCase):
         S.valider_parcours(d, CTX)
 
 
+
+class Photos(unittest.TestCase):
+    """Galerie : photos déjà envoyées, ordre gardé, légendes bornées, droits confirmés une fois par photo."""
+    def setUp(self):
+        self.dossier = tempfile.mkdtemp(prefix="photos-parcours-")
+        for n in "abc":
+            with open(os.path.join(self.dossier, n * 16 + ".jpg"), "wb") as fh:
+                fh.write(b"x")
+
+    def test_galerie(self):
+        d = corps(ligne(ORNEX, 500, 5), photos=[{"photo": "b" * 16 + ".jpg", "legende": "Le lavoir"}, {"photo": "a" * 16 + ".jpg"}, {"photo": "b" * 16 + ".jpg"}])
+        v = S.valider_parcours(d, CTX, self.dossier)
+        self.assertEqual(v["photos"], [{"photo": "b" * 16 + ".jpg", "legende": "Le lavoir"}, {"photo": "a" * 16 + ".jpg", "legende": ""}])
+        self.assertNotIn("photos", S.valider_parcours(corps(ligne(ORNEX, 500, 5)), CTX, self.dossier))
+
+    def test_refus(self):
+        with self.assertRaises(S.Refus):  # photo jamais envoyée
+            S.valider_parcours(corps(ligne(ORNEX, 500, 5), photos=[{"photo": "d" * 16 + ".jpg"}]), CTX, self.dossier)
+        with self.assertRaises(S.Refus):  # nom imposé par le serveur
+            S.valider_parcours(corps(ligne(ORNEX, 500, 5), photos=[{"photo": "../serveur.py"}]), CTX, self.dossier)
+        with self.assertRaises(S.Refus):
+            S.valider_parcours(corps(ligne(ORNEX, 500, 5), photos=[{"photo": "a" * 16 + ".jpg"}] * (S.MAX_PHOTOS_PARCOURS + 1)), CTX, self.dossier)
+        with self.assertRaises(S.Refus):  # légende trop longue
+            S.valider_parcours(corps(ligne(ORNEX, 500, 5), photos=[{"photo": "a" * 16 + ".jpg", "legende": "x" * 121}]), CTX, self.dossier)
+
+    def test_droits(self):
+        d = corps(ligne(ORNEX, 500, 5), photos=[{"photo": "a" * 16 + ".jpg"}])
+        doc = S.valider_parcours(d, CTX, self.dossier)
+        with self.assertRaises(S.Refus) as r:
+            S.droits_photos(doc, d, {}, "a@b", "2026-12-07", "Ornex")
+        self.assertIn("droit", str(r.exception))
+        S.droits_photos(doc, dict(d, photos_droits=True), {}, "a@b", "2026-12-07", "Ornex")
+        self.assertEqual((doc["photos"][0]["droits"]["email"], doc["photo_credit"]), ("a@b", "Mairie d’Ornex"))
+        # photo déjà confirmée : gardée sans recocher ; nouvelle photo ajoutée : il faut confirmer
+        d2 = corps(ligne(ORNEX, 500, 5), photos=[{"photo": "a" * 16 + ".jpg"}, {"photo": "c" * 16 + ".jpg"}])
+        doc2 = S.valider_parcours(d2, CTX, self.dossier)
+        with self.assertRaises(S.Refus):
+            S.droits_photos(doc2, d2, doc, "c@d", "2026-12-08", "Ornex")
+        doc3 = S.valider_parcours(corps(ligne(ORNEX, 500, 5), photos=[{"photo": "a" * 16 + ".jpg"}]), CTX, self.dossier)
+        S.droits_photos(doc3, {}, doc, "c@d", "2026-12-08", "Ornex")
+        self.assertEqual(doc3["photos"][0]["droits"]["email"], "a@b")
+
+
 class Forme(unittest.TestCase):
     def test_boucle(self):
         kx = 111320 * math.cos(math.radians(ORNEX[1]))

@@ -1,9 +1,10 @@
 // Parcours à pied et à vélo des mairies et balades des sources publiques : liste, fiche, arrêts proches et prochains départs.
-import { useMemo } from 'preact/hooks'
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { addDays, distance, fmtHM, type Evenement, type Network, type Parcours, type Poi, type Pois } from '../net'
 import { EvtRow } from './evenements'
 import { PoiBadge } from '../poiIcons'
 import { Header, Icon } from '../ui'
+import { contenusUrl } from '../tenant'
 import { PlaceCard } from './explore'
 
 const USAGE = { pied: 'À pied', velo: 'À vélo', mixte: 'À pied et à vélo' }
@@ -21,7 +22,7 @@ export function ParcoursList({ parcours, onOpen, titre = true }: { parcours: Par
   if (!parcours.length) return null
   const lignes = parcours.map(p => (
     <button key={p.id} class="row-btn parcours-row" onClick={() => onOpen(p.id)}>
-      <span class={`parcours-trait ${p.usage}`} aria-hidden="true" />
+      {p.photos?.length ? <img class="parcours-vignette" src={photoUrl(p.photos[0].photo)} alt="" loading="lazy" /> : <span class={`parcours-trait ${p.usage}`} aria-hidden="true" />}
       <span class="loc-body"><strong>{p.nom}</strong><span class="muted small">{resume(p)}</span></span>
     </button>
   ))
@@ -30,6 +31,62 @@ export function ParcoursList({ parcours, onOpen, titre = true }: { parcours: Par
     <section aria-labelledby="parcours-title">
       <h3 class="section-title" id="parcours-title">Parcours à pied et à vélo</h3>
       {lignes}
+    </section>
+  )
+}
+
+const photoUrl = (nom: string) => contenusUrl(`photos/${nom}`)
+
+/** Photos d'un parcours : bande à faire défiler (la suivante dépasse), agrandies dans une fenêtre au toucher. */
+function Galerie({ p }: { p: Parcours }) {
+  const photos = p.photos!
+  const [k, setK] = useState<number | null>(null)
+  const dlg = useRef<HTMLDialogElement>(null)
+  const retour = useRef<HTMLElement | null>(null)
+  const alt = (i: number) => photos[i].legende || `Photo ${i + 1} sur ${photos.length} : ${p.nom}`
+  useEffect(() => {
+    const d = dlg.current
+    if (!d) return
+    if (k != null && !d.open) d.showModal()
+    if (k == null && d.open) d.close()
+  }, [k])
+  useEffect(() => {
+    const d = dlg.current
+    if (!d) return
+    const fin = () => { setK(null); retour.current?.focus() }
+    d.addEventListener('close', fin)
+    return () => d.removeEventListener('close', fin)
+  }, [])
+  const aller = (pas: number) => setK(i => (i == null ? i : (i + pas + photos.length) % photos.length))
+  return (
+    <section class="galerie" aria-label={`Photos de la balade (${photos.length})`}>
+      <ul class={`galerie-bande${photos.length === 1 ? ' seule' : ''}`}>
+        {photos.map((x, i) => (
+          <li key={x.photo}>
+            <button type="button" class="galerie-vignette" onClick={e => { retour.current = e.currentTarget; setK(i) }}>
+              <img src={photoUrl(x.photo)} alt={alt(i)} loading={i ? 'lazy' : undefined} />
+              <span class="sr-only"> (agrandir)</span>
+              {photos.length > 1 && <span class="galerie-compte" aria-hidden="true">{i + 1}/{photos.length}</span>}
+            </button>
+          </li>
+        ))}
+      </ul>
+      {p.photo_credit && <p class="galerie-credit">Photos : {p.photo_credit}</p>}
+      <dialog ref={dlg} class="galerie-dialog" aria-label={`Photos : ${p.nom}`}
+        onClick={e => { if (e.target === dlg.current) dlg.current!.close() }}
+        onKeyDown={e => { if (e.key === 'ArrowRight') aller(1); else if (e.key === 'ArrowLeft') aller(-1) }}>
+        {k != null && <>
+          <figure>
+            <img src={photoUrl(photos[k].photo)} alt={alt(k)} />
+            <figcaption>{photos[k].legende && <span>{photos[k].legende}</span>}<span class="galerie-pos">{photos.length > 1 ? `${k + 1} / ${photos.length}` : ''}{p.photo_credit ? ` · Photo : ${p.photo_credit}` : ''}</span></figcaption>
+          </figure>
+          <button type="button" class="galerie-fermer" onClick={() => dlg.current!.close()} aria-label="Fermer"><Icon name="close" size={22} /></button>
+          {photos.length > 1 && <>
+            <button type="button" class="galerie-nav prec" onClick={() => aller(-1)} aria-label="Photo précédente"><Icon name="back" size={24} /></button>
+            <button type="button" class="galerie-nav suiv" onClick={() => aller(1)} aria-label="Photo suivante"><Icon name="back" size={24} /></button>
+          </>}
+        </>}
+      </dialog>
     </section>
   )
 }
@@ -123,6 +180,7 @@ export function ParcoursView({ net, p, pois, onPoi, now, onBack, onPlace, evenem
   return (
     <div class="sheet-body">
       <Header title={p.nom} onBack={onBack} sub={<>{USAGE[p.usage]}{p.forme !== 'simple' ? ` · ${p.forme}` : ''}{auteur(p)}</>} />
+      {p.photos && p.photos.length > 0 && <Galerie p={p} />}
       {sansTrace ? <p class="notice"><Icon name="info" size={16} /> Le tracé de cette balade n’est pas publié : seul son point de départ est connu{p.lien ? ', le détail est sur le site de l’office de tourisme' : ''}.</p> : <>
       <dl class="parcours-chiffres">
         <div><dt>Distance</dt><dd>{km(p.metres)}</dd></div>

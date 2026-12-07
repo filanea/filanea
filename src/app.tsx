@@ -1,7 +1,7 @@
 import { BRAND } from './brand'
 import type { ComponentChildren } from 'preact'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
-import { Fares, Kind, Network, Pois, type Poi, Trip, loadFares, loadNetwork, parisNow, distance, usePois, useParcours, useEvenements, inWindow, type Evenement } from './net'
+import { Fares, Kind, Network, Pois, type Poi, Trip, loadFares, loadNetwork, parisNow, distance, usePois, useParcours, useEvenements, useIdentite, inWindow, type Evenement } from './net'
 import type { Journey } from './router'
 import { MapView, type Basemap } from './map'
 import { Icon, RoutePreview } from './ui'
@@ -15,9 +15,10 @@ import { LieuView } from './views/lieu'
 import { Recherche } from './views/recherche'
 import { TripView, TripState, initialTrip } from './views/trip'
 import { AlertsView, FaresView, MeView, SourcesView } from './views/more'
-import { TENANT, COMMUNE, CHOISIR, storageKey, communeMemorisee, communeHref, loadCommunes, type Commune } from './tenant'
+import { TENANT, COMMUNE, CHOISIR, contenusUrl, storageKey, communeMemorisee, communeHref, loadCommunes, type Commune } from './tenant'
 import { CommunePicker } from './views/communes'
 import { PoiBadge } from './poiIcons'
+import { couleurLisible, couleurValide, type Ambiance } from './couleurCommune'
 
 type Tab = 'explore' | 'trip' | 'alerts' | 'me'
 type Detail = { kind: 'place'; id: number } | { kind: 'route'; id: number; from?: number; dir?: number } | { kind: 'sources' } | { kind: 'fares' } | { kind: 'parcours'; id: string } | { kind: 'evenement'; id: string } | { kind: 'poi'; id: number } | { kind: 'salle'; cle: string }
@@ -36,18 +37,20 @@ const KINDS_KEY = storageKey('map-kinds:v7')
 const DEFAULT_KINDS: MapKey[] = ['urbain', 'lieux', 'parcours', 'evenements']
 const TRANSPORTS: MapKey[] = ['urbain', 'tad', 'scolaire', 'region', 'gares']
 
-/** Types de lignes affichés sur la carte, mémorisés sur l'appareil. */
-function useMapKinds() {
-  const [kinds, setKinds] = useState<MapKey[]>(() => {
+/** Types de lignes affichés sur la carte : le choix fait sur l'appareil, sinon ceux que propose la commune, sinon le défaut.
+ *  Seul un geste de l'habitant est mémorisé, pour que la carte suive les réglages de la mairie tant qu'il n'a rien changé. */
+function useMapKinds(proposes: MapKey[] | null) {
+  const [choix, setChoix] = useState<MapKey[] | null>(() => {
     try {
       const v = JSON.parse(localStorage.getItem(KINDS_KEY) || 'null')
       if (Array.isArray(v)) return ALL_KINDS.filter(k => v.includes(k))
     } catch { /* stockage indisponible */ }
-    return DEFAULT_KINDS
+    return null
   })
-  useEffect(() => { try { localStorage.setItem(KINDS_KEY, JSON.stringify(kinds)) } catch { /* idem */ } }, [kinds])
-  const toggle = (k: MapKey) => setKinds(cur => basculer(cur, k))
-  const setGroup = (group: MapKey[], on: boolean) => setKinds(cur => grouper(cur, group, on))
+  const kinds = choix ?? proposes ?? DEFAULT_KINDS
+  const fixer = (v: MapKey[]) => { setChoix(v); try { localStorage.setItem(KINDS_KEY, JSON.stringify(v)) } catch { /* idem */ } }
+  const toggle = (k: MapKey) => fixer(basculer(kinds, k))
+  const setGroup = (group: MapKey[], on: boolean) => fixer(grouper(kinds, group, on))
   return { kinds, toggle, setGroup }
 }
 const basculer = (cur: MapKey[], k: MapKey) => (cur.includes(k) ? cur.filter(x => x !== k) : ALL_KINDS.filter(x => x === k || cur.includes(x)))
@@ -186,7 +189,18 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
   const [fares, setFares] = useState<Fares | null>(null)
   useEffect(() => { loadFares().then(setFares) }, [])
   const { fav, toggle, saveLocation, removeLocation } = useFavorites()
-  const mapKinds = useMapKinds()
+  // identité de la commune (espace mairie) : nom, couleur, logo, carte proposée à la première ouverture
+  const identite = useIdentite(commune?.nom)
+  const couleur = couleurValide(identite?.couleur) ? identite.couleur : undefined
+  useEffect(() => {
+    const r = document.documentElement.style, meta = document.querySelector('meta[name=theme-color]')
+    if (couleur) { const c = couleurLisible(couleur); r.setProperty('--brand', c); meta?.setAttribute('content', c) }
+    else { r.removeProperty('--brand'); meta?.setAttribute('content', '#3348d6') }
+  }, [couleur])
+  const carte = identite?.carte
+  const couchesProposees = Array.isArray(carte?.couches) ? ALL_KINDS.filter(k => (carte.couches as string[]).includes(k)) : null
+  const ambiance: Ambiance = carte?.ambiance === 'nature' || carte?.ambiance === 'commune' ? carte.ambiance : 'sobre'
+  const mapKinds = useMapKinds(couchesProposees)
   // thème de l'écran Explorer : la carte ne montre que ses couches, le temps de la visite (préférences de l'appareil intactes)
   const [theme, setThemeState] = useState<Theme>('accueil')
   const [themeKinds, setThemeKinds] = useState<MapKey[] | null>(null)
@@ -207,10 +221,12 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
     try { const v = JSON.parse(localStorage.getItem(POI_HIDDEN_KEY) || '[]'); return Array.isArray(v) ? v : [] } catch { return [] }
   })
   const setPoiHidden = (v: string[]) => { setPoiHiddenState(v); try { localStorage.setItem(POI_HIDDEN_KEY, JSON.stringify(v)) } catch { /* stockage indisponible */ } }
-  const [basemap, setBasemapState] = useState<Basemap>(() => {
+  // fond de carte : le choix fait sur l'appareil, sinon celui que propose la commune
+  const [basemapChoix, setBasemapState] = useState<Basemap | null>(() => {
     try { const v = localStorage.getItem('maillage:basemap'); if (v === 'plan' || v === 'satellite' || v === 'velo') return v } catch { /* stockage indisponible */ }
-    return 'plan'
+    return null
   })
+  const basemap: Basemap = basemapChoix ?? (carte?.fond === 'satellite' || carte?.fond === 'velo' ? carte.fond : 'plan')
   const setBasemap = (b: Basemap) => { setBasemapState(b); try { localStorage.setItem('maillage:basemap', b) } catch { /* idem */ } }
   const [basemapOpen, setBasemapOpen] = useState(false)
   const [mapReady, setMapReady] = useState(false)
@@ -348,7 +364,7 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
       : detail?.kind === 'route' ? `Ligne ${net.routes[detail.id]?.short ?? ''} ${net.routes[detail.id]?.long ?? ''}`.trim()
       : detail?.kind === 'sources' ? 'Sources et qualité des données' : detail?.kind === 'fares' ? 'Tarifs' : detail?.kind === 'parcours' ? parcours.find(p => p.id === detail.id)?.nom ?? 'Parcours' : detail?.kind === 'evenement' ? evenements.find(e => e.id === detail.id)?.titre ?? 'Événement' : detail?.kind === 'poi' ? pois?.pois[detail.id]?.name ?? 'Lieu' : detail?.kind === 'salle' ? toutesSalles.find(x => x.cle === detail.cle)?.nom ?? 'Lieu' : recherche != null ? 'Recherche' : 'Explorer'
     : tab === 'trip' ? (trip.to?.label ? `Itinéraire vers ${trip.to.label}` : 'Itinéraire') : tab === 'alerts' ? 'Info trafic' : 'Mes trajets'
-  useEffect(() => { document.title = `${viewTitle} · ${commune?.nom ?? net.tenant.name} · ${BRAND.name}` }, [viewTitle])
+  useEffect(() => { document.title = `${viewTitle} · ${identite?.nom || commune?.nom || net.tenant.name} · ${BRAND.name}` }, [viewTitle, identite?.nom])
 
   // lieu d'événements mis en évidence : celui de l'événement, du lieu ou de la salle ouverts
   const salleSel = tab !== 'explore' ? null
@@ -387,7 +403,7 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
     <div class={`shell${desktop ? ' desktop' : ''}${!desktop && snap === 'full' ? ' sheet-full' : ''}`}>
       <a class="skip-link" href="#contenu" onClick={e => { e.preventDefault(); if (snap === 'peek') setSnap('half'); document.getElementById('contenu')?.focus() }}>Aller au contenu</a>
       {!mapReady && <div class="map-loading" role="status"><div class="spinner" /> Chargement de la carte…</div>}
-      <MapView net={net} start={commune ? [commune.lon, commune.lat] : undefined} basemap={basemap} onReady={() => setMapReady(true)} user={pos} highlightRoute={highlightRoute} previewRoute={previewRoute} journey={journey} focus={focus} padding={padding} onPlace={openPlace} onRoute={openRoute} kinds={kinds}
+      <MapView net={net} start={commune ? [commune.lon, commune.lat] : undefined} basemap={basemap} ambiance={ambiance} couleur={couleur} onReady={() => setMapReady(true)} user={pos} highlightRoute={highlightRoute} previewRoute={previewRoute} journey={journey} focus={focus} padding={padding} onPlace={openPlace} onRoute={openRoute} kinds={kinds}
         parcours={themeOn && theme === 'balades' && usageBalade !== 'tout' ? parcours.filter(p => p.usage === usageBalade || p.usage === 'mixte' || (detail?.kind === 'parcours' && p.id === detail.id)) : parcours} parcoursId={tab === 'explore' && detail?.kind === 'parcours' ? detail.id : null} onParcours={openParcours}
         salles={salleSel && !sallesPeriode.some(x => x.cle === salleSel) ? [...sallesPeriode, ...toutesSalles.filter(x => x.cle === salleSel)] : sallesPeriode} salleSel={salleSel} onSalle={openSalle}
         pois={pois} poiHidden={poiHidden} onPoi={openPoi} poiId={tab === 'explore' && detail?.kind === 'poi' ? detail.id : null} />
@@ -401,7 +417,11 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
       )}
       {menu === 'transports' && <TransportLegend net={net} kinds={kinds} toggle={toggleKind} setGroup={setKindGroup} onClose={() => setMenu(null)} />}
       <div class="topbar">
-        <span class="brand"><span class="brand-mark" aria-hidden="true" />{BRAND.name}<em>{commune?.nom ?? net.tenant.name}</em></span>
+        {/* le client d'abord : la commune (ou le territoire), son logo ; le service en petit */}
+        <span class="brand">
+          {identite?.logo ? <img class="brand-logo" src={contenusUrl(`logos/${identite.logo}`)} alt="" /> : <span class="brand-point" aria-hidden="true" />}
+          <strong>{identite?.nom || commune?.nom || net.tenant.name}</strong><em>avec {BRAND.name}</em>
+        </span>
         <span class="top-actions">
           <span class="basemap-wrap">
             <button ref={basemapBtn} class="icon-btn floating" onClick={() => setBasemapOpen(o => !o)} aria-label="Fond de carte" aria-expanded={basemapOpen} aria-controls="basemap-menu"><Icon name="layers" /></button>

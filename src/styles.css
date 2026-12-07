@@ -50,9 +50,15 @@ code { font-size: 0.9em; }
 .map { position: absolute; inset: 0; }
 .topbar { position: absolute; top: max(12px, env(safe-area-inset-top)); left: 12px; right: 12px; display: flex; justify-content: space-between; align-items: center; pointer-events: none; z-index: 3; }
 .topbar > * { pointer-events: auto; }
-.brand { display: inline-flex; align-items: center; gap: 8px; background: var(--surface); padding: 7px 12px 7px 9px; border-radius: 999px; font-weight: 800; letter-spacing: -0.035em; color: var(--brand); box-shadow: 0 2px 10px rgba(21, 27, 61, .12); }
-.brand em { font-style: normal; font-weight: 600; letter-spacing: 0; color: var(--muted); font-size: 13px; }
+.brand { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: calc(100% - 60px); background: var(--surface); padding: 6px 14px 6px 8px; border-radius: 999px; box-shadow: 0 2px 10px rgba(21, 27, 61, .12); }
+/* la commune d'abord ; le service, en petit */
+.brand strong { font-weight: 800; font-size: 17px; letter-spacing: -0.02em; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.brand em { font-style: normal; font-weight: 500; color: var(--muted); font-size: 12px; white-space: nowrap; }
 .brand-mark { width: 20px; height: 20px; flex: none; background: url("/marque/icone-petite.svg") center / contain no-repeat; }
+.brand-mark + strong { color: var(--brand); letter-spacing: -0.035em; }
+.brand-logo { width: 30px; height: 30px; flex: none; object-fit: contain; }
+.brand-point { width: 14px; height: 14px; flex: none; margin: 0 2px 0 4px; border-radius: 50%; background: var(--brand); box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 22%, transparent); }
+@media (max-width: 360px) { .brand em { display: none; } }
 .icon-btn { width: 44px; height: 44px; display: inline-grid; place-items: center; border-radius: 12px; color: var(--text); flex: none; }
 .icon-btn:hover { background: var(--surface-2); }
 .icon-btn.active { color: #d97706; }
@@ -513,6 +519,35 @@ table.quality td { padding: 5px 4px; border-bottom: 1px solid var(--line); }
 .parcours-row { text-align: left; }
 .parcours-row .loc-body { display: flex; flex-direction: column; gap: 2px; }
 .parcours-trait { flex: none; width: 28px; border-top: 4px solid #6d28d9; }
+.parcours-vignette { flex: none; width: 56px; height: 42px; border-radius: 8px; object-fit: cover; background: var(--surface-2, #eef0f6); }
+/* galerie d'une balade : bande à faire défiler, la photo suivante dépasse ; agrandie dans une fenêtre */
+.galerie { display: flex; flex-direction: column; gap: 4px; margin: 0 -16px; }
+.galerie-bande { list-style: none; margin: 0; padding: 0 16px; display: grid; grid-auto-flow: column; grid-auto-columns: 82%; gap: 8px;
+  overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding: 0 16px; scrollbar-width: none; }
+.galerie-bande::-webkit-scrollbar { display: none; }
+.galerie-bande.seule { grid-auto-columns: 100%; }
+.galerie-bande li { scroll-snap-align: start; }
+.galerie-vignette { position: relative; display: block; width: 100%; padding: 0; border: 0; border-radius: 14px; overflow: hidden; background: var(--surface-2, #eef0f6); cursor: zoom-in; }
+.galerie-vignette img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
+.galerie-vignette:focus-visible { outline: 3px solid var(--accent, #3348d6); outline-offset: 2px; }
+.galerie-compte { position: absolute; right: 8px; bottom: 8px; padding: 2px 8px; border-radius: 999px; background: rgb(0 0 0 / .6); color: #fff; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.galerie-credit { margin: 0; padding: 0 16px; font-size: 12px; color: var(--muted); }
+.galerie-dialog { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: rgb(8 10 20 / .94); color: #fff; }
+.galerie-dialog::backdrop { background: rgb(8 10 20 / .6); }
+.galerie-dialog[open] { display: grid; place-items: center; }
+.galerie-dialog figure { margin: 0; max-width: min(100vw, 1100px); padding: 56px 12px 16px; display: flex; flex-direction: column; gap: 10px; }
+.galerie-dialog img { max-width: 100%; max-height: calc(100dvh - 150px); object-fit: contain; border-radius: 8px; margin: 0 auto; }
+.galerie-dialog figcaption { display: flex; flex-direction: column; gap: 2px; text-align: center; font-size: 15px; }
+.galerie-pos { font-size: 13px; opacity: .8; }
+.galerie-fermer, .galerie-nav { position: absolute; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; border: 0; background: rgb(255 255 255 / .14); color: #fff; cursor: pointer; }
+.galerie-fermer:hover, .galerie-nav:hover { background: rgb(255 255 255 / .26); }
+.galerie-fermer:focus-visible, .galerie-nav:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.galerie-fermer { top: 10px; right: 10px; }
+.galerie-nav { top: 50%; transform: translateY(-50%); }
+.galerie-nav.prec { left: 10px; }
+.galerie-nav.suiv { right: 10px; }
+.galerie-nav.suiv svg { transform: scaleX(-1); }
+@media (min-width: 900px) { .galerie-bande { grid-auto-columns: 70%; } }
 .parcours-trait.velo { border-color: #047857; }
 .parcours-trait.pied { border-top: 4px dotted #b45309; }
 .parcours-trait.mixte { border-top-style: dashed; }

@@ -121,6 +121,50 @@ class LieuAjoute(unittest.TestCase):
         self.assertEqual(doc2["photo_droits"]["email"], "a@b")
 
 
+
+def png(largeur=120, hauteur=80, texte=True):
+    import struct, zlib
+    ch = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)  # noqa: E731
+    ihdr = struct.pack(">IIBBBBB", largeur, hauteur, 8, 6, 0, 0, 0)
+    img = zlib.compress(b"".join(b"\x00" + b"\x00\x00\x00\x00" * largeur for _ in range(hauteur)))
+    return (b"\x89PNG\r\n\x1a\n" + ch(b"IHDR", ihdr) + (ch(b"tEXt", b"Author\x00Jean Dupont") + ch(b"eXIf", b"GPS") if texte else b"")
+            + ch(b"IDAT", img) + ch(b"IEND", b""))
+
+
+class Identite(unittest.TestCase):
+    def test_logo_nettoye(self):
+        propre = S.png_nettoye(png())
+        self.assertNotIn(b"Dupont", propre)
+        self.assertNotIn(b"eXIf", propre)
+        self.assertEqual(propre, png(texte=False))
+        for mauvais in (b"GIF89a" + b"x" * 40, png(16, 16), png(2000, 100), png()[:-20]):
+            with self.assertRaises(S.Refus):
+                S.png_nettoye(mauvais)
+
+    def test_validation_et_publication(self):
+        S.init_db()
+        e = next(x for x in S.communes().values() if x["territoire"] == "paysdegex")
+        logos = os.path.join(os.environ["CONTENUS_DIR"], "paysdegex", "logos")
+        os.makedirs(logos, exist_ok=True)
+        with open(os.path.join(logos, "eeeeeeeeeeeeeeee.png"), "wb") as fh:
+            fh.write(b"x")
+        doc = S.valider_identite({"couleur": "#1A7F3C", "logo": "eeeeeeeeeeeeeeee.png", "nom": "Ville d’Essai"}, logos)
+        self.assertEqual(doc, {"nom": "Ville d’Essai", "couleur": "#1a7f3c", "logo": "eeeeeeeeeeeeeeee.png", "carte": {}})
+        carte = S.valider_identite({"carte": {"fond": "velo", "ambiance": "nature", "couches": ["parcours", "lieux", "lieux"]}}, logos)["carte"]
+        self.assertEqual(carte, {"fond": "velo", "ambiance": "nature", "couches": ["lieux", "parcours"]})
+        for mauvais in ({"couleur": "red"}, {"couleur": "#12345"}, {"logo": "../x.png"}, {"logo": "ffffffffffffffff.png"}, {"nom": "x" * 61},
+                        {"carte": {"fond": "nuit", "ambiance": "sobre", "couches": []}}, {"carte": {"fond": "plan", "ambiance": "sobre", "couches": ["<script>"]}}):
+            with self.assertRaises(S.Refus):
+                S.valider_identite(mauvais, logos)
+        with S.db() as c:
+            c.execute("DELETE FROM identites")
+            c.execute("INSERT INTO identites VALUES (?,?,?,?)", (e["slug"], json.dumps(dict(doc, nom="")), "", "a@b"))
+        S.publier("paysdegex")
+        with open(os.path.join(os.environ["CONTENUS_DIR"], "paysdegex", "identites.json"), encoding="utf-8") as fh:
+            pub = json.load(fh)["communes"]
+        self.assertEqual(pub, [{"commune": e["slug"], "commune_nom": e["nom"], "couleur": "#1a7f3c", "logo": "eeeeeeeeeeeeeeee.png"}])  # carte vide : non publiée
+
+
 class Resume(unittest.TestCase):
     def test_lieux_a_revoir_et_changements(self):
         S.init_db()
