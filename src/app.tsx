@@ -7,7 +7,7 @@ import { MapView, type Basemap } from './map'
 import { Icon, RoutePreview } from './ui'
 import { RoutePreviewCard } from './preview'
 import { useFavorites } from './store'
-import { Explore, PlaceView, RouteView, type Theme, type UsageBalade } from './views/explore'
+import { Explore, PlaceView, RouteView, THEMES, type Theme, type UsageBalade } from './views/explore'
 import { ParcoursView } from './views/parcours'
 import { EvenementView, SalleView } from './views/evenements'
 import { dansPeriode, salles as grouperSalles, type Periode } from './agenda'
@@ -24,6 +24,10 @@ type Tab = 'explore' | 'trip' | 'alerts' | 'me'
 type Detail = { kind: 'place'; id: number } | { kind: 'route'; id: number; from?: number; dir?: number } | { kind: 'sources' } | { kind: 'fares' } | { kind: 'parcours'; id: string } | { kind: 'evenement'; id: string } | { kind: 'poi'; id: number } | { kind: 'salle'; cle: string }
 type Snap = 'peek' | 'half' | 'full'
 type Pos = { lat: number; lon: number; simulated: boolean; reason?: string; at?: string }
+
+/** Navigation principale : les rubriques de la commune ; « Transports » regroupe départs, itinéraire, info trafic et trajets enregistrés. */
+const SECTION_ICONE: Record<Theme, string> = { accueil: 'locate', transports: 'bus', lieux: 'pin', agenda: 'calendar', balades: 'walk' }
+const SOUS_TRANSPORTS: [Tab, string][] = [['explore', 'Départs'], ['trip', 'Itinéraire'], ['alerts', 'Info trafic'], ['me', 'Mes trajets']]
 
 const isDesktop = () => window.matchMedia('(min-width: 900px)').matches
 
@@ -257,6 +261,8 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
   const detail = stack[stack.length - 1]
   useEffect(() => setPreviewRoute(null), [tab, stack.length, trip.selected])
   const push = (d: Detail) => { setStack(s => [...s, d]); setTab('explore') }
+  /** Itinéraire, info trafic ou trajets enregistrés : ils font partie de la rubrique Transports. */
+  const ouvrir = (t: Tab) => { if (t !== 'explore' && theme !== 'transports') setTheme('transports'); setTab(t) }
   const back = () => setStack(s => s.slice(0, -1))
   const openPlace = (i: number) => {
     push({ kind: 'place', id: i })
@@ -291,11 +297,11 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
   const goTo = (i: number) => {
     const p = net.places[i]
     setTrip(s => ({ ...s, to: { lat: p.lat, lon: p.lon, label: p.name } }))
-    setTab('trip')
+    ouvrir('trip')
   }
   const goLocation = (l: { lat: number; lon: number; name: string }) => {
     setTrip(s => ({ ...s, from: null, to: { lat: l.lat, lon: l.lon, label: l.name }, when: null, mode: 'depart', selected: null, booking: null }))
-    setTab('trip')
+    ouvrir('trip')
     if (snap === 'peek') setSnap('half')
   }
   /** « Comment y aller » : arriver pour le début de l'événement s'il a une heure et des horaires ce jour-là, sinon partir maintenant. */
@@ -304,7 +310,7 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
     const sec = e.heure_debut ? Number(e.heure_debut.slice(0, 2)) * 3600 + Number(e.heure_debut.slice(3)) * 60 : null
     if (sec == null || !inWindow(net, jour) || (jour === now.date && sec <= now.sec)) return goLocation({ lat: e.lat, lon: e.lon, name: e.lieu })
     setTrip(s => ({ ...s, from: null, to: { lat: e.lat, lon: e.lon, label: e.lieu }, when: { date: jour, sec }, mode: 'arrive', selected: null, booking: null }))
-    setTab('trip')
+    ouvrir('trip')
     if (snap === 'peek') setSnap('half')
   }
   // lien direct vers un événement (encart « Agenda », calendrier iCal) : ?evenement=<id>, ouvert une fois les événements chargés
@@ -324,17 +330,17 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
     if (distance(lat, lon, net.tenant.center[1], net.tenant.center[0]) > 60000) return // hors territoire : ignoré
     goLocation({ lat, lon, name: m[3] })
   }, [])
-  const manageLocations = () => { setStack([]); setTab('me') }
+  const manageLocations = () => { setStack([]); ouvrir('me') }
   /** Itinéraire depuis un point (arrivée d'une balade) : la destination reste à choisir. */
   const goFromLocation = (l: { lat: number; lon: number; name: string }) => {
     setTrip(s => ({ ...s, from: { lat: l.lat, lon: l.lon, label: l.name }, to: null, when: null, mode: 'depart', selected: null, booking: null, focusTo: s.focusTo + 1 }))
-    setTab('trip')
+    ouvrir('trip')
     if (snap === 'peek') setSnap('half')
   }
   const goFrom = (i: number) => {
     const p = net.places[i]
     setTrip(s => ({ ...s, from: { lat: p.lat, lon: p.lon, label: p.name }, focusTo: s.to ? s.focusTo : s.focusTo + 1 }))
-    setTab('trip')
+    ouvrir('trip')
   }
 
   // fiche ligne : le parcours de la course choisie est tracé seul, les autres variantes restent en retrait
@@ -367,10 +373,13 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
   const padding = desktop ? { top: 70, bottom: 20, left: 504 } : { top: 110, bottom: Math.min(sheetH, window.innerHeight * 0.62), left: 0 }
 
   // titre de la page : l'écran courant, puis le territoire (RGAA 8.6)
+  // rubriques proposées (celles qui ont du contenu) et rubrique en cours
+  const sections = THEMES.filter(([t]) => (t === 'lieux' ? !!pois?.pois.length : t === 'agenda' ? evenements.length > 0 : t === 'balades' ? parcours.length > 0 : true))
+  const section: Theme = tab !== 'explore' ? 'transports' : sections.some(([t]) => t === theme) ? theme : 'accueil'
   const viewTitle = tab === 'explore'
     ? detail?.kind === 'place' ? net.places[detail.id]?.name ?? 'Arrêt'
       : detail?.kind === 'route' ? `Ligne ${net.routes[detail.id]?.short ?? ''} ${net.routes[detail.id]?.long ?? ''}`.trim()
-      : detail?.kind === 'sources' ? 'Sources et qualité des données' : detail?.kind === 'fares' ? 'Tarifs' : detail?.kind === 'parcours' ? parcours.find(p => p.id === detail.id)?.nom ?? 'Parcours' : detail?.kind === 'evenement' ? evenements.find(e => e.id === detail.id)?.titre ?? 'Événement' : detail?.kind === 'poi' ? pois?.pois[detail.id]?.name ?? 'Lieu' : detail?.kind === 'salle' ? toutesSalles.find(x => x.cle === detail.cle)?.nom ?? 'Lieu' : recherche != null ? 'Recherche' : 'Explorer'
+      : detail?.kind === 'sources' ? 'Sources et qualité des données' : detail?.kind === 'fares' ? 'Tarifs' : detail?.kind === 'parcours' ? parcours.find(p => p.id === detail.id)?.nom ?? 'Parcours' : detail?.kind === 'evenement' ? evenements.find(e => e.id === detail.id)?.titre ?? 'Événement' : detail?.kind === 'poi' ? pois?.pois[detail.id]?.name ?? 'Lieu' : detail?.kind === 'salle' ? toutesSalles.find(x => x.cle === detail.cle)?.nom ?? 'Lieu' : recherche != null ? 'Recherche' : THEMES.find(([t]) => t === section)?.[1] ?? 'Explorer'
     : tab === 'trip' ? (trip.to?.label ? `Itinéraire vers ${trip.to.label}` : 'Itinéraire') : tab === 'alerts' ? 'Info trafic' : 'Mes trajets'
   useEffect(() => { document.title = `${viewTitle} · ${identite?.nom || commune?.nom || net.tenant.name} · ${BRAND.name}` }, [viewTitle, identite?.nom])
 
@@ -397,14 +406,27 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
       onCategories={() => { setMenu('lieux'); setBasemapOpen(false) }} theme={theme} setTheme={setTheme} usageBalade={usageBalade} setUsageBalade={setUsageBalade} />
   } else if (tab === 'trip') content = <TripView net={net} now={now} pos={pos} state={trip} setState={setTrip} fares={fares} saved={fav.locations} onManageLocations={manageLocations} />
   else if (tab === 'alerts') content = <AlertsView net={net} />
-  else content = <MeView net={net} fav={fav} near={pos} saveLocation={saveLocation} removeLocation={removeLocation} onPlace={openPlace} onRoute={openRoute} onSources={() => push({ kind: 'sources' })} onFares={() => push({ kind: 'fares' })} hasFares={!!fares} />
+  else content = <MeView net={net} fav={fav} near={pos} saveLocation={saveLocation} removeLocation={removeLocation} onPlace={i => { setTheme('transports'); openPlace(i) }} onRoute={i => { setTheme('transports'); openRoute(i) }} onSources={() => { setTheme('transports'); push({ kind: 'sources' }) }} onFares={() => { setTheme('transports'); push({ kind: 'fares' }) }} hasFares={!!fares} />
 
-  const switchTab = (t: Tab) => {
-    if (t === tab && t === 'explore') { setStack([]); setRecherche(null); setTheme('accueil') }
-    if (t === tab && t === 'trip') setTrip(s => ({ ...s, selected: null, booking: null }))
-    setTab(t)
+  const allerSection = (t: Theme) => {
+    setStack([]); setRecherche(null); setTab('explore'); setTheme(t)
     if (snap === 'peek') setSnap('half')
   }
+  const switchTab = (t: Tab) => {
+    if (t === tab && t === 'explore') setStack([])
+    if (t === tab && t === 'trip') setTrip(s => ({ ...s, selected: null, booking: null }))
+    setRecherche(null)
+    ouvrir(t)
+    if (snap === 'peek') setSnap('half')
+  }
+  // sous-rubriques des transports : en tête du panneau, hors fiche et recherche
+  const sousNav = section === 'transports' && !(tab === 'explore' && (stack.length || recherche != null)) && (
+    <nav class="sous-nav" aria-label="Transports">
+      {SOUS_TRANSPORTS.map(([t, label]) => (
+        <button key={t} class={tab === t ? 'on' : ''} aria-current={tab === t ? 'page' : undefined} onClick={() => switchTab(t)}>{label}</button>
+      ))}
+    </nav>
+  )
 
   return (
     <RoutePreview.Provider value={preview}>
@@ -451,12 +473,13 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
       </div>
       </header>
       <Sheet snap={snap} setSnap={setSnap} onHeight={setSheetH} desktop={desktop} scrollKey={`${tab}|${stack.length}|${trip.selected}|${trip.booking}`}>
+        {sousNav}
         {content}
       </Sheet>
-      <nav class="tabbar" aria-label="Navigation principale">
-        {([['explore', 'map', 'Explorer'], ['trip', 'route', 'Itinéraire'], ['alerts', 'alert', 'Info trafic'], ['me', 'star', 'Mes trajets']] as const).map(([t, ic, label]) => (
-          <button key={t} class={tab === t ? 'on' : ''} aria-current={tab === t ? 'page' : undefined} onClick={() => switchTab(t)}>
-            <Icon name={ic} /><span>{label}</span>
+      <nav class="tabbar" aria-label="Navigation principale" style={{ '--n': sections.length }}>
+        {sections.map(([t, label]) => (
+          <button key={t} class={section === t ? 'on' : ''} aria-current={section === t ? 'page' : undefined} onClick={() => allerSection(t)}>
+            <Icon name={SECTION_ICONE[t]} /><span>{label}</span>
           </button>
         ))}
       </nav>
