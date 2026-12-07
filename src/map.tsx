@@ -217,9 +217,9 @@ export function MapView(props: MapProps) {
       }
       // sous les lignes de bus, en plus large, pour ne jamais les masquer ; parcours à pied (pointillé) et à vélo (trait plein fin) : le motif distingue l'usage autant que la couleur
       m.addLayer({ id: 'parcours-casing', type: 'line', source: 'parcours', layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: { 'line-color': '#fff', 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 4, 15, 13] } })
+        paint: { 'line-color': '#fff', 'line-opacity': 0.9, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 3.2, 13, 4.4, 15, 6.5, 17, 9] } })
       for (const u of ['velo', 'pied', 'mixte']) m.addLayer({ id: `parcours-${u}`, type: 'line', source: 'parcours', filter: ['==', ['get', 'usage'], u], layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: { 'line-color': ['match', ['get', 'usage'], 'velo', '#047857', 'pied', '#b45309', '#6d28d9'] as any, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 3.5, 15, 9], ...(u === 'pied' ? { 'line-dasharray': [0.1, 1.5] } : u === 'mixte' ? { 'line-dasharray': [3, 2] } : {}) } })
+        paint: { 'line-color': ['match', ['get', 'usage'], 'velo', '#047857', 'pied', '#b45309', '#6d28d9'] as any, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 1.8, 13, 2.6, 15, 4, 17, 5.5], ...(u === 'pied' ? { 'line-dasharray': [0.1, 2] } : u === 'mixte' ? { 'line-dasharray': [3, 2] } : {}) } })
       m.addLayer({ id: 'lines-casing', type: 'line', source: 'lines-display', layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: { 'line-color': '#ffffff', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 2, 15, 7], 'line-opacity': 0.9 } })
       m.addLayer({ id: 'lines-show', type: 'line', source: 'lines-display', layout: { 'line-cap': 'round', 'line-join': 'round' },
@@ -302,8 +302,8 @@ export function MapView(props: MapProps) {
         paint: { 'circle-radius': 6, 'circle-color': '#ffffff', 'circle-stroke-width': 3, 'circle-stroke-color': ['get', 'color'] } })
       // balades connues seulement par leur point de départ (offices de tourisme sans tracé) : un rond à la couleur de l'usage
       m.addLayer({ id: 'parcours-depart', type: 'circle', source: 'parcours', filter: ['==', ['geometry-type'], 'Point'],
-        paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 4, 15, 8], 'circle-color': ['match', ['get', 'usage'], 'velo', '#047857', 'pied', '#b45309', '#6d28d9'] as any,
-          'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2.5 } })
+        paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 3.5, 15, 6], 'circle-color': ['match', ['get', 'usage'], 'velo', '#047857', 'pied', '#b45309', '#6d28d9'] as any,
+          'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2 } })
       // événements : au-dessus du réseau et des lieux, sous la position de l'utilisateur
       m.addImage('filanea-evenement', evenementImage(), { pixelRatio: 2 })
       m.addLayer({ id: 'evenements', type: 'symbol', source: 'evenements',
