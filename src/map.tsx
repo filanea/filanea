@@ -4,11 +4,13 @@ import { Map as MLMap, LngLatBounds, type GeoJSONSource, type LngLatBoundsLike, 
 import type * as GeoJSON from 'geojson'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { distinctRoutes, hoursLabel, stationLabel, POI_SOURCES, type Kind, type Network, type Parcours, type Poi, type Pois } from './net'
+import { distinctRoutes, hoursLabel, parisNow, stationLabel, POI_SOURCES, type Kind, type Network, type Parcours, type Poi, type Pois } from './net'
 import type { Journey } from './router'
 import { Icon, Pill } from './ui'
 import { loadShapes, rideGeometry } from './geometry'
-import { dataUrl } from './tenant'
+import { contenusUrl, dataUrl } from './tenant'
+import { quand } from './views/evenements'
+import { resume } from './views/parcours'
 import { PoiBadge, cleStyleIcones, poiImage } from './poiIcons'
 import type { Salle } from './agenda'
 import { peintureAmbiance, type Ambiance } from './couleurCommune'
@@ -53,7 +55,7 @@ export interface MapProps {
 }
 
 interface HoverItem { route: number; from: string; to: string; both?: boolean }
-interface Hover { x: number; y: number; items: HoverItem[]; pinned: boolean; station?: number; poi?: number }
+interface Hover { x: number; y: number; items: HoverItem[]; pinned: boolean; station?: number; poi?: number; salle?: string; parcours?: string; place?: number }
 
 /** Lignes sous le pointeur (tolérance de quelques pixels : les tracés sont fins). */
 function linesAt(m: MLMap, x: number, y: number, tol = 7): HoverItem[] {
@@ -346,13 +348,18 @@ export function MapView(props: MapProps) {
           const st = m.getLayoutProperty('stations', 'visibility') !== 'none'
             ? m.queryRenderedFeatures([[x - 8, y - 8], [x + 8, y + 8]], { layers: ['stations'] })[0] : undefined
           if (st) { m.getCanvas().style.cursor = 'pointer'; setHover({ x, y, items: [], pinned: false, station: st.properties!.i as number }); return }
-          if (m.queryRenderedFeatures([[x - 9, y - 9], [x + 9, y + 9]], { layers: ['evenements'] }).length) { m.getCanvas().style.cursor = 'pointer'; setHover(null); return }
-          const onPlaceHit = m.queryRenderedFeatures([[x - 5, y - 5], [x + 5, y + 5]], { layers: ['places'] }).length > 0
-          const poi = !onPlaceHit && m.getLayoutProperty('pois', 'visibility') !== 'none'
+          // lieu d'événements, arrêt, lieu utile, balade : même ordre que le clic, aperçu court au survol
+          const evt = m.queryRenderedFeatures([[x - 9, y - 9], [x + 9, y + 9]], { layers: ['evenements'] })[0]
+          if (evt) { m.getCanvas().style.cursor = 'pointer'; setHover({ x, y, items: [], pinned: false, salle: evt.properties!.cle as string }); return }
+          const place = m.queryRenderedFeatures([[x - 5, y - 5], [x + 5, y + 5]], { layers: ['places'] })[0]
+          if (place) { m.getCanvas().style.cursor = 'pointer'; setHover({ x, y, items: [], pinned: false, place: place.properties!.i as number }); return }
+          const poi = m.getLayoutProperty('pois', 'visibility') !== 'none'
             ? m.queryRenderedFeatures([[x - 6, y - 6], [x + 6, y + 6]], { layers: ['pois'] })[0] : undefined
           if (poi) { m.getCanvas().style.cursor = 'pointer'; setHover({ x, y, items: [], pinned: false, poi: poi.properties!.i as number }); return }
-          const items = onPlaceHit ? [] : linesAt(m, x, y)
-          m.getCanvas().style.cursor = onPlaceHit || items.length ? 'pointer' : ''
+          const pc = m.queryRenderedFeatures([[x - 6, y - 6], [x + 6, y + 6]], { layers: ['parcours-depart', 'parcours-casing'] })[0]
+          if (pc) { m.getCanvas().style.cursor = 'pointer'; setHover({ x, y, items: [], pinned: false, parcours: pc.properties!.id as string }); return }
+          const items = linesAt(m, x, y)
+          m.getCanvas().style.cursor = items.length ? 'pointer' : ''
           setHover(items.length ? { x, y, items, pinned: false } : null)
         })
       })
@@ -570,7 +577,7 @@ export function MapView(props: MapProps) {
   return (
     <section class="map-zone" aria-label="Carte du réseau">
       <div ref={el} class="map" />
-      {hover && <LineTooltip net={props.net} pois={props.pois} hover={hover} onRoute={r => { setHover(null); props.onRoute(r) }} onPlace={pl => { setHover(null); props.onPlace(pl) }}
+      {hover && <LineTooltip net={props.net} pois={props.pois} salles={props.salles} parcours={props.parcours} hover={hover} onRoute={r => { setHover(null); props.onRoute(r) }} onPlace={pl => { setHover(null); props.onPlace(pl) }}
         onPoi={p => { setHover(null); props.onPoi(p.i) }} onClose={() => setHover(null)} />}
       <div class="map-credits">
         {props.basemap === 'satellite' && <>© <a href="https://geoservices.ign.fr/" target="_blank" rel="noopener">IGN – orthophotos</a> · </>}
@@ -582,15 +589,15 @@ export function MapView(props: MapProps) {
   )
 }
 
-function LineTooltip({ net, pois, hover, onRoute, onPlace, onPoi, onClose }: {
-  net: Network; pois: Pois | null; hover: Hover; onRoute: (r: number) => void; onPlace: (pl: number) => void; onPoi: (p: Poi) => void; onClose: () => void
+function LineTooltip({ net, pois, salles, parcours, hover, onRoute, onPlace, onPoi, onClose }: {
+  net: Network; pois: Pois | null; salles: Salle[]; parcours: Parcours[]; hover: Hover; onRoute: (r: number) => void; onPlace: (pl: number) => void; onPoi: (p: Poi) => void; onClose: () => void
 }) {
   const w = 300
   const left = Math.max(8, Math.min(hover.x + 14, window.innerWidth - w - 8))
   const below = hover.y < window.innerHeight * 0.4
   const style = { left: `${left}px`, width: `${w}px`, ...(below ? { top: `${hover.y + 14}px` } : { bottom: `${window.innerHeight - hover.y + 14}px` }) }
   return (
-    <div class={`line-tip${hover.pinned ? ' pinned' : ''}`} style={style} role={hover.pinned ? 'dialog' : 'tooltip'} aria-label={hover.poi != null ? 'Lieu' : 'Lignes à cet endroit'}>
+    <div class={`line-tip${hover.pinned ? ' pinned' : ''}`} style={style} role={hover.pinned ? 'dialog' : 'tooltip'} aria-label={hover.poi != null ? 'Lieu' : hover.salle != null ? 'Événements' : hover.parcours != null ? 'Balade' : hover.place != null ? 'Arrêt' : 'Lignes à cet endroit'}>
       {hover.pinned && <button class="tip-close" onClick={onClose} aria-label="Fermer"><Icon name="close" size={16} /></button>}
       {hover.poi != null && pois && (() => {
         const p = pois.pois[hover.poi]
@@ -616,6 +623,48 @@ function LineTooltip({ net, pois, hover, onRoute, onPlace, onPoi, onClose }: {
             )}
             {!hover.pinned && <div class="tip-hint">Cliquez pour ouvrir la fiche du lieu</div>}
           </div>
+        )
+      })()}
+      {hover.salle != null && (() => {
+        const s = salles.find(x => x.cle === hover.salle)
+        if (!s) return null
+        const today = parisNow().date, n = s.evts.length
+        return (
+          <>
+            <div class="tip-station">
+              <span class="tip-ic tip-evt" aria-hidden="true"><Icon name="calendar" size={16} /></span>
+              <span class="tip-text"><strong>{s.nom}</strong><span class="tip-od">{n} événement{n > 1 ? 's' : ''} à venir</span></span>
+            </div>
+            {s.evts.slice(0, 3).map(e => <p key={e.id} class="tip-evt-ligne"><strong>{e.titre}</strong><span>{quand(e, today)}</span></p>)}
+            {n > 3 && <p class="tip-line tip-plus">et {n - 3} autre{n - 3 > 1 ? 's' : ''}</p>}
+            <div class="tip-hint">Cliquez pour voir le programme</div>
+          </>
+        )
+      })()}
+      {hover.parcours != null && (() => {
+        const p = parcours.find(x => x.id === hover.parcours)
+        if (!p) return null
+        return (
+          <>
+            <div class="tip-station">
+              {p.photos?.length ? <img class="tip-vignette" src={contenusUrl(`photos/${p.photos[0].photo}`)} alt="" /> : <span class={`parcours-trait ${p.usage}`} aria-hidden="true" />}
+              <span class="tip-text"><strong>{p.nom}</strong><span class="tip-od">{resume(p)}</span></span>
+            </div>
+            <div class="tip-hint">Cliquez pour ouvrir la balade</div>
+          </>
+        )
+      })()}
+      {hover.place != null && (() => {
+        const pl = net.places[hover.place]
+        return (
+          <>
+            <div class="tip-station">
+              <Icon name="bus" size={22} />
+              <span class="tip-text"><strong>{pl.name}</strong><span class="tip-od">Arrêt desservi par :</span></span>
+            </div>
+            <div class="tip-row"><span class="tip-pills tip-pills-large">{distinctRoutes(net, pl.routes).slice(0, 10).map(r => <Pill key={r} route={net.routes[r]} small />)}</span></div>
+            <div class="tip-hint">Cliquez pour voir les prochains départs</div>
+          </>
         )
       })()}
       {hover.station != null && (() => {
