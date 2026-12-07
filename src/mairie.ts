@@ -2,14 +2,16 @@ import { BRAND } from './brand'
 // Espace mairie : messages d'info trafic, lieux utiles, statistiques et code de l'encart.
 // Parle au serveur mairie/serveur.py (/api/mairie/…). Pas de bibliothèque : DOM et fetch.
 import './mairie.css'
+import { PICTOS, PICTO_CATEGORIE, pastilleSvg, tracePicto, type Forme } from './pictos'
 import { contrasteBlanc, couleurLisible, peintureAmbiance, PREREGLAGES, type Ambiance, type CarteCommune, type Couche, type Fond } from './couleurCommune'
 
 type Commune = { slug: string; nom: string; territoire: string }
 /** identité de la commune (rubrique « Identité ») : nom affiché, couleur, logo (contenus/<territoire>/logos/) */
-type Identite = { nom?: string; couleur?: string; logo?: string; carte?: Partial<CarteCommune> }
+type Icones = { forme: Forme; cats: Record<string, { couleur?: string; picto?: string }> }
+type Identite = { nom?: string; couleur?: string; logo?: string; carte?: Partial<CarteCommune>; icones?: Partial<Icones> }
 type Moi = { email: string; nom: string; communes: Commune[] }
 type Ligne = { code: string; nom: string; couleur: string; texte: string }
-type Contexte = { slug: string; nom: string; commune_ban: string; territoire: string; reseau: string; bbox: number[]; center: [number, number] | null; lignes: Ligne[]; arrets: string[]; categories: { id: string; label: string }[]; evt_categories: { id: string; label: string }[] }
+type Contexte = { slug: string; nom: string; commune_ban: string; territoire: string; reseau: string; bbox: number[]; center: [number, number] | null; lignes: Ligne[]; arrets: string[]; categories: { id: string; label: string; color?: string }[]; evt_categories: { id: string; label: string }[] }
 type Evenement = { id?: string; titre: string; texte: string; cat: string; debut: string; fin: string; heure_debut: string; heure_fin: string; lieu: string; adresse: string; lat: number; lon: number; prix: string; lien: string; publie: boolean; modifie?: string }
 type Message = { id?: string; titre: string; texte: string; debut: string; fin: string; gravite: 'info' | 'perturbation'; lignes: string[]; arrets: string[]; lien: string; modifie?: string; auteur?: string }
 type Lieu = { id?: string; nom: string; cat: string; lat: number; lon: number; adresse: string; horaires: string; tel: string; web: string; description?: string; photo?: string; photo_credit?: string }
@@ -891,6 +893,21 @@ async function vueIdentite(vue: HTMLElement) {
           <fieldset><legend>Couches affichées au départ</legend><div class="m-radio">${COUCHES.map(([v, l]) => `<label><input type="checkbox" name="couche" value="${v}" />${l}</label>`).join('')}</div></fieldset>
         </details>
       </section>
+      <section class="m-card" aria-labelledby="t-icones">
+        <h2 id="t-icones">${ic('pin')}Icônes des lieux</h2>
+        <p class="m-small m-muted">Les pastilles des lieux utiles sur la carte : leur forme, puis la couleur et le dessin de chaque catégorie. Le dessin reste obligatoire : la couleur seule ne suffit pas à reconnaître une catégorie.</p>
+        <fieldset><legend>Forme des pastilles</legend><div class="m-radio">${(['rond', 'carre'] as const).map(fo => `<label><input type="radio" name="forme" value="${fo}" />${pastilleSvg(tracePicto('services'), '#4f5677', fo, 24)}${fo === 'rond' ? 'Rondes' : 'Carrées'}</label>`).join('')}</div></fieldset>
+        <div class="m-id-icones" role="group" aria-label="Couleur et dessin par catégorie">${ctx.categories.map(c => `
+          <div class="m-id-icone" data-cat="${esc(c.id)}">
+            <span class="m-id-icone-vue" aria-hidden="true"></span>
+            <strong>${esc(c.label)}</strong>
+            <label class="m-id-icone-champ"><span>Couleur</span><input type="color" name="ic-couleur-${esc(c.id)}" /></label>
+            <label class="m-id-icone-champ"><span>Dessin</span><select name="ic-picto-${esc(c.id)}">${Object.entries(PICTOS).map(([k, p]) => `<option value="${k}">${esc(p.nom)}${PICTO_CATEGORIE[c.id] === k ? ' (d’origine)' : ''}</option>`).join('')}</select></label>
+            <small class="m-id-icone-note" aria-live="polite"></small>
+          </div>`).join('')}
+        </div>
+        <div class="m-actions"><button class="m-btn small" type="button" id="ic-commune">Toutes à la couleur de la commune</button><button class="m-btn small" type="button" id="ic-origine">Couleurs et dessins d’origine</button></div>
+      </section>
       <section class="m-card" aria-labelledby="t-apercu-id">
         <h2 id="t-apercu-id">Aperçu dans l’application</h2>
         <div class="m-id-apercu" id="id-apercu" aria-hidden="true"></div>
@@ -914,6 +931,28 @@ async function vueIdentite(vue: HTMLElement) {
     $$<HTMLInputElement>('input[name=couche]', vue).forEach(i => (i.checked = c.couches.includes(i.value as Couche)))
   }
   const cocherPrereglage = () => { const c = carteForm(), p = PREREGLAGES.find(x => memeCarte(x.carte, c)); $$<HTMLInputElement>('input[name=prereglage]', vue).forEach(i => (i.checked = i.value === (p?.id ?? ''))) }
+  // icônes des lieux : forme, couleur et dessin par catégorie (seuls les écarts à l'origine sont enregistrés)
+  const couleurOrigine = (id: string) => (ctx.categories.find(c => c.id === id)?.color ?? '#6b7280').toLowerCase()
+  const poserIcones = (i: Partial<Icones>) => {
+    $$<HTMLInputElement>('input[name=forme]', vue).forEach(x => (x.checked = x.value === (i.forme ?? 'rond')))
+    for (const c of ctx.categories) {
+      el(`ic-couleur-${c.id}`).value = i.cats?.[c.id]?.couleur ?? couleurOrigine(c.id)
+      ;(f.elements.namedItem(`ic-picto-${c.id}`) as HTMLSelectElement).value = PICTOS[i.cats?.[c.id]?.picto ?? ''] ? i.cats![c.id].picto! : PICTO_CATEGORIE[c.id] ?? 'info'
+    }
+  }
+  const iconesForm = (): Icones => {
+    const cats: Icones['cats'] = {}
+    for (const c of ctx.categories) {
+      const couleur = el(`ic-couleur-${c.id}`).value.toLowerCase(), picto = (f.elements.namedItem(`ic-picto-${c.id}`) as HTMLSelectElement).value
+      const v = { ...(couleur !== couleurOrigine(c.id) ? { couleur } : {}), ...(picto !== PICTO_CATEGORIE[c.id] ? { picto } : {}) }
+      if (Object.keys(v).length) cats[c.id] = v
+    }
+    return { forme: ($<HTMLInputElement>('input[name=forme]:checked', vue)?.value ?? 'rond') as Forme, cats }
+  }
+  poserIcones(identite.icones ?? {})
+  $$<HTMLInputElement>('.m-id-icones input, .m-id-icones select, input[name=forme]', vue).forEach(x => (x.oninput = x.onchange = () => maj()))
+  $('#ic-commune', vue).onclick = () => { for (const c of ctx.categories) el(`ic-couleur-${c.id}`).value = el('couleur').value; maj() }
+  $('#ic-origine', vue).onclick = () => { poserIcones({ forme: iconesForm().forme }); maj() }
   poserCarte(identite.carte?.fond && identite.carte.ambiance && identite.carte.couches ? identite.carte as CarteCommune : carteDefaut)
   cocherPrereglage()
   $$<HTMLInputElement>('input[name=prereglage]', vue).forEach(i => (i.onchange = () => { const p = PREREGLAGES.find(x => x.id === i.value); if (p) poserCarte(p.carte); else $<HTMLDetailsElement>('.m-pli-carte', vue).open = true; maj() }))
@@ -930,11 +969,19 @@ async function vueIdentite(vue: HTMLElement) {
     const fondCarte = carte.fond === 'satellite' ? 'linear-gradient(135deg,#5d6b48,#8a8f6a 40%,#6f7f5a)' : carte.fond === 'velo' ? '#f2f0e8'
       : (peintureAmbiance(carte.ambiance, c).find(x => x[0] === 'background')?.[2] ?? '#f2f3f0')
     $('#id-apercu', vue).style.background = fondCarte
+    const icones = iconesForm()
+    const pastille = (id: string, taille: number) => pastilleSvg(tracePicto(id, icones.cats[id]?.picto), couleurLisible(icones.cats[id]?.couleur ?? couleurOrigine(id), 3), icones.forme, taille)
+    for (const c of ctx.categories) {
+      const bloc = $(`.m-id-icone[data-cat="${c.id}"]`, vue), col = icones.cats[c.id]?.couleur ?? couleurOrigine(c.id)
+      $('.m-id-icone-vue', bloc).innerHTML = pastille(c.id, 40)
+      $('.m-id-icone-note', bloc).textContent = contrasteBlanc(col) < 3 ? `Couleur claire : affichée en ${couleurLisible(col, 3)} pour que le dessin reste visible.` : ''
+    }
     $('#id-apercu', vue).innerHTML = `
       <div class="m-id-carte">
         <span class="m-id-pill">${logo ? `<img src="${esc(logoUrl(logo))}" alt="" />` : `<span class="m-id-point" style="background:${lisible}"></span>`}<strong>${esc(nom)}</strong><em>avec ${esc(BRAND.name)}</em></span>
         <span class="m-id-chips"><span style="background:${lisible};color:#fff">Autour de moi</span><span>Transports</span><span>Balades</span></span>
         <span class="m-id-lien" style="color:${lisible}">Comment y aller</span>
+        <span class="m-id-pastilles">${ctx.categories.map(c => pastille(c.id, 30)).join('')}</span>
       </div>`
   }
   el('couleur').oninput = () => { el('couleur_hex').value = el('couleur').value; maj() }
@@ -955,7 +1002,7 @@ async function vueIdentite(vue: HTMLElement) {
   f.onsubmit = async ev => {
     ev.preventDefault()
     const couleur = el('couleur').value.toLowerCase()
-    const doc = { nom: el('nom').value.trim(), couleur: couleur === '#3348d6' ? '' : couleur, logo, carte: carteForm() }
+    const doc = { nom: el('nom').value.trim(), couleur: couleur === '#3348d6' ? '' : couleur, logo, carte: carteForm(), icones: iconesForm() }
     try {
       await api(`/communes/${commune.slug}/identite`, { method: 'PUT', body: doc })
       identite = doc

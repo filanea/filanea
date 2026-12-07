@@ -77,8 +77,13 @@ code { font-size: 0.9em; }
 .tabbar button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 12px; color: var(--muted); }
 .tabbar button.on { color: var(--brand); font-weight: 600; }
 
-.shell.desktop .sheet { top: 76px; bottom: 76px; left: 12px; right: auto; width: 396px; height: auto; border-radius: var(--radius); box-shadow: 0 4px 24px rgba(0,0,0,.18); }
-.shell.desktop .tabbar { left: 12px; right: auto; width: 396px; bottom: 12px; height: 60px; border-radius: var(--radius); border: 0; box-shadow: 0 4px 24px rgba(0,0,0,.18); padding: 0; }
+/* ordinateur : rubriques principales en colonne à gauche, panneau à côté sur toute la hauteur */
+.shell.desktop { --pg: 504px; }
+.shell.desktop .sheet { top: 76px; bottom: 12px; left: 96px; right: auto; width: 396px; height: auto; border-radius: var(--radius); box-shadow: 0 4px 24px rgba(0,0,0,.18); }
+.shell.desktop .tabbar { top: 76px; left: 12px; right: auto; bottom: auto; width: 76px; height: auto; grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 6px; border-radius: var(--radius); border: 0; box-shadow: 0 4px 24px rgba(0,0,0,.18); }
+.shell.desktop .tabbar button { min-height: 66px; padding: 8px 2px; border-radius: 12px; font-size: 11.5px; line-height: 1.2; text-align: center; }
+.shell.desktop .tabbar button:hover:not(.on) { background: var(--surface-2); }
+.shell.desktop .tabbar button.on { background: color-mix(in srgb, var(--brand) 11%, var(--surface)); }
 .shell.desktop .sheet-body { padding-top: 16px; }
 
 /* ------------------------------------------------ éléments */
@@ -90,13 +95,33 @@ section { display: flex; flex-direction: column; gap: 8px; }
 .link { color: var(--brand); text-decoration: underline; text-underline-offset: 2px; }
 
 .search-pill { display: flex; align-items: center; gap: 10px; background: var(--surface-2); border-radius: 12px; padding: 13px 14px; font-size: 17px; color: var(--muted); min-height: 48px; }
-/* thèmes de l'écran Explorer : onglets défilants sous la recherche */
-.theme-tabs { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 10px -2px 12px; padding: 2px; }
-.theme-tabs::-webkit-scrollbar { display: none; }
-.theme-tabs button { flex: none; min-height: 40px; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line-strong); font-size: 15px; font-weight: 600; color: var(--text); background: var(--surface); white-space: nowrap; }
-.theme-tabs button.on { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); }
-.theme-tabs button:focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; }
+/* en-tête de l'écran Explorer : recherche et thèmes, collés en haut du panneau pendant le défilement */
+.sheet-body:has(> .explore-tete) { padding-top: 0; }
+.explore-tete { position: sticky; top: 0; z-index: 2; background: var(--surface); margin: 0 -16px; padding: 6px 16px 12px; border-bottom: 1px solid var(--line); }
+.shell.desktop .explore-tete { padding-top: 16px; }
+/* thèmes : tous visibles d'un coup, pictogramme au-dessus d'un libellé court */
+.theme-tabs { display: grid; grid-template-columns: repeat(var(--n, 5), minmax(0, 1fr)); gap: 4px; margin-top: 10px; padding: 4px; background: var(--surface-2); border-radius: 14px; }
+.theme-tabs button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 0; min-height: 54px; padding: 7px 2px 6px; border-radius: 10px; font-size: 12.5px; font-weight: 600; color: var(--text); }
+.theme-tabs button svg { opacity: .7; }
+.theme-tabs button span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.theme-tabs button:hover:not(.on) { background: color-mix(in srgb, var(--surface) 60%, transparent); }
+.theme-tabs button.on { background: var(--surface); color: var(--brand); box-shadow: 0 1px 3px rgba(21, 27, 61, .14), 0 0 0 1px var(--line); }
+.theme-tabs button.on svg { opacity: 1; }
+.theme-tabs button:focus-visible { outline: 3px solid var(--brand); outline-offset: 1px; }
+@media (max-width: 420px) { .theme-tabs { gap: 2px; padding: 3px; } .theme-tabs button { font-size: 12px; letter-spacing: -0.015em; padding-inline: 0; } }
+@media (max-width: 340px) { .theme-tabs button { font-size: 11px; } }
 .voir-tout { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 4px; font-weight: 600; }
+/* blocs du panneau : titre net avec pictogramme, action à droite, filet entre deux blocs */
+#theme-panel { display: flex; flex-direction: column; gap: 20px; }
+.bloc { gap: 10px; }
+.bloc { position: relative; }
+.bloc ~ .bloc { padding-top: 26px; }
+.bloc ~ .bloc::before { content: ''; position: absolute; top: 0; left: -16px; right: -16px; height: 8px; background: var(--surface-2); }
+.bloc-tete { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 40px; }
+.bloc-titre { margin: 0; display: flex; align-items: center; gap: 10px; min-width: 0; font-size: 17px; font-weight: 750; letter-spacing: -0.015em; color: var(--text); line-height: 1.25; }
+.bloc-ic { width: 30px; height: 30px; flex: none; display: grid; place-items: center; border-radius: 9px; background: color-mix(in srgb, var(--brand) 11%, var(--surface)); color: var(--brand); }
+.bloc-tete .voir-tout { flex: none; font-size: 14px; white-space: nowrap; }
+.bloc-sous { margin: -8px 0 2px 40px; font-size: 13px; color: var(--muted); }
 .small-btn { min-height: 40px; padding: 8px 12px; font-size: 14px; margin-bottom: 6px; }
 .notice { margin: 0; font-size: 13px; color: var(--muted); display: flex; gap: 6px; align-items: flex-start; }
 .notice svg { flex: none; margin-top: 1px; }
@@ -258,7 +283,7 @@ input:focus, select:focus { border-color: var(--brand); outline: none; backgroun
 .lieu-acces { margin: 4px 0 0; }
 .evt-lieu-lien { font: inherit; text-align: left; }
 .map-chip .swatch-tad { border-radius: 2px; }
-.shell.desktop .map-filters { left: 420px; right: auto; top: 14px; }
+.shell.desktop .map-filters { left: var(--pg); right: auto; top: 14px; }
 .shell.desktop .map-credits { top: auto; bottom: 8px; }
 
 /* ------------------------------------------------ info-bulle des lignes */
@@ -314,7 +339,7 @@ button.tip-row:hover { background: var(--surface-2); }
 /* ------------------------------------------------ aperçu de ligne (survol dans le panneau) */
 .route-preview { position: absolute; z-index: 5; top: calc(max(12px, env(safe-area-inset-top)) + 104px); right: 12px; width: min(340px, calc(100% - 24px));
   background: var(--surface); border-radius: 14px; box-shadow: 0 6px 24px rgba(0,0,0,.2); padding: 12px; display: flex; flex-direction: column; gap: 8px; pointer-events: none; font-size: 14px; }
-.shell.desktop .route-preview { top: 64px; left: 420px; right: auto; }
+.shell.desktop .route-preview { top: 64px; left: var(--pg); right: auto; }
 .rp-head { display: flex; gap: 10px; align-items: flex-start; }
 .rp-title { display: flex; flex-direction: column; line-height: 1.25; }
 .rp-title small { color: var(--muted); font-size: 12.5px; }
@@ -381,7 +406,7 @@ table.quality td { padding: 5px 4px; border-bottom: 1px solid var(--line); }
 .options[open] { padding-bottom: 8px; }
 /* chargement de la carte */
 .map-loading { position: absolute; inset: 0; display: flex; align-items: flex-start; justify-content: center; padding-top: 22vh; gap: 10px; color: var(--muted); font-size: 14px; z-index: 1; background: var(--bg); }
-.shell.desktop .map-loading { padding-left: 420px; align-items: center; padding-top: 0; }
+.shell.desktop .map-loading { padding-left: var(--pg); align-items: center; padding-top: 0; }
 .map-loading .spinner { width: 20px; height: 20px; margin: 0; border-width: 2px; }
 .when-row { flex-wrap: wrap; }
 .when-row select { flex: 1 1 100%; }
@@ -478,7 +503,7 @@ table.quality td { padding: 5px 4px; border-bottom: 1px solid var(--line); }
 .poi-badge { flex: none; display: block; }
 .poi-legend { position: absolute; z-index: 7; top: calc(max(12px, env(safe-area-inset-top)) + 100px); right: 12px; width: min(320px, calc(100vw - 24px));
   background: var(--surface); color: var(--text); border-radius: 14px; box-shadow: 0 8px 28px rgba(0,0,0,.22); padding: 8px; }
-.shell.desktop .poi-legend { top: 62px; left: 420px; right: auto; }
+.shell.desktop .poi-legend { top: 62px; left: var(--pg); right: auto; }
 .poi-legend-head { display: flex; align-items: center; justify-content: space-between; padding: 2px 4px 6px 6px; }
 .poi-legend-head .tip-close { position: static; }
 .poi-legend-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }

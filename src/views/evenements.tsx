@@ -4,7 +4,7 @@ import { addDays, distance, fmtHM, inWindow, type Evenement, type Network, type 
 import { lieuDeLEvenement } from './lieu'
 import { normalize } from '../search'
 import { PERIODES, type Periode, type Salle } from '../agenda'
-import { Header, Icon } from '../ui'
+import { Bloc, Header, Icon } from '../ui'
 import { PlaceCard } from './explore'
 
 const heure = (h: string) => h.replace(':', ' h ').replace(/ h 00$/, ' h')
@@ -44,8 +44,7 @@ export function EvenementsList({ evts, tous, today, onOpen, periode, setPeriode 
   if (!tous) return null
   const vus = tout ? evts : evts.slice(0, 4)
   return (
-    <section aria-labelledby="evts-title">
-      <h3 class="section-title" id="evts-title"><Icon name="calendar" size={16} /> À venir</h3>
+    <Bloc id="evts-title" icon="calendar" titre="Agenda" sous={`${tous} événement${tous > 1 ? 's' : ''} à venir`}>
       <div class="segmented small-seg evt-periodes" role="group" aria-label="Période (la carte suit le même choix)">
         {PERIODES.map(([p, label]) => <button key={p} class={periode === p ? 'on' : ''} aria-pressed={periode === p} onClick={() => setPeriode(p)}>{label}</button>)}
       </div>
@@ -53,7 +52,7 @@ export function EvenementsList({ evts, tous, today, onOpen, periode, setPeriode 
       {vus.map(e => <EvtRow key={e.id} e={e} today={today} onOpen={onOpen} />)}
       {!evts.length && <p class="muted">{periode === 'auj' ? 'Rien de prévu aujourd’hui.' : 'Rien de prévu ce week-end.'} <button class="link" onClick={() => setPeriode('tout')}>Voir tout l’agenda</button></p>}
       {evts.length > 4 && <button class="link evt-plus" onClick={() => setTout(t => !t)} aria-expanded={tout}>{tout ? 'Voir moins' : `Voir les ${evts.length} événements`}</button>}
-    </section>
+    </Bloc>
   )
 }
 

@@ -9,7 +9,7 @@ import type { Journey } from './router'
 import { Icon, Pill } from './ui'
 import { loadShapes, rideGeometry } from './geometry'
 import { dataUrl } from './tenant'
-import { PoiBadge, poiImage } from './poiIcons'
+import { PoiBadge, cleStyleIcones, poiImage } from './poiIcons'
 import type { Salle } from './agenda'
 import { peintureAmbiance, type Ambiance } from './couleurCommune'
 
@@ -441,13 +441,17 @@ export function MapView(props: MapProps) {
       const p = props.pois
       const color = new Map(p?.categories.map(c => [c.id, c.color]) ?? [])
       // une image par catégorie, avant les données (sinon MapLibre signale des images manquantes)
-      for (const c of p?.categories ?? []) if (!m.hasImage(`poi-${c.id}`)) m.addImage(`poi-${c.id}`, poiImage(c.id, c.color), { pixelRatio: 2 })
+      // (redessinées quand la commune change couleurs, pictogrammes ou forme)
+      for (const c of p?.categories ?? []) {
+        if (m.hasImage(`poi-${c.id}`)) m.updateImage(`poi-${c.id}`, poiImage(c.id, c.color))
+        else m.addImage(`poi-${c.id}`, poiImage(c.id, c.color), { pixelRatio: 2 })
+      }
       ;(m.getSource('pois') as GeoJSONSource).setData(p ? {
         type: 'FeatureCollection',
         features: p.pois.map(x => ({ type: 'Feature', properties: { i: x.i, name: x.name, cat: x.cat, color: color.get(x.cat) ?? '#6b7280' }, geometry: { type: 'Point', coordinates: [x.lon, x.lat] } })),
       } : EMPTY)
     })
-  }, [props.pois])
+  }, [props.pois, cleStyleIcones()])
 
   // catégories de lieux masquées depuis la légende
   useEffect(() => {
