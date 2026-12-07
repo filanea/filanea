@@ -76,7 +76,7 @@ function connexion(info?: string) {
           <li>${ic('pin')}<span><strong>Complétez vos lieux</strong>Mairie, écoles, salles : chacun a son « Comment venir » en bus.</span></li>
           <li>${ic('chart')}<span><strong>Suivez l'usage</strong>Affichages et clics de l'encart, sans cookie ni donnée personnelle.</span></li>
         </ul>
-        <div class="m-tiles" aria-hidden="true">${'<i></i>'.repeat(18)}</div>
+        <div class="m-tiles" aria-hidden="true">${'<i></i>'.repeat(6)}</div>
       </div>
       <section class="m-login" aria-labelledby="t-cnx">
         <h1 id="t-cnx">Espace mairie</h1>
@@ -141,33 +141,35 @@ async function charger() {
 }
 
 function rendre() {
-  const tabs: [typeof onglet, string, string][] = [['messages', 'Messages', 'alert'], ['lieux', 'Lieux utiles', 'pin'], ['evenements', 'Événements', 'agenda'], ['parcours', 'Parcours', 'trace'], ['stats', 'Statistiques', 'chart'], ['encart', 'Encart', 'code']]
+  // chaque rubrique est un arrêt de la ligne ; l'état utile (messages en cours, affichages du mois) est porté par son arrêt
+  const tabs: [typeof onglet, string, string, string][] = [
+    ['messages', 'Messages', 'alert', enCours ? `${enCours} en cours` : 'aucun en cours'], ['lieux', 'Lieux utiles', 'pin', ''],
+    ['evenements', 'Événements', 'agenda', ''], ['parcours', 'Parcours', 'trace', ''],
+    ['stats', 'Statistiques', 'chart', `${affichagesMois} affichage${affichagesMois > 1 ? 's' : ''} ce mois-ci`], ['encart', 'Encart', 'code', '']]
   const n = ctx.lignes.length
+  const vertical = matchMedia('(min-width: 60rem)').matches
   app.innerHTML = `
-    <section class="m-hero" aria-labelledby="t-commune">
-      <div class="m-hero-t">
+    <aside class="m-rail" aria-label="Commune et rubriques">
+      <section class="m-hero" aria-labelledby="t-commune">
         <h1 id="t-commune">${esc(ctx.nom)}</h1>
         <p>Réseau ${esc(ctx.reseau)} · ${n} ligne${n > 1 ? 's desservent' : ' dessert'} les arrêts de la commune</p>
         <div class="m-lines" aria-label="Lignes">${ctx.lignes.map(l => `<span class="pill" style="background:${esc(l.couleur)};color:${esc(l.texte)}" title="${esc(l.nom)}">${esc(l.code)}</span>`).join('')}</div>
-      </div>
-      <div class="m-hero-stats">
-        <div class="m-stat${enCours ? ' hot' : ''}"><strong>${enCours}</strong><span>message${enCours > 1 ? 's' : ''} en cours</span></div>
-        <div class="m-stat"><strong>${affichagesMois}</strong><span>affichages ce mois-ci</span></div>
-      </div>
-    </section>
-    <div class="m-tabs" role="tablist" aria-label="Rubriques">${tabs.map(([k, l, i]) => `<button role="tab" id="tab-${k}" data-t="${k}" aria-controls="m-vue" aria-selected="${k === onglet}" tabindex="${k === onglet ? 0 : -1}">${ic(i)}${l}</button>`).join('')}</div>
-    <div id="m-vue" role="tabpanel" aria-labelledby="tab-${onglet}"></div>`
+      </section>
+      <div class="m-tabs" role="tablist" aria-label="Rubriques" aria-orientation="${vertical ? 'vertical' : 'horizontal'}">${tabs.map(([k, l, i, info]) => `<button role="tab" id="tab-${k}" data-t="${k}" aria-controls="m-vue" aria-selected="${k === onglet}" tabindex="${k === onglet ? 0 : -1}"><span class="m-arret" aria-hidden="true"></span>${ic(i)}<span>${l}${info ? `<small${k === 'messages' && enCours ? ' class="chaud"' : ''}><span class="m-sr"> : </span>${info}</small>` : ''}</span></button>`).join('')}</div>
+    </aside>
+    <div id="m-vue" class="m-vue" role="tabpanel" aria-labelledby="tab-${onglet}"></div>`
   const boutons = $$<HTMLButtonElement>('[data-t]')
   const choisir = (k: string, focus = false) => { if (!quitterDessin()) return; fermerCarteLieu(); onglet = k as typeof onglet; rendre(); if (focus) $<HTMLButtonElement>(`#tab-${k}`).focus() }
   boutons.forEach((b, i) => {
     b.onclick = () => choisir(b.dataset.t!)
     b.onkeydown = e => {
-      const j = e.key === 'ArrowRight' ? (i + 1) % boutons.length : e.key === 'ArrowLeft' ? (i - 1 + boutons.length) % boutons.length : e.key === 'Home' ? 0 : e.key === 'End' ? boutons.length - 1 : -1
+      const j = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? (i + 1) % boutons.length : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? (i - 1 + boutons.length) % boutons.length : e.key === 'Home' ? 0 : e.key === 'End' ? boutons.length - 1 : -1
       if (j >= 0) { e.preventDefault(); choisir(boutons[j].dataset.t!, true) }
     }
   })
+  // ligne horizontale (téléphone) : la rubrique ouverte reste visible, même en bout de ligne
+  if (!vertical) { const t = $<HTMLElement>('.m-tabs'), b = $<HTMLElement>(`#tab-${onglet}`); t.scrollLeft = b.offsetLeft - (t.clientWidth - b.offsetWidth) / 2 }
   const vue = $('#m-vue')
-  app.classList.toggle('large', onglet === 'parcours')
   ;({ messages: vueMessages, lieux: vueLieux, evenements: vueEvenements, parcours: vueDessin, stats: vueStats, encart: vueEncart })[onglet](vue)
 }
 
@@ -546,8 +548,8 @@ async function vueLieux(vue: HTMLElement, edition?: Lieu) {
   const catLabel = (c: string) => ctx.categories.find(x => x.id === c)?.label ?? c
   vue.innerHTML = `
     <p class="m-intro">Les lieux utiles apparaissent sur la carte de l'application, dans sa recherche et dans l'encart « Comment venir ». Ils viennent d'OpenStreetMap et des annuaires publics (Service-Public.fr, éducation, santé), mis à jour chaque semaine ; ajoutez ici ceux qui manquent et masquez ceux qui ne doivent pas apparaître.</p>
-    <section class="m-card" aria-labelledby="t-lieu">
-      <h2 id="t-lieu">${edition?.id ? 'Modifier le lieu' : 'Ajouter un lieu'}</h2>
+    <details class="m-card m-pli"${edition ? ' open' : ''}>
+      <summary><span>${edition?.id ? `Modifier « ${esc(edition.nom)} »` : 'Ajouter un lieu'}<small>${edition?.id ? 'Lieu ajouté par la mairie' : 'Un marché, une salle, un équipement qui manque sur la carte'}</small></span></summary>
       <form id="f-lieu">
         <div class="m-row">
           <label class="m-field"><span>Nom</span><input type="text" name="nom" maxlength="90" required placeholder="Ex. : Marché du samedi" /></label>
@@ -569,7 +571,7 @@ async function vueLieux(vue: HTMLElement, edition?: Lieu) {
         ${blocPhoto()}
         <div class="m-actions"><button class="m-btn primary" type="submit">${edition?.id ? 'Enregistrer' : 'Ajouter le lieu'}</button>${edition?.id ? '<button class="m-btn" type="button" id="b-annuler">Annuler</button>' : ''}</div>
       </form>
-    </section>
+    </details>
     <h2>Lieux ajoutés par la mairie <span class="m-count">${ajouts.length}</span></h2>
     ${ajouts.length ? `<ul class="m-list m-card">${ajouts.map(l => `<li class="m-item"><div class="t"><span class="m-badge">${esc(catLabel(l.cat))}</span><strong>${esc(l.nom)}</strong><span class="m-small m-muted">${esc(l.adresse || `${l.lat.toFixed(5)}, ${l.lon.toFixed(5)}`)}${l.horaires ? ' · ' + esc(l.horaires) : ''}</span></div>
       <div class="m-actions"><button class="m-btn small" data-edit="${l.id}">Modifier<span class="m-sr"> « ${esc(l.nom)} »</span></button><button class="m-btn small danger" data-del="${l.id}">Supprimer<span class="m-sr"> « ${esc(l.nom)} »</span></button></div></li>`).join('')}</ul>` : vide('pin', 'Aucun lieu ajouté pour l’instant. Un marché, une salle, un équipement manque ? Ajoutez-le ci-dessus.')}
