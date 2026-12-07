@@ -7,7 +7,7 @@ import { MapView, type Basemap } from './map'
 import { Icon, RoutePreview } from './ui'
 import { RoutePreviewCard } from './preview'
 import { useFavorites } from './store'
-import { Explore, PlaceView, RouteView, type Theme } from './views/explore'
+import { Explore, PlaceView, RouteView, type Theme, type UsageBalade } from './views/explore'
 import { ParcoursView } from './views/parcours'
 import { EvenementView, SalleView } from './views/evenements'
 import { dansPeriode, salles as grouperSalles, type Periode } from './agenda'
@@ -190,6 +190,8 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
   // thème de l'écran Explorer : la carte ne montre que ses couches, le temps de la visite (préférences de l'appareil intactes)
   const [theme, setThemeState] = useState<Theme>('accueil')
   const [themeKinds, setThemeKinds] = useState<MapKey[] | null>(null)
+  // onglet Balades : à pied, à vélo ou toutes (la carte suit le même choix)
+  const [usageBalade, setUsageBalade] = useState<UsageBalade>('tout')
   const setTheme = (t: Theme) => { setThemeState(t); setThemeKinds(couchesDuTheme(t, mapKinds.kinds)); setMenu(null) }
   const pois = usePois()
   const parcours = useParcours()
@@ -368,7 +370,7 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
       onClose={() => { setRecherche(null); setSnap('half'); requestAnimationFrame(() => document.querySelector<HTMLElement>('.search-pill')?.focus()) }} onPlace={openPlace} onRoute={openRoute} onPoi={openPoi} onEvenement={openEvenement} onParcours={openParcours} onAdresse={goLocation} />
     else content = <Explore net={net} now={now} pos={pos} fav={fav} onPlace={openPlace} onRoute={openRoute} onSearch={() => { setRecherche(''); setSnap('full') }}
       onGoLocation={goLocation} onManageLocations={manageLocations} parcours={parcours} onParcours={openParcours} evenements={evtsPeriode} evtsTous={evenements.length} periode={periode} setPeriode={setPeriode} onEvenement={openEvenement} pois={pois} poiHidden={poiHidden} onPoi={openPoi}
-      onCategories={() => { setMenu('lieux'); setBasemapOpen(false) }} theme={theme} setTheme={setTheme} />
+      onCategories={() => { setMenu('lieux'); setBasemapOpen(false) }} theme={theme} setTheme={setTheme} usageBalade={usageBalade} setUsageBalade={setUsageBalade} />
   } else if (tab === 'trip') content = <TripView net={net} now={now} pos={pos} state={trip} setState={setTrip} fares={fares} saved={fav.locations} onManageLocations={manageLocations} />
   else if (tab === 'alerts') content = <AlertsView net={net} />
   else content = <MeView net={net} fav={fav} near={pos} saveLocation={saveLocation} removeLocation={removeLocation} onPlace={openPlace} onRoute={openRoute} onSources={() => push({ kind: 'sources' })} onFares={() => push({ kind: 'fares' })} hasFares={!!fares} />
@@ -386,7 +388,7 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
       <a class="skip-link" href="#contenu" onClick={e => { e.preventDefault(); if (snap === 'peek') setSnap('half'); document.getElementById('contenu')?.focus() }}>Aller au contenu</a>
       {!mapReady && <div class="map-loading" role="status"><div class="spinner" /> Chargement de la carte…</div>}
       <MapView net={net} start={commune ? [commune.lon, commune.lat] : undefined} basemap={basemap} onReady={() => setMapReady(true)} user={pos} highlightRoute={highlightRoute} previewRoute={previewRoute} journey={journey} focus={focus} padding={padding} onPlace={openPlace} onRoute={openRoute} kinds={kinds}
-        parcours={parcours} parcoursId={tab === 'explore' && detail?.kind === 'parcours' ? detail.id : null} onParcours={openParcours}
+        parcours={themeOn && theme === 'balades' && usageBalade !== 'tout' ? parcours.filter(p => p.usage === usageBalade || p.usage === 'mixte' || (detail?.kind === 'parcours' && p.id === detail.id)) : parcours} parcoursId={tab === 'explore' && detail?.kind === 'parcours' ? detail.id : null} onParcours={openParcours}
         salles={salleSel && !sallesPeriode.some(x => x.cle === salleSel) ? [...sallesPeriode, ...toutesSalles.filter(x => x.cle === salleSel)] : sallesPeriode} salleSel={salleSel} onSalle={openSalle}
         pois={pois} poiHidden={poiHidden} onPoi={openPoi} poiId={tab === 'explore' && detail?.kind === 'poi' ? detail.id : null} />
       {previewRoute != null && previewRoute !== highlightRoute && <RoutePreviewCard net={net} route={previewRoute} now={now} />}

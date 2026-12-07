@@ -6,7 +6,7 @@ import { PoiBadge } from '../poiIcons'
 import { Header, Icon } from '../ui'
 import { PlaceCard } from './explore'
 import { EvtRow } from './evenements'
-import { auTrace, km, temps } from './parcours'
+import { auTrace, resume } from './parcours'
 
 type Now = { date: string; sec: number }
 
@@ -63,7 +63,7 @@ export function LieuView({ net, poi, pois, evenements, parcours, now, onBack, on
           {balades.map(({ p }) => (
             <button key={p.id} class="row-btn parcours-row" onClick={() => onParcours(p.id)}>
               <span class={`parcours-trait ${p.usage}`} aria-hidden="true" />
-              <span class="loc-body"><strong>{p.nom}</strong><span class="muted small">{km(p.metres)} · {temps(p)}</span></span>
+              <span class="loc-body"><strong>{p.nom}</strong><span class="muted small">{resume(p)}</span></span>
             </button>
           ))}
         </section>

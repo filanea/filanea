@@ -1,4 +1,4 @@
-// Parcours à pied et à vélo publiés par les mairies : liste, fiche, arrêts proches et prochains départs.
+// Parcours à pied et à vélo des mairies et balades des sources publiques : liste, fiche, arrêts proches et prochains départs.
 import { useMemo } from 'preact/hooks'
 import { addDays, distance, fmtHM, type Evenement, type Network, type Parcours, type Poi, type Pois } from '../net'
 import { EvtRow } from './evenements'
@@ -10,14 +10,19 @@ const USAGE = { pied: 'À pied', velo: 'À vélo', mixte: 'À pied et à vélo' 
 export const km = (m: number) => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1).replace('.', ',')} km`)
 /** Temps indicatif : 4 km/h à pied, 14 km/h à vélo, sans le dénivelé. */
 const minutes = (m: number, kmh: number) => Math.max(1, Math.round(m / 1000 / kmh * 60))
-export const temps = (p: Parcours) => [p.usage !== 'velo' && `${minutes(p.metres, 4)} min à pied`, p.usage !== 'pied' && `${minutes(p.metres, 14)} min à vélo`].filter(Boolean).join(' · ')
+const hmin = (min: number) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${String(min % 60).padStart(2, '0')}` : ''}`)
+export const temps = (p: Parcours) => [p.usage !== 'velo' && `${hmin(minutes(p.metres, 4))} à pied`, p.usage !== 'pied' && `${hmin(minutes(p.metres, 14))} à vélo`].filter(Boolean).join(' · ')
+/** Résumé d'une balade dans les listes : distance et temps, ou « point de départ » quand le tracé n'est pas connu. */
+export const resume = (p: Parcours) => (p.trace === false ? `${USAGE[p.usage]} · point de départ` : `${USAGE[p.usage]} · ${km(p.metres)} · ${temps(p)}`)
+/** Qui propose la balade, pour l'en-tête de sa fiche. */
+const auteur = (p: Parcours) => (!p.source ? (p.commune_nom ? ` · proposé par la mairie (${p.commune_nom})` : '') : p.source === 'OpenStreetMap' ? ' · itinéraire balisé' : ' · office de tourisme')
 
 export function ParcoursList({ parcours, onOpen, titre = true }: { parcours: Parcours[]; onOpen: (id: string) => void; titre?: boolean }) {
   if (!parcours.length) return null
   const lignes = parcours.map(p => (
     <button key={p.id} class="row-btn parcours-row" onClick={() => onOpen(p.id)}>
       <span class={`parcours-trait ${p.usage}`} aria-hidden="true" />
-      <span class="loc-body"><strong>{p.nom}</strong><span class="muted small">{USAGE[p.usage]} · {km(p.metres)} · {temps(p)}</span></span>
+      <span class="loc-body"><strong>{p.nom}</strong><span class="muted small">{resume(p)}</span></span>
     </button>
   ))
   if (!titre) return <>{lignes}</>
@@ -56,6 +61,15 @@ function cumuls(p: Parcours) {
 }
 const aMetres = (c: number[], at: number) => { const k = Math.floor(at); return k >= c.length - 1 ? c[c.length - 1] : c[k] + (c[k + 1] - c[k]) * (at - k) }
 
+/** Crédit d'une balade reprise d'une source publique (rien pour celles des mairies, qui ont leur propre mention). */
+function credit(p: Parcours) {
+  if (!p.source) return null
+  const osm = <>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">contributeurs OpenStreetMap<span class="sr-only"> (nouvel onglet)</span></a>, licence ODbL</>
+  const alt = p.profil ? ' · altitudes IGN' : ''
+  if (p.source === 'OpenStreetMap') return <>Itinéraire balisé repris d’OpenStreetMap · {osm}{alt}.</>
+  return <>Balade proposée par {p.source}, via DATAtourisme{p.trace === false ? '.' : <> · tracé {osm}{alt}.</>}</>
+}
+
 /** Profil d'altitude : aire sous la courbe, altitudes mini et maxi, distance. */
 function Profil({ p }: { p: Parcours }) {
   const pts = p.profil!
@@ -87,13 +101,14 @@ export function ParcoursView({ net, p, pois, onPoi, now, onBack, onPlace, evenem
   onGo: (l: { lat: number; lon: number; name: string }) => void; onFrom: (l: { lat: number; lon: number; name: string }) => void
 }) {
   const c = useMemo(() => cumuls(p), [p])
+  const sansTrace = p.trace === false
   const [lon0, lat0] = p.coords[0], [lon1, lat1] = p.coords[p.coords.length - 1]
   const retourAuDepart = p.forme !== 'simple'
   /** Arrêts à moins de 250 m du tracé, les extrémités d'abord. */
   const stops = useMemo(() => net.places.map(pl => {
     const { d, at } = auTrace(p, pl)
     return { i: pl.i, d, at, e: Math.min(distance(pl.lat, pl.lon, lat0, lon0), distance(pl.lat, pl.lon, lat1, lon1)) }
-  }).filter(s => s.d <= 250).sort((s, t) => s.e - t.e).slice(0, 4).sort((s, t) => s.at - t.at), [net, p])
+  }).filter(s => s.d <= (sansTrace ? 600 : 250)).sort((s, t) => s.e - t.e).slice(0, 4).sort((s, t) => s.at - t.at), [net, p])
   const lieux = useMemo(() => (pois?.pois ?? []).map(x => ({ x, ...auTrace(p, x) })).filter(l => l.d <= 90).sort((a, b) => a.at - b.at), [pois, p])
   // à voir : loisirs, culture, sport ; le reste (commerces, services, santé…) est seulement utile, et limité
   const aVoir = lieux.filter(l => l.x.cat === 'loisirs').slice(0, 10)
@@ -107,7 +122,8 @@ export function ParcoursView({ net, p, pois, onPoi, now, onBack, onPlace, evenem
   const nomDepart = `Départ : ${p.nom}`, nomArrivee = `Arrivée : ${p.nom}`
   return (
     <div class="sheet-body">
-      <Header title={p.nom} onBack={onBack} sub={<>{USAGE[p.usage]}{p.forme !== 'simple' ? ` · ${p.forme}` : ''}{p.commune_nom ? ` · proposé par la mairie (${p.commune_nom})` : ''}</>} />
+      <Header title={p.nom} onBack={onBack} sub={<>{USAGE[p.usage]}{p.forme !== 'simple' ? ` · ${p.forme}` : ''}{auteur(p)}</>} />
+      {sansTrace ? <p class="notice"><Icon name="info" size={16} /> Le tracé de cette balade n’est pas publié : seul son point de départ est connu{p.lien ? ', le détail est sur le site de l’office de tourisme' : ''}.</p> : <>
       <dl class="parcours-chiffres">
         <div><dt>Distance</dt><dd>{km(p.metres)}</dd></div>
         <div><dt>Durée</dt><dd>{hm(dureeSec)}</dd></div>
@@ -115,16 +131,18 @@ export function ParcoursView({ net, p, pois, onPoi, now, onBack, onPlace, evenem
         {p.descente != null && <div><dt>Descente</dt><dd>{p.descente} m</dd></div>}
       </dl>
       {p.profil && p.profil.length > 2 && <Profil p={p} />}
+      </>}
       {p.texte && <p>{p.texte}</p>}
+      {p.lien && <p><a href={p.lien} target="_blank" rel="noopener">{p.source && p.source !== 'OpenStreetMap' ? 'En savoir plus sur le site de l’office de tourisme' : 'En savoir plus'}<span class="sr-only"> (nouvel onglet)</span></a></p>}
 
       <section aria-labelledby="parcours-aller">
-        <h3 class="section-title" id="parcours-aller"><Icon name="route" size={16} /> Y aller et rentrer</h3>
+        <h3 class="section-title" id="parcours-aller"><Icon name="route" size={16} /> {sansTrace ? 'Y aller' : 'Y aller et rentrer'}</h3>
         <div class="lieu-actions">
           <button class="btn primary" onClick={() => onGo({ lat: lat0, lon: lon0, name: nomDepart })}><Icon name="route" size={18} /> Aller au départ</button>
-          {!retourAuDepart && <button class="btn" onClick={() => onFrom({ lat: lat1, lon: lon1, name: nomArrivee })}><Icon name="home" size={18} /> Rentrer depuis l’arrivée</button>}
+          {!retourAuDepart && !sansTrace && <button class="btn" onClick={() => onFrom({ lat: lat1, lon: lon1, name: nomArrivee })}><Icon name="home" size={18} /> Rentrer depuis l’arrivée</button>}
         </div>
-        <p class="muted small">{retourAuDepart ? 'Le parcours revient à son point de départ.' : 'Le parcours ne revient pas à son départ : l’arrivée est ailleurs.'}</p>
-        {fin && (
+        {!sansTrace && <p class="muted small">{retourAuDepart ? 'Le parcours revient à son point de départ.' : 'Le parcours ne revient pas à son départ : l’arrivée est ailleurs.'}</p>}
+        {fin && !sansTrace && (
           <>
             <p class="small">En partant maintenant, arrivée vers <strong>{fmtHM(apres.sec)}</strong>{apres.date !== now.date ? ' (demain)' : ''}. Départs {retourAuDepart ? 'près du point de départ' : 'près de l’arrivée'} après cette heure :</p>
             <PlaceCard net={net} place={fin.i} now={apres} dist={fin.d} onOpen={onPlace} autreJour />
@@ -132,22 +150,23 @@ export function ParcoursView({ net, p, pois, onPoi, now, onBack, onPlace, evenem
         )}
       </section>
 
-      {evts.length > 0 && <section aria-labelledby="parcours-evts">
+      {evts.length > 0 && !sansTrace && <section aria-labelledby="parcours-evts">
         <h3 class="section-title" id="parcours-evts"><Icon name="calendar" size={16} /> Prochainement sur le chemin</h3>
         {evts.map(({ e }) => <EvtRow key={e.id} e={e} today={now.date} onOpen={onEvenement} />)}
       </section>}
-      {([['parcours-voir', 'À voir en chemin', aVoir], ['parcours-utile', 'Utile en chemin', utiles]] as const).map(([id, titre, liste]) => liste.length > 0 && (
+      {!sansTrace && ([['parcours-voir', 'À voir en chemin', aVoir], ['parcours-utile', 'Utile en chemin', utiles]] as const).map(([id, titre, liste]) => liste.length > 0 && (
         <section key={id} aria-labelledby={id}>
           <h3 class="section-title" id={id}><Icon name="pin" size={16} /> {titre}</h3>
           {liste.map(({ x, at }) => <button key={x.i} class="row-btn parcours-row" onClick={() => onPoi(x)}><PoiBadge cat={x.cat} color={pois!.categories.find(k => k.id === x.cat)?.color} size={26} /><span class="loc-body"><strong>{x.name}</strong><span class="muted small">{x.type} · au {km(aMetres(c, at))}</span></span></button>)}
         </section>
       ))}
       <section aria-labelledby="parcours-arrets">
-        <h3 class="section-title" id="parcours-arrets"><Icon name="bus" size={16} /> Arrêts sur le parcours</h3>
-        {stops.length ? stops.map(s => <PlaceCard key={s.i} net={net} place={s.i} now={now} dist={s.d} onOpen={onPlace} />) : <p class="muted">Aucun arrêt à moins de 250 m.</p>}
+        <h3 class="section-title" id="parcours-arrets"><Icon name="bus" size={16} /> {sansTrace ? 'Arrêts près du départ' : 'Arrêts sur le parcours'}</h3>
+        {stops.length ? stops.map(s => <PlaceCard key={s.i} net={net} place={s.i} now={now} dist={s.d} onOpen={onPlace} />) : <p class="muted">Aucun arrêt à moins de {sansTrace ? '600' : '250'} m : « Aller au départ » propose aussi la marche.</p>}
       </section>
-      <p class="notice"><Icon name="info" size={16} /> Durée indicative : {p.usage === 'velo' ? '14 km/h' : '4 km/h'}{p.montee != null ? ', plus le temps de montée' : ', sans le dénivelé'}. {p.verifie_le ? `Parcours vérifié sur le terrain le ${new Date(p.verifie_le + 'T12:00:00').toLocaleDateString('fr-FR')}. ` : ''}Restez prudent et respectez le code de la route.</p>
-      <p class="muted small">Parcours proposé par {p.commune_nom ? `la mairie ${/^[aeiouyhàâéèêëîïôöûü]/i.test(p.commune_nom) ? 'd’' : 'de '}${p.commune_nom}` : 'la mairie'}, tracé sur les chemins d’OpenStreetMap · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">contributeurs OpenStreetMap<span class="sr-only"> (nouvel onglet)</span></a>, licence ODbL{p.profil ? ' · altitudes IGN' : ''}.</p>
+      {!sansTrace && <p class="notice"><Icon name="info" size={16} /> Durée indicative : {p.usage === 'velo' ? '14 km/h' : '4 km/h'}{p.montee != null ? ', plus le temps de montée' : ', sans le dénivelé'}. {p.verifie_le ? `Parcours vérifié sur le terrain le ${new Date(p.verifie_le + 'T12:00:00').toLocaleDateString('fr-FR')}. ` : ''}Restez prudent et respectez le code de la route.</p>}
+      <p class="muted small">{credit(p)}</p>
+      {!p.source && <p class="muted small">Parcours proposé par {p.commune_nom ? `la mairie ${/^[aeiouyhàâéèêëîïôöûü]/i.test(p.commune_nom) ? 'd’' : 'de '}${p.commune_nom}` : 'la mairie'}, tracé sur les chemins d’OpenStreetMap · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">contributeurs OpenStreetMap<span class="sr-only"> (nouvel onglet)</span></a>, licence ODbL{p.profil ? ' · altitudes IGN' : ''}.</p>}
     </div>
   )
 }

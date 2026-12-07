@@ -20,6 +20,8 @@ import json
 import math
 import os
 import re
+import shutil
+import subprocess
 import sys
 import time
 import unicodedata
@@ -57,29 +59,50 @@ def haversine(a_lat, a_lon, b_lat, b_lon):
     return 6371000 * math.hypot(x, y)
 
 
+def sans_certificats(e):
+    """Python installé depuis python.org sans certificats racine (macOS) : repli sur curl."""
+    return "CERTIFICATE_VERIFY_FAILED" in str(e) and shutil.which("curl")
+
+
+def lire_url(url, data=None, headers=None, timeout=60):
+    """Contenu d'une adresse (POST si data), avec repli sur curl."""
+    h = {"User-Agent": UA, **(headers or {})}
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, data=data, headers=h), timeout=timeout) as r:
+            return r.read()
+    except Exception as e:
+        if not sans_certificats(e):
+            raise
+        cmd = ["curl", "-fsSL", "--max-time", str(timeout)] + [x for k, v in h.items() for x in ("-H", f"{k}: {v}")]
+        return subprocess.run(cmd + (["--data-binary", "@-"] if data else []) + [url], input=data, capture_output=True, check=True).stdout
+
+
 def telecharge(url, dest):
     req = urllib.request.Request(url, headers={"User-Agent": UA})
     tmp = dest + ".part"
-    with urllib.request.urlopen(req, timeout=300) as r, open(tmp, "wb") as fh:
-        while True:
-            b = r.read(1 << 20)
-            if not b:
-                break
-            fh.write(b)
+    try:
+        with urllib.request.urlopen(req, timeout=300) as r, open(tmp, "wb") as fh:
+            while True:
+                b = r.read(1 << 20)
+                if not b:
+                    break
+                fh.write(b)
+    except Exception as e:
+        if not sans_certificats(e):
+            raise
+        subprocess.run(["curl", "-fsSL", "--retry", "3", "-A", UA, "-o", tmp, url], check=True, timeout=900)
     os.replace(tmp, dest)
 
 
-def export_csv(cache):
+def export_csv(cache, ressource=RESSOURCE):
     """Chemin de l'export (téléchargé au plus une fois toutes les CACHE_HEURES heures), None si indisponible."""
-    path = os.path.join(cache, RESSOURCE)
+    path = os.path.join(cache, ressource)
     if os.path.exists(path) and time.time() - os.path.getmtime(path) < CACHE_HEURES * 3600:
         log(f"cache {path}")
         return path
     try:
-        req = urllib.request.Request(DATASET, headers={"User-Agent": UA})
-        with urllib.request.urlopen(req, timeout=60) as r:
-            meta = json.load(r)
-        url = next(x["url"] for x in meta["resources"] if x["title"] == RESSOURCE)
+        meta = json.loads(lire_url(DATASET))
+        url = next(x["url"] for x in meta["resources"] if x["title"] == ressource)
         log(f"téléchargement {url}")
         telecharge(url, path)
         return path

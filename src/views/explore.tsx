@@ -90,6 +90,7 @@ function LocationCard({ net, loc, now, pos, onGo }: { net: Network; loc: SavedLo
 
 /** Thèmes de l'écran Explorer : un résumé « autour de moi », puis un thème à la fois (la carte suit le même choix). */
 export type Theme = 'accueil' | 'transports' | 'lieux' | 'agenda' | 'balades'
+export type UsageBalade = 'tout' | 'pied' | 'velo'
 export const THEMES: [Theme, string][] = [['accueil', 'Autour de moi'], ['transports', 'Transports'], ['lieux', 'Lieux'], ['agenda', 'Agenda'], ['balades', 'Balades']]
 
 /** Onglets de thème (motif ARIA « tablist » : flèches, Début, Fin). */
@@ -126,15 +127,17 @@ function VoirTout({ label, onClick }: { label: string; onClick: () => void }) {
   return <button class="link voir-tout" onClick={onClick}>{label} <span aria-hidden="true">›</span></button>
 }
 
-export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLocation, onManageLocations, parcours, onParcours, evenements, evtsTous, periode, setPeriode, onEvenement, pois, poiHidden, onPoi, onCategories, theme, setTheme }: {
+export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLocation, onManageLocations, parcours, onParcours, evenements, evtsTous, periode, setPeriode, onEvenement, pois, poiHidden, onPoi, onCategories, theme, setTheme, usageBalade, setUsageBalade }: {
   net: Network; now: Now; pos: Pos; fav: Favorites; onPlace: (i: number) => void; onRoute: (i: number) => void; onSearch: () => void
   onGoLocation: (l: SavedLocation) => void; onManageLocations: () => void; parcours: Parcours[]; onParcours: (id: string) => void
   evenements: Evenement[]; evtsTous: number; periode: Periode; setPeriode: (p: Periode) => void; onEvenement: (id: string) => void
   pois: Pois | null; poiHidden: string[]; onPoi: (i: number) => void; onCategories: () => void
   theme: Theme; setTheme: (t: Theme) => void
+  usageBalade: UsageBalade; setUsageBalade: (u: UsageBalade) => void
 }) {
   const [showTrains, setShowTrains] = useState(false)
   const [plusLieux, setPlusLieux] = useState(false)
+  const [plusBalades, setPlusBalades] = useState(false)
   // une pastille par numéro de ligne (le GTFS SNCF a plusieurs « routes » pour un même numéro)
   const uniqueRoutes = (k: Kind) => {
     const seen = new Set<string>()
@@ -256,7 +259,25 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
     </section>
   )
   else if (actif === 'agenda') panneau = <EvenementsList evts={evenements} tous={evtsTous} today={now.date} onOpen={onEvenement} periode={periode} setPeriode={setPeriode} />
-  else panneau = <ParcoursList parcours={balades} onOpen={onParcours} />
+  else {
+    const filtrees = balades.filter(p => usageBalade === 'tout' || p.usage === usageBalade || p.usage === 'mixte')
+    const aVelo = balades.some(p => p.usage !== 'pied'), aPied = balades.some(p => p.usage !== 'velo')
+    panneau = (
+      <section aria-labelledby="balades-title">
+        <h3 class="section-title" id="balades-title">Balades à pied et à vélo, des plus proches aux plus lointaines</h3>
+        {aVelo && aPied && (
+          <div class="segmented small-seg evt-periodes" role="group" aria-label="Type de balade (la carte suit le même choix)">
+            {([['tout', 'Toutes'], ['pied', 'À pied'], ['velo', 'À vélo']] as const).map(([u, label]) => (
+              <button key={u} class={usageBalade === u ? 'on' : ''} aria-pressed={usageBalade === u} onClick={() => { setUsageBalade(u); setPlusBalades(false) }}>{label}</button>
+            ))}
+          </div>
+        )}
+        <p class="sr-only" role="status">{filtrees.length} balade{filtrees.length > 1 ? 's' : ''}</p>
+        <ParcoursList parcours={plusBalades ? filtrees : filtrees.slice(0, 12)} onOpen={onParcours} titre={false} />
+        {filtrees.length > 12 && <button class="link evt-plus" onClick={() => setPlusBalades(v => !v)} aria-expanded={plusBalades}>{plusBalades ? 'Voir moins' : `Voir les ${filtrees.length} balades`}</button>}
+      </section>
+    )
+  }
 
   return (
     <div class="sheet-body">
