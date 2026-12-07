@@ -792,7 +792,7 @@ async function vueStats(vue: HTMLElement, mois = auj().slice(0, 7)) {
       <tbody>${s.historique.slice().reverse().map(x => `<tr><td>${fmtMois(x.mois)}</td><td class="n">${x.affichages}</td><td class="n">${x.clics}</td></tr>`).join('')}</tbody></table></div>
     ${s.formats.length ? `<h2>Où l'encart est vu</h2><div class="m-card m-table" tabindex="0" role="region" aria-label="Où l'encart est vu"><table><tbody>
       ${s.sites.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${v}</td></tr>`).join('')}
-      <tr><th colspan="2">Formats</th></tr>${s.formats.map(([k, v]) => `<tr><td>${esc({ complet: 'Complet', compact: 'Compact', venir: 'Comment venir' }[k] ?? k)}</td><td class="n">${v}</td></tr>`).join('')}
+      <tr><th colspan="2">Formats</th></tr>${s.formats.map(([k, v]) => `<tr><td>${esc({ complet: 'Complet', compact: 'Compact', venir: 'Comment venir', agenda: 'Agenda', grille: 'Agenda en grille' }[k] ?? k)}</td><td class="n">${v}</td></tr>`).join('')}
       <tr><th colspan="2">Appareils</th></tr>${s.appareils.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${v}</td></tr>`).join('')}</tbody></table></div>` : ''}
     <p class="m-small m-muted">Ce sont des affichages, pas des personnes : le service ne collecte ni adresse IP ni cookie. Les robots sont exclus.</p>`
   $('#b-prev', vue).onclick = () => vueStats(vue, prev)
@@ -813,7 +813,9 @@ async function vueEncart(vue: HTMLElement) {
         <label class="m-format"><input type="radio" name="fmt" value="complet" checked /><span class="m-schema" aria-hidden="true"><i class="b"></i><i></i><i></i><i class="s"></i><i></i></span><strong>Complet</strong><span>Tous les départs des arrêts de la commune, pour la page « Transports ».</span></label>
         <label class="m-format"><input type="radio" name="fmt" value="compact" /><span class="m-schema" aria-hidden="true"><i class="b"></i><i class="s"></i></span><strong>Compact</strong><span>Un bandeau court, pour l'accueil ou une colonne.</span></label>
         <label class="m-format"><input type="radio" name="fmt" value="venir" /><span class="m-schema" aria-hidden="true"><i class="b"></i><i class="s"></i><i></i></span><strong>Comment venir</strong><span>Arrêts à pied et départs vers un lieu, pour sa page.</span></label>
-        <label class="m-format"><input type="radio" name="fmt" value="agenda" /><span class="m-schema" aria-hidden="true"><i class="b"></i><i></i><i class="s"></i><i></i></span><strong>Agenda</strong><span>Les événements à venir publiés ici, avec « Comment y aller », pour la page « Agenda ».</span></label></div></fieldset>
+        <label class="m-format"><input type="radio" name="fmt" value="agenda" /><span class="m-schema" aria-hidden="true"><i class="b"></i><i></i><i class="s"></i><i></i></span><strong>Agenda</strong><span>Les événements à venir publiés ici, avec « Comment y aller », pour la page « Agenda ».</span></label>
+        <label class="m-format"><input type="radio" name="fmt" value="grille" /><span class="m-schema g" aria-hidden="true"><i class="b"></i><i class="b"></i><i class="b"></i><i></i><i></i><i></i></span><strong>Agenda en grille</strong><span>Les mêmes événements en cartes, sur plusieurs colonnes si la page est large : pour l'accueil ou une page pleine largeur.</span></label></div></fieldset>
+      <label class="m-field" id="c-n" hidden><span>Nombre d'événements <small>(les plus proches)</small></span><select name="n">${[3, 4, 6, 8, 9, 12].map(n => `<option${n === 6 ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
       <label class="m-field" id="c-lieu" hidden><span>Lieu</span><select name="lieu">${lieux.map(l => `<option>${esc(l)}</option>`).join('')}</select></label>
       <label class="m-field"><span>Couleur de la commune <small>(liens et bouton)</small></span><input type="color" name="couleur" value="#3348d6" style="width:80px;min-height:44px" /></label>
     </section>
@@ -832,18 +834,22 @@ async function vueEncart(vue: HTMLElement) {
   const maj = () => {
     const fmt = ($<HTMLInputElement>('input[name=fmt]:checked', vue)).value
     $('#c-lieu', vue).hidden = fmt !== 'venir'
+    const agenda = fmt === 'agenda' || fmt === 'grille'
+    $('#c-n', vue).hidden = !agenda
+    const n = ($<HTMLSelectElement>('select[name=n]', vue)).value
     const lieu = ($<HTMLSelectElement>('select[name=lieu]', vue)).value
     const couleur = ($<HTMLInputElement>('input[name=couleur]', vue)).value.replace('#', '')
     const id = `${commune.slug}${fmt === 'complet' ? '' : '-' + fmt}${fmt === 'venir' ? '-' + lieu.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) : ''}`
     const p = new URLSearchParams({ reseau: commune.territoire, commune: commune.slug })
     if (fmt !== 'complet') p.set('format', fmt)
     if (fmt === 'venir') p.set('lieu', lieu)
+    if (agenda && n !== '6') p.set('n', n)
     if (couleur.toLowerCase() !== '3348d6') p.set('couleur', couleur)
     p.set('id', id)
     const src = `${origin}/widget.html?${p.toString()}`
-    const titre = fmt === 'venir' ? `Venir en bus : ${lieu}` : fmt === 'compact' ? `Prochains bus à ${commune.nom}` : fmt === 'agenda' ? `Agenda ${/^[aeiouyhàâéèêîô]/i.test(commune.nom) ? 'd’' : 'de '}${commune.nom}` : `Prochains départs des bus à ${commune.nom}`
-    const hauteur = fmt === 'compact' ? 170 : fmt === 'venir' ? 420 : fmt === 'agenda' ? 520 : 560
-    const largeur = fmt === 'venir' ? 520 : 720
+    const titre = fmt === 'venir' ? `Venir en bus : ${lieu}` : fmt === 'compact' ? `Prochains bus à ${commune.nom}` : agenda ? `Agenda ${/^[aeiouyhàâéèêîô]/i.test(commune.nom) ? 'd’' : 'de '}${commune.nom}` : `Prochains départs des bus à ${commune.nom}`
+    const hauteur = fmt === 'compact' ? 170 : fmt === 'venir' ? 420 : fmt === 'agenda' ? 520 : fmt === 'grille' ? 760 : 560
+    const largeur = fmt === 'venir' ? 520 : fmt === 'grille' ? 1200 : 720
     $<HTMLIFrameElement>('#apercu', vue).src = src
     $<HTMLIFrameElement>('#apercu', vue).style.height = hauteur + 'px'
     $('#code', vue).textContent = `<iframe

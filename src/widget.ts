@@ -5,6 +5,7 @@ import { BRAND } from './brand'
 //
 // Paramètres d'adresse : ?reseau=<territoire>&commune=<commune>
 //   &format=complet (défaut) | compact (bandeau d'accueil) | venir (« Comment venir » à un lieu, avec &lieu=<nom>)
+//          | agenda (événements de la mairie, en liste) | grille (les mêmes, en cartes) ; &n=<nombre d'événements>
 //   &couleur=<hexadécimal sans #> (couleur de la commune) · &id=<identifiant de l'iframe> (plusieurs encarts par page)
 //   &lien=<adresse https du calculateur>
 import './widget.css'
@@ -24,7 +25,7 @@ const params = new URLSearchParams(location.search)
 const slug = (v: string | null, d: string) => (v && /^[a-z0-9-]+$/.test(v) ? v : d)
 const reseau = slug(params.get('reseau'), 'paysdegex')
 const commune = slug(params.get('commune'), 'ornex')
-const format = (['complet', 'compact', 'venir', 'agenda'] as const).find(f => f === params.get('format')) ?? 'complet'
+const format = (['complet', 'compact', 'venir', 'agenda', 'grille'] as const).find(f => f === params.get('format')) ?? 'complet'
 const lieuParam = (params.get('lieu') ?? '').slice(0, 120)
 const frameId = (params.get('id') ?? commune).replace(/[^a-z0-9-]/gi, '').slice(0, 40) || commune
 // couleur de la commune : liens, temps d'attente, bouton (hexadécimal seul : rien d'autre n'entre dans la feuille de style)
@@ -243,14 +244,14 @@ function draw(data: WData) {
 interface WEvt { id: string; commune: string; commune_nom?: string; titre: string; texte: string; cat_label: string; debut: string; fin: string
   heure_debut: string; heure_fin: string; lieu: string; adresse: string; lat: number; lon: number; prix: string; lien: string }
 const MOIS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.']
-const heureFr = (h: string) => h.replace(':', ' h ').replace(/ h 00$/, ' h')
+const heureFr = (h: string) => h.replace(/^0(?=\d)/, '').replace(':', ' h ').replace(/ h 00$/, ' h')
 const jourFr = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })
 function quandEvt(e: WEvt, today: string) {
   if (e.fin !== e.debut) return e.debut <= today ? `jusqu’au ${jourFr(e.fin)}` : `du ${jourFr(e.debut)} au ${jourFr(e.fin)}`
   return `${jourFr(e.debut)}${e.heure_debut ? `, ${heureFr(e.heure_debut)}${e.heure_fin ? ` – ${heureFr(e.heure_fin)}` : ''}` : ''}`
 }
 
-async function renderAgenda() {
+async function renderAgenda(grille: boolean) {
   const max = Math.min(20, Math.max(1, Number(params.get('n')) || 6))
   const [evts, w] = await Promise.all([contenu('evenements.json'), fetch(`./data/${reseau}/widget-${commune}.json`, { cache: 'no-cache' }).then(r => (r.ok ? r.json() : null)).catch(() => null)])
   const today = parisNow().date
@@ -260,20 +261,41 @@ async function renderAgenda() {
   const items = liste.slice(0, max).map(e => {
     const d = new Date((e.debut < today ? today : e.debut) + 'T12:00:00')
     const aller = new URL(`./?reseau=${reseau}&src=encart-agenda&commune=${commune}&evenement=${encodeURIComponent(e.id)}`, location.href).toString()
+    const desc = e.texte ? esc(e.texte.length > 160 ? e.texte.slice(0, 157).trimEnd() + '…' : e.texte) : ''
+    const liens = `${linkHtml(aller, `Comment y aller<span class="sr"> : ${esc(e.titre)}</span>`, 'w-link w-small')}${e.lien ? ` ${linkHtml(e.lien, `En savoir plus<span class="sr"> sur ${esc(e.titre)}</span>`, 'w-link w-small')}` : ''}`
+    if (grille) {
+      // carte « billet » : talon daté (décoratif, la date complète est dans le texte), puis le détail
+      const f = new Date(e.fin + 'T12:00:00')
+      const jour = d.toLocaleDateString('fr-FR', { weekday: 'short' })
+      return `<li class="w-carte">
+      <div class="w-talon" aria-hidden="true">
+        <b>${d.getDate()}</b><span>${esc(jour)}<br />${MOIS[d.getMonth()]}</span>
+        ${e.fin !== e.debut ? `<small>→ ${f.getDate()} ${MOIS[f.getMonth()]}</small>` : ''}
+      </div>
+      <div class="w-carte-txt">
+        ${e.cat_label ? `<p class="w-cat">${esc(e.cat_label)}</p>` : ''}
+        <h2>${esc(e.titre)}</h2>
+        <p class="w-quand">${esc(quandEvt(e, today))}</p>
+        <p class="w-ou">${esc(e.lieu)}${e.prix ? ` · <span class="w-prix">${esc(e.prix)}</span>` : ''}</p>
+        ${desc ? `<p class="w-evt-desc">${desc}</p>` : ''}
+        <p class="w-evt-liens">${liens}</p>
+      </div>
+    </li>`
+    }
     return `<li class="w-evt">
       <span class="w-evt-date" aria-hidden="true"><b>${d.getDate()}</b>${MOIS[d.getMonth()]}</span>
       <div class="w-evt-txt">
         <h2>${esc(e.titre)}</h2>
         <p class="w-muted">${esc(quandEvt(e, today))} · ${esc(e.lieu)}${e.prix ? ` · ${esc(e.prix)}` : ''}</p>
-        ${e.texte ? `<p class="w-evt-desc">${esc(e.texte.length > 160 ? e.texte.slice(0, 157).trimEnd() + '…' : e.texte)}</p>` : ''}
-        <p class="w-evt-liens">${linkHtml(aller, `Comment y aller<span class="sr"> : ${esc(e.titre)}</span>`, 'w-link w-small')}${e.lien ? ` ${linkHtml(e.lien, `En savoir plus<span class="sr"> sur ${esc(e.titre)}</span>`, 'w-link w-small')}` : ''}</p>
+        ${desc ? `<p class="w-evt-desc">${desc}</p>` : ''}
+        <p class="w-evt-liens">${liens}</p>
       </div>
     </li>`
   }).join('')
   const ics = new URL(`./contenus/${reseau}/agenda-${commune}.ics`, location.href).toString()
   root.innerHTML = `
     <header class="w-top"><h1>Agenda · ${esc(nom)}</h1>${liste.length > max ? `<p class="w-muted">${max} sur ${liste.length}</p>` : ''}</header>
-    ${items ? `<ul class="w-evts">${items}</ul>` : '<p class="w-muted w-vide">Aucun événement à venir pour le moment.</p>'}
+    ${items ? `<ul class="${grille ? 'w-grille' : 'w-evts'}">${items}</ul>` : '<p class="w-muted w-vide">Aucun événement à venir pour le moment.</p>'}
     <footer class="w-foot">
       ${linkHtml(lien, 'Voir sur la carte', 'w-link')}
       <p class="w-muted w-credit">Événements publiés par la mairie · <a href="${esc(ics)}" rel="noopener">s’abonner (calendrier iCal)</a> · <a href="./a-propos.html" target="_blank" rel="noopener">${BRAND.name}, service indépendant</a>.</p>
@@ -282,8 +304,8 @@ async function renderAgenda() {
 }
 
 async function main() {
-  if (format === 'agenda') {
-    try { await renderAgenda() } catch {
+  if (format === 'agenda' || format === 'grille') {
+    try { await renderAgenda(format === 'grille') } catch {
       root.innerHTML = '<p class="w-muted">Agenda indisponible pour le moment.</p>'
       root.removeAttribute('aria-busy')
     }
