@@ -1,0 +1,41 @@
+{
+  "events": [
+    {
+      "id": 501,
+      "status": "publish",
+      "title": "Loto des écoles &#8211; édition 2027",
+      "description": "<p>Nombreux lots.<br/>Ouverture des portes à 13 h.</p>",
+      "url": "https://www.exempleville.test/evenement/loto/",
+      "start_date": "2027-03-07 14:00:00",
+      "end_date": "2027-03-07 18:00:00",
+      "all_day": false,
+      "timezone": "Europe/Paris",
+      "cost": "2 € le carton",
+      "categories": [{"name": "Animation"}],
+      "venue": {"venue": "Salle des fêtes", "address": "12 rue des Écoles", "city": "Exempleville", "zip": "99999", "geo_lat": 46.2701, "geo_lng": 6.1002}
+    },
+    {
+      "id": 502,
+      "status": "publish",
+      "title": "Journée de nettoyage de printemps",
+      "description": "",
+      "url": "",
+      "start_date": "2027-03-27 00:00:00",
+      "end_date": "2027-03-27 23:59:59",
+      "all_day": true,
+      "categories": [],
+      "venue": []
+    },
+    {
+      "id": 503,
+      "status": "draft",
+      "title": "Brouillon non publié",
+      "start_date": "2027-03-08 10:00:00",
+      "end_date": "2027-03-08 11:00:00"
+    }
+  ],
+  "rest_url": "https://www.exempleville.test/wp-json/tribe/events/v1/events?page=1",
+  "next_rest_url": "https://www.exempleville.test/wp-json/tribe/events/v1/events?page=2",
+  "total": 4,
+  "total_pages": 2
+}

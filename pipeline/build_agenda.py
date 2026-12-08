@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Agenda d'un territoire sans saisie des mairies : événements des offices de tourisme (DATAtourisme).
+"""Agenda d'un territoire sans saisie des mairies : événements des offices de tourisme (DATAtourisme)
+et de l'agenda du site de chaque mairie (iCal ou API de The Events Calendar : voir agenda_sites.py).
 
 Source : export quotidien « fêtes et manifestations » de DATAtourisme publié par ADN Tourisme sur data.gouv.fr
 (Licence Ouverte, sans clé). Sont gardés les événements à moins de AGENDA_RAYON_M d'un arrêt du réseau local,
@@ -10,8 +11,11 @@ les heures : aucune n'est affichée.
 Entrée : <datadir>/network.json (et pois.json pour nommer le lieu) ; sortie : <datadir>/agenda.json,
 au format des événements des mairies (contenus/<territoire>/evenements.json) avec la source en plus.
 En cas d'échec du téléchargement : dernier export en cache, sinon agenda vide (jamais d'erreur bloquante).
+Sites des mairies : adresses lues dans <contenus>/<territoire>/sources-agenda.json (publié par l'espace mairie).
+Un événement d'office de tourisme déjà présent dans l'agenda du site de la mairie est écarté (le site donne les heures),
+de même qu'un événement du site déjà saisi par la mairie dans son espace (même jour, même titre ou même endroit).
 
-Usage : python3 -I pipeline/build_agenda.py public/data/<territoire> --cache .cache
+Usage : python3 -I pipeline/build_agenda.py public/data/<territoire> --cache .cache [--contenus public/contenus]
 """
 import argparse
 import csv
@@ -27,6 +31,9 @@ import time
 import unicodedata
 import urllib.request
 from zoneinfo import ZoneInfo
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import agenda_sites  # noqa: E402
 
 DATASET = "https://www.data.gouv.fr/api/1/datasets/5b598be088ee387c0c353714/"
 RESSOURCE = "datatourisme-fma.csv"
@@ -137,6 +144,14 @@ def prochaine(periodes, today):
     return d0, d1
 
 
+def lire_json(path):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return None
+
+
 def mots(s):
     """Mots distinctifs (sans accents, 4 lettres et plus) : « Médiathèque Le Châtelard » → médiathèque, châtelard."""
     s = unicodedata.normalize("NFD", s or "").encode("ascii", "ignore").decode().lower()
@@ -157,6 +172,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("datadir")
     ap.add_argument("--cache", default=".cache")
+    ap.add_argument("--contenus", default="", help="dossier des contenus des mairies (sources-agenda.json, evenements.json)")
     args = ap.parse_args()
     os.makedirs(args.cache, exist_ok=True)
 
@@ -247,13 +263,31 @@ def main():
                     "lat": round(la, 6), "lon": round(lo, 6), "prix": "", "lien": lien[:300], "commune_nom": commune,
                     "source": (r.get("Createur_de_la_donnee") or "").strip()[:120],
                 })
+    # agendas des sites des mairies : ils priment sur DATAtourisme (heures publiées), et cèdent la place
+    # aux événements que la mairie a saisis elle-même dans son espace
+    sites, etats = [], []
+    sources = agenda_sites.lire_sources(args.contenus, tenant) if args.contenus else []
+    if sources:
+        centre = net["tenant"].get("center") or [0, 0]
+        sites, etats = agenda_sites.evenements_des_sites(sources, args.cache, today, horizon, (centre[1], centre[0]), pois)
+        mairie = [e for e in (lire_json(os.path.join(args.contenus, tenant, "evenements.json")) or {}).get("evenements", [])
+                  if isinstance(e, dict) and not e.get("source")]
+        n = len(sites)
+        sites = [e for e in sites if not any(m.get("commune") == e["commune"] and agenda_sites.meme_evenement(m, e) for m in mairie)]
+        ecartes["déjà saisis par la mairie"] = n - len(sites)
+        n = len(evts)
+        evts = [e for e in evts if not any(agenda_sites.meme_evenement(e, s) for s in sites)]
+        ecartes["aussi sur le site de la mairie"] = n - len(evts)
+    evts += sites
     evts.sort(key=lambda e: (e["debut"], e["titre"]))
     doc = {"version": 1, "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
            "source": SOURCE, "evenements": evts}
+    if etats:
+        doc["sites"] = etats
     out = os.path.join(args.datadir, "agenda.json")
     with open(out, "w", encoding="utf-8") as fh:
         json.dump(doc, fh, ensure_ascii=False, separators=(",", ":"))
-    log(f"{tenant} : {len(evts)} événements ; écartés : " + ", ".join(f"{k} {v}" for k, v in ecartes.items()) + f" → {out}")
+    log(f"{tenant} : {len(evts)} événements (dont {len(sites)} des sites des mairies) ; écartés : " + ", ".join(f"{k} {v}" for k, v in ecartes.items()) + f" → {out}")
 
 
 if __name__ == "__main__":

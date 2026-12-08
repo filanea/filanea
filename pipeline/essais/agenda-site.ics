@@ -1,0 +1,155 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Exempleville - ECPv6.0//NONSGML v1.0//EN
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+X-WR-CALNAME:Exempleville
+X-ORIGINAL-URL:https://www.exempleville.test
+X-WR-CALDESC:Agenda d'essai (lu par pipeline/test_agenda_sites.py avec « aujourd'hui » = 1er mars 2027)
+BEGIN:VTIMEZONE
+TZID:Europe/Paris
+BEGIN:STANDARD
+TZOFFSETFROM:+0200
+TZOFFSETTO:+0100
+TZNAME:CET
+DTSTART:20261025T030000
+END:STANDARD
+END:VTIMEZONE
+BEGIN:VEVENT
+DTSTART;TZID=Europe/Paris:20270306T143000
+DTEND;TZID=Europe/Paris:20270306T180000
+DTSTAMP:20270201T100000Z
+UID:10001-1804300200-1804312800@www.exempleville.test
+SUMMARY:Concert de printemps &amp; chorale
+DESCRIPTION:<p>Chorale des écoles\, entrée libre.</p>\n<p>Buvette sur plac
+ e.</p>
+URL:https://www.exempleville.test/evenement/concert-de-printemps/
+LOCATION:Salle des fêtes\, 12 rue des Écoles\, Exempleville\, 99999\, Franc
+ e
+GEO:46.2701;6.1002
+CATEGORIES:Concert
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Rappel à ne pas reprendre
+TRIGGER:-PT1H
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+DTSTART:20270310T180000Z
+DTEND:20270310T200000Z
+UID:conseil-2027-03@exempleville.test
+SUMMARY:Conseil municipal
+LOCATION:Mairie
+END:VEVENT
+BEGIN:VEVENT
+DTSTART;VALUE=DATE:20270320
+DTEND;VALUE=DATE:20270322
+UID:fete-village@exempleville.test
+SUMMARY:Fête du village
+LOCATION:Place du Marché\, Exempleville
+END:VEVENT
+BEGIN:VEVENT
+DTSTART;TZID=Europe/Paris:20260107T080000
+DTEND;TZID=Europe/Paris:20260107T120000
+RRULE:FREQ=WEEKLY;BYDAY=WE
+EXDATE;TZID=Europe/Paris:20270303T080000
+UID:marche-hebdo@exempleville.test
+SUMMARY:Marché hebdomadaire
+END:VEVENT
+BEGIN:VEVENT
+DTSTART:20261003T100000
+DTEND:20261003T120000
+RRULE:FREQ=MONTHLY;BYDAY=1SA
+UID:repair-cafe@exempleville.test
+SUMMARY:Repair café
+LOCATION:Médiathèque Jean Exemple
+END:VEVENT
+BEGIN:VEVENT
+DTSTART;TZID=Europe/Paris:20270308T200000
+UID:annule@exempleville.test
+SUMMARY:Soirée annulée
+STATUS:CANCELLED
+END:VEVENT
+BEGIN:VEVENT
+DTSTART;TZID=Europe/Paris:20270309T200000
+UID:prive@exempleville.test
+SUMMARY:Réunion interne
+CLASS:PRIVATE
+END:VEVENT
+BEGIN:VEVENT
+DTSTART;VALUE=DATE:20270210
+UID:passe@exempleville.test
+SUMMARY:Carnaval passé
+END:VEVENT
+BEGIN:VEVENT
+DTSTART;VALUE=DATE:20270714
+UID:lointain@exempleville.test
+SUMMARY:Bal du 14 juillet
+END:VEVENT
+BEGIN:VEVENT
+DTSTART;VALUE=DATE:20270301
+DTEND;VALUE=DATE:20270516
+UID:saison@exempleville.test
+SUMMARY:Exposition de la saison
+END:VEVENT
+BEGIN:VEVENT
+DTSTART;VALUE=DATE:20270305
+RRULE:FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=1
+UID:regle-complexe@exempleville.test
+SUMMARY:Permanence du premier jour ouvré
+END:VEVENT
+BEGIN:VEVENT
+DTSTART;TZID=Europe/Paris:20270107T190000
+DTEND;TZID=Europe/Paris:20270107T200000
+RRULE:FREQ=WEEKLY;BYDAY=TH;COUNT=20
+UID:yoga@exempleville.test
+SUMMARY:Cours de yoga
+END:VEVENT
+BEGIN:VEVENT
+RECURRENCE-ID;TZID=Europe/Paris:20270304T190000
+DTSTART;TZID=Europe/Paris:20270305T200000
+DTEND;TZID=Europe/Paris:20270305T210000
+UID:yoga@exempleville.test
+SUMMARY:Cours de yoga (déplacé au vendredi)
+END:VEVENT
+BEGIN:VEVENT
+DTSTART;TZID=Europe/Paris:20270105T140000
+RRULE:FREQ=WEEKLY;BYDAY=TU
+UID:atelier@exempleville.test
+SUMMARY:Atelier tricot
+END:VEVENT
+BEGIN:VEVENT
+RECURRENCE-ID;TZID=Europe/Paris:20270302T140000
+DTSTART;TZID=Europe/Paris:20270302T140000
+UID:atelier@exempleville.test
+SUMMARY:Atelier tricot
+STATUS:CANCELLED
+END:VEVENT
+BEGIN:VEVENT
+DTSTART;TZID=Europe/Paris:20270315T100000
+UID:lien-douteux@exempleville.test
+SUMMARY:<b>Atelier</b> numérique
+DESCRIPTION:<script>alert(1)</script>Initiation à la tablette.
+URL:javascript:alert(1)
+LOCATION;ALTREP="https://www.exempleville.test/lieux/a:b":Salle polyvale
+ nte
+END:VEVENT
+BEGIN:VEVENT
+DTSTART;TZID=Europe/Paris:20260101T090000
+RRULE:FREQ=WEEKLY;COUNT=3
+UID:termine@exempleville.test
+SUMMARY:Série terminée
+END:VEVENT
+BEGIN:VEVENT
+DTSTART;VALUE=DATE:20270308
+RRULE:FREQ=DAILY;COUNT=5
+UID:expo-photo@exempleville.test
+SUMMARY:Exposition photo
+END:VEVENT
+BEGIN:VEVENT
+DTSTART;TZID=Europe/Paris:20270313T200000
+DTEND;TZID=Europe/Paris:20270314T020000
+UID:soiree@exempleville.test
+SUMMARY:Soirée dansante
+END:VEVENT
+END:VCALENDAR
