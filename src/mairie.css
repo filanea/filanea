@@ -355,3 +355,10 @@ pre.m-code { background: var(--nuit); color: #e3e7fb; padding: var(--s-3); borde
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; }
 }
+
+/* ------------------------------------------------------------------ travaux et marchés */
+.m-entete { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2) var(--s-3); flex-wrap: wrap; margin-top: var(--s-5, 1.5rem); }
+.m-entete h2 { margin: 0; }
+.m-jours .m-check:last-child { border-radius: 999px; align-items: center; padding: .4rem .8rem; }
+.m-jours .m-check:last-child input { margin-top: 0; }
+.m-saison { margin-bottom: var(--s-2); }

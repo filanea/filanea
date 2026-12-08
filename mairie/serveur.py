@@ -100,6 +100,8 @@ def init_db():
           CREATE TABLE IF NOT EXISTS lieux (id TEXT PRIMARY KEY, commune TEXT, data TEXT, cree TEXT, modifie TEXT, auteur TEXT);
           CREATE TABLE IF NOT EXISTS parcours (id TEXT PRIMARY KEY, commune TEXT, data TEXT, cree TEXT, modifie TEXT, auteur TEXT);
           CREATE TABLE IF NOT EXISTS evenements (id TEXT PRIMARY KEY, commune TEXT, data TEXT, cree TEXT, modifie TEXT, auteur TEXT);
+          CREATE TABLE IF NOT EXISTS travaux (id TEXT PRIMARY KEY, commune TEXT, data TEXT, cree TEXT, modifie TEXT, auteur TEXT);
+          CREATE TABLE IF NOT EXISTS marches (id TEXT PRIMARY KEY, commune TEXT, data TEXT, cree TEXT, modifie TEXT, auteur TEXT);
           CREATE TABLE IF NOT EXISTS masques (commune TEXT, cle TEXT, PRIMARY KEY (commune, cle));
           CREATE TABLE IF NOT EXISTS corrections (commune TEXT, cle TEXT, data TEXT, modifie TEXT, auteur TEXT, PRIMARY KEY (commune, cle));
           CREATE TABLE IF NOT EXISTS choix_imports (commune TEXT, type TEXT, id TEXT, choix TEXT, modifie TEXT, auteur TEXT, PRIMARY KEY (commune, type, id));
@@ -239,6 +241,8 @@ def publier(territoire):
         evts = [dict(json.loads(r["data"]), id=r["id"], commune=r["commune"]) for r in c.execute(f"SELECT * FROM evenements WHERE commune IN ({q})", slugs)]
         choix = [dict(r) for r in c.execute(f"SELECT commune, type, id, choix FROM choix_imports WHERE commune IN ({q})", slugs)]
         identites = {r["commune"]: json.loads(r["data"]) for r in c.execute(f"SELECT * FROM identites WHERE commune IN ({q})", slugs)}
+        travaux = [dict(json.loads(r["data"]), id=r["id"], commune=r["commune"]) for r in c.execute(f"SELECT * FROM travaux WHERE commune IN ({q})", slugs)]
+        marches = [dict(json.loads(r["data"]), id=r["id"], commune=r["commune"]) for r in c.execute(f"SELECT * FROM marches WHERE commune IN ({q})", slugs)]
     # contenus repris des offices de tourisme et d'OpenStreetMap : masqués par la mairie (l'application les retire),
     # ou mis en avant (ajoutés à ses propres listes : en tête dans l'application, dans son encart et son calendrier)
     masques_imports = [{"type": x["type"], "id": x["id"], "commune": x["commune"]} for x in choix if x["choix"] == "masque"]
@@ -248,8 +252,12 @@ def publier(territoire):
             if ("evenement", e["id"]) in avant:
                 evts.append(dict(e, commune=avant[("evenement", e["id"])], publie=True, avant=True))
     msgs = sorted((m for m in msgs if m["fin"] >= jour), key=lambda m: (m["debut"], m["titre"]))
+    # travaux en cours ou à venir ; terminés, ils disparaissent seuls (republication chaque nuit)
+    travaux = sorted((x for x in travaux if x["fin"] >= jour), key=lambda x: (x["debut"], x["titre"]))
+    # marchés : publiés comme des lieux de la mairie (fiche, ouvert ou fermé, « Y aller »), horaires au format OpenStreetMap
+    ajouts += [marche_en_lieu(x) for x in sorted(marches, key=lambda x: x["nom"].lower())]
     noms = {s: communes()[s]["nom"] for s in slugs}
-    for m in msgs + ajouts:
+    for m in msgs + ajouts + travaux:
         m["commune_nom"] = noms.get(m["commune"], m["commune"])
     # parcours enregistrés avant le calcul des altitudes (ou quand le service ne répondait pas) : calculées une fois, puis gardées
     for p in parcours:
@@ -278,6 +286,7 @@ def publier(territoire):
         ecrire_texte(os.path.join(CONTENUS_DIR, territoire, f"agenda-{s_}.ics"),
                      ical([e for e in evts if e["commune"] == s_], f"Agenda {'d’' if nom[:1].lower() in 'aeiouyhéèêâîô' else 'de '}{nom}", ORIGIN, territoire, s_))
     ecrire_json(os.path.join(CONTENUS_DIR, territoire, "messages.json"), {"version": 1, "generated_at": gen, "messages": msgs})
+    ecrire_json(os.path.join(CONTENUS_DIR, territoire, "travaux.json"), {"version": 1, "generated_at": gen, "travaux": travaux})
     # corrections des lieux OpenStreetMap (ODbL, ADR-032) : seuls les champs changés, réappliqués à chaque mise à jour par la clé du lieu
     for x in corrections:
         x["commune_nom"] = noms.get(x["commune"], x["commune"])
@@ -615,6 +624,88 @@ def valider_evenement(d, ctx, photos_dir=None):
     return doc | {"photo": photo} if photo else doc
 
 
+# ------------------------------------------------------------------ couches de la commune : travaux et marchés
+
+GENES = {"barree": "Route barrée", "alternee": "Circulation alternée", "genee": "Circulation gênée", "pietons": "Passage piéton fermé"}
+
+
+def position(d, ctx, absent):
+    try:
+        lat, lon = float(d.get("lat")), float(d.get("lon"))
+    except (TypeError, ValueError):
+        raise Refus(400, absent)
+    lon, lat = point([lon, lat], ctx)
+    return lat, lon
+
+
+def valider_travaux(d, ctx):
+    gene = d.get("gene")
+    if gene not in GENES:
+        raise Refus(400, "gêne inconnue")
+    debut, fin = date_iso(d, "debut"), date_iso(d, "fin")
+    if fin < debut:
+        raise Refus(400, "la date de fin précède la date de début")
+    if fin < today().isoformat():
+        raise Refus(400, "ces travaux sont déjà terminés")
+    if dt.date.fromisoformat(fin) > today() + dt.timedelta(days=366):
+        raise Refus(400, "date de fin trop lointaine : un an au plus (les travaux peuvent être prolongés ensuite)")
+    lat, lon = position(d, ctx, "indiquez où ont lieu les travaux")
+    return {"titre": texte(d, "titre", 90), "texte": texte(d, "texte", 600, requis=False), "gene": gene, "gene_label": GENES[gene],
+            "debut": debut, "fin": fin, "lat": lat, "lon": lon, "adresse": texte(d, "adresse", 160, requis=False), "lien": lien(d, "lien")}
+
+
+JOURS_OSM = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
+MOIS_OSM = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+
+def valider_marche(d, ctx):
+    jours = d.get("jours")
+    if not isinstance(jours, list) or not jours or not all(isinstance(j, int) and not isinstance(j, bool) and 0 <= j <= 6 for j in jours):
+        raise Refus(400, "choisissez au moins un jour de marché")
+    h_debut, h_fin = heure(d, "heure_debut"), heure(d, "heure_fin")
+    if not h_debut or not h_fin:
+        raise Refus(400, "indiquez l'heure de début et l'heure de fin du marché")
+    if h_fin <= h_debut:
+        raise Refus(400, "l'heure de fin précède l'heure de début")
+    m1, m2 = d.get("mois_debut"), d.get("mois_fin")
+    if m1 in (None, "") and m2 in (None, ""):
+        m1 = m2 = None
+    elif not all(isinstance(m, int) and not isinstance(m, bool) and 1 <= m <= 12 for m in (m1, m2)):
+        raise Refus(400, "saison invalide : choisissez le premier et le dernier mois")
+    elif (m2 - m1) % 12 == 11:  # les douze mois : toute l'année
+        m1 = m2 = None
+    lat, lon = position(d, ctx, "indiquez où se tient le marché")
+    return {"nom": texte(d, "nom", 90), "jours": sorted(set(jours)), "heure_debut": h_debut, "heure_fin": h_fin,
+            "mois_debut": m1, "mois_fin": m2, "lat": lat, "lon": lon,
+            "adresse": texte(d, "adresse", 160, requis=False), "produits": texte(d, "produits", 300, requis=False)}
+
+
+def horaires_marche(x):
+    """Horaires OpenStreetMap d'un marché : « Tu,Sa 08:00-12:30 », « Apr-Oct Sa 08:00-12:30; Nov-Mar off »."""
+    j, plages = x["jours"], []
+    i = 0
+    while i < len(j):  # jours consécutifs regroupés : « Mo-Fr »
+        k = i
+        while k + 1 < len(j) and j[k + 1] == j[k] + 1:
+            k += 1
+        plages += [f"{JOURS_OSM[j[i]]}-{JOURS_OSM[j[k]]}"] if k - i >= 2 else [JOURS_OSM[n] for n in j[i:k + 1]]
+        i = k + 1
+    regle = f"{','.join(plages)} {x['heure_debut']}-{x['heure_fin']}"
+    m1, m2 = x.get("mois_debut"), x.get("mois_fin")
+    if not m1:
+        return regle
+    saison = MOIS_OSM[m1 - 1] if m1 == m2 else f"{MOIS_OSM[m1 - 1]}-{MOIS_OSM[m2 - 1]}"
+    a, b = m2 % 12 + 1, (m1 - 2) % 12 + 1  # mois hors saison
+    hors = MOIS_OSM[a - 1] if a == b else f"{MOIS_OSM[a - 1]}-{MOIS_OSM[b - 1]}"
+    return f"{saison} {regle}; {hors} off"
+
+
+def marche_en_lieu(x):
+    return {"id": x["id"], "commune": x["commune"], "nom": x["nom"], "cat": "commerces", "type": "Marché", "marche": True,
+            "lat": x["lat"], "lon": x["lon"], "adresse": x.get("adresse", ""), "horaires": horaires_marche(x),
+            "tel": "", "web": "", "description": x.get("produits", ""), "photo": ""}
+
+
 # ------------------------------------------------------------------ parcours à pied et à vélo
 
 # Calcul des chemins : moteurs OSRM à nous par territoire (variable CHEMINS, JSON : {"paysdegex": {"pied": "http://…:5000",
@@ -838,7 +929,8 @@ def contexte(slug):
             "bbox": net.get("tenant", {}).get("bbox", [-180, -90, 180, 90]), "center": net.get("tenant", {}).get("center"),
             "lignes": lignes, "lignes_codes": {l["code"] for l in lignes}, "arrets": arrets, "arrets_noms": set(arrets),
             "osm": osm, "categories": pois.get("categories", []),
-            "evt_categories": [{"id": k, "label": v} for k, v in EVT_CATEGORIES.items()]}
+            "evt_categories": [{"id": k, "label": v} for k, v in EVT_CATEGORIES.items()],
+            "genes": [{"id": k, "label": v} for k, v in GENES.items()]}
 
 
 def cle_lieu(nom, lat, lon):
@@ -1006,7 +1098,7 @@ def limiter(cle, n, secondes):
 
 # ------------------------------------------------------------------ HTTP
 
-ROUTES = re.compile(r"^/api/mairie/communes/([a-z0-9-]+)/(contexte|messages|lieux|masques|corrections|photos|stats|parcours|trace|evenements|imports|signalements|identite|logo)(?:/([A-Za-z0-9_-]{6,40}))?$")
+ROUTES = re.compile(r"^/api/mairie/communes/([a-z0-9-]+)/(contexte|messages|lieux|masques|corrections|photos|stats|parcours|trace|evenements|imports|signalements|identite|logo|travaux|marches)(?:/([A-Za-z0-9_-]{6,40}))?$")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1125,6 +1217,33 @@ class Handler(BaseHTTPRequestHandler):
             journal(c, r["email"], "connexion")
         self.envoyer(200, {"ok": True}, [("Set-Cookie", f"{COOKIE}={s}; Path=/api/mairie; Max-Age={SESSION_JOURS * 86400}; HttpOnly; Secure; SameSite=Strict")])
 
+    def couche(self, methode, a, slug, ctx, table, ident, now):
+        """Travaux et marchés de la commune : liste, ajout, modification, suppression (publiés aussitôt)."""
+        nom = {"travaux": ("travaux", "titre", "travaux introuvables"), "marches": ("marché", "nom", "marché introuvable")}[table]
+        if methode == "GET":
+            ordre = "json_extract(data,'$.debut')" if table == "travaux" else "json_extract(data,'$.nom')"
+            with db() as c:
+                rows = c.execute(f"SELECT * FROM {table} WHERE commune=? ORDER BY {ordre}", (slug,)).fetchall()
+            return self.envoyer(200, {table: [dict(json.loads(r["data"]), id=r["id"], modifie=r["modifie"], auteur=r["auteur"]) for r in rows]})
+        if methode in ("POST", "PUT"):
+            doc = (valider_travaux if table == "travaux" else valider_marche)(self.corps(), ctx)
+            with LOCK, db() as c:
+                if methode == "POST":
+                    ident = secrets.token_urlsafe(9)
+                    c.execute(f"INSERT INTO {table} VALUES (?,?,?,?,?,?)", (ident, slug, json.dumps(doc, ensure_ascii=False), now, now, a["email"]))
+                elif not c.execute(f"UPDATE {table} SET data=?, modifie=?, auteur=? WHERE id=? AND commune=?", (json.dumps(doc, ensure_ascii=False), now, a["email"], ident, slug)).rowcount:
+                    raise Refus(404, nom[2])
+                journal(c, a["email"], f"{nom[0]} {methode}", f"{slug} {ident} {doc[nom[1]]}")
+            publier(ctx["territoire"])
+            return self.envoyer(200, {"ok": True, "id": ident})
+        if methode == "DELETE" and ident:
+            with LOCK, db() as c:
+                c.execute(f"DELETE FROM {table} WHERE id=? AND commune=?", (ident, slug))
+                journal(c, a["email"], f"{nom[0]} supprimé", f"{slug} {ident}")
+            publier(ctx["territoire"])
+            return self.envoyer(200, {"ok": True})
+        raise Refus(405, "méthode non prise en charge")
+
     def commune(self, methode, a, slug, quoi, ident, query):
         ctx = contexte(slug)
         t = ctx["territoire"]
@@ -1242,6 +1361,8 @@ class Handler(BaseHTTPRequestHandler):
                     journal(c, a["email"], "événement supprimé", f"{slug} {ident}")
                 publier(t)
                 return self.envoyer(200, {"ok": True})
+        if quoi in ("travaux", "marches"):
+            return self.couche(methode, a, slug, ctx, quoi, ident, now)
         if quoi == "imports":
             with db() as c:
                 choix = {(r["type"], r["id"]): r["choix"] for r in c.execute("SELECT type, id, choix FROM choix_imports WHERE commune=?", (slug,))}

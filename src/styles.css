@@ -660,6 +660,18 @@ button.card:active { transform: translateY(0) scale(.99); }
   .tabbar button:active .tab-ic, button.card:hover, button.card:active { transform: none; }
 }
 
+/* ------------------------------------------------------------------ travaux publiés par les mairies */
+.swatch-travaux { background: #c2410c; }
+/* losange de signalisation temporaire : le fond tourne, le « ! » reste droit */
+.travaux-marque { --losange: #c2410c; flex: none; position: relative; isolation: isolate; display: inline-grid; place-items: center; width: 30px; height: 30px;
+  color: #fff; font-weight: 800; font-size: 14px; line-height: 1; }
+.travaux-marque::before { content: ''; position: absolute; inset: 5px; z-index: -1; background: var(--losange); border-radius: 3px; transform: rotate(45deg);
+  box-shadow: 0 0 0 2px #fff, 0 1px 3px rgba(0,0,0,.25); }
+.travaux-row .travaux-marque { margin: 0 7px 0 5px; }
+.travaux-gene { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px; color: #9a3412; }
+.travaux-gene.gene-barree { color: #b91c1c; }
+.travaux-gene.gene-barree .travaux-marque { --losange: #b91c1c; }
+
 /* ------------------------------------------------ en-tête des rubriques, fiches, titres
    Signature : chaque rubrique s'ouvre sur son pictogramme en grand, à sa couleur, et son nom. */
 .rubrique-tete { display: flex; align-items: center; gap: 14px; padding: 2px 0 2px; }

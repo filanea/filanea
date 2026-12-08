@@ -13,7 +13,8 @@ import { lineScheme, schemeWorthShowing, shareLabel, type Scheme, type Variant }
 import type { Favorites } from '../store'
 import { ParcoursList } from './parcours'
 import { EvenementsList, EvtRow } from './evenements'
-import type { Evenement, Parcours, Pois } from '../net'
+import { TravauxProches } from './travaux'
+import type { Evenement, Parcours, Pois, Travaux } from '../net'
 import { PoiBadge } from '../poiIcons'
 import type { Periode } from '../agenda'
 
@@ -98,13 +99,14 @@ function VoirTout({ label, onClick }: { label: string; onClick: () => void }) {
   return <button class="link voir-tout" onClick={onClick}>{label} <span aria-hidden="true">›</span></button>
 }
 
-export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLocation, onManageLocations, parcours, onParcours, evenements, evtsTous, periode, setPeriode, onEvenement, pois, poiHidden, onPoi, onCategories, theme, setTheme, usageBalade, setUsageBalade }: {
+export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLocation, onManageLocations, parcours, onParcours, evenements, evtsTous, periode, setPeriode, onEvenement, pois, poiHidden, onPoi, onCategories, theme, setTheme, usageBalade, setUsageBalade, travaux, onTravaux }: {
   net: Network; now: Now; pos: Pos; fav: Favorites; onPlace: (i: number) => void; onRoute: (i: number) => void; onSearch: () => void
   onGoLocation: (l: SavedLocation) => void; onManageLocations: () => void; parcours: Parcours[]; onParcours: (id: string) => void
   evenements: Evenement[]; evtsTous: number; periode: Periode; setPeriode: (p: Periode) => void; onEvenement: (id: string) => void
   pois: Pois | null; poiHidden: string[]; onPoi: (i: number) => void; onCategories: () => void
   theme: Theme; setTheme: (t: Theme) => void
   usageBalade: UsageBalade; setUsageBalade: (u: UsageBalade) => void
+  travaux: Travaux[]; onTravaux: (id: string) => void
 }) {
   const [showTrains, setShowTrains] = useState(false)
   const [plusLieux, setPlusLieux] = useState(false)
@@ -168,6 +170,7 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
       <Bloc id="deps-proches" icon="bus" titre="Prochains départs" action={<VoirTout label="Tout voir" onClick={() => setTheme('transports')} />}>
         {departs(2)}
       </Bloc>
+      <TravauxProches travaux={travaux} today={now.date} pos={pos} onOpen={onTravaux} />
       {evenements.length > 0 && (
         <Bloc id="evts-resume" icon="calendar" titre="À venir" action={<VoirTout label={`Agenda (${evtsTous})`} onClick={() => setTheme('agenda')} />}>
           {evenements.slice(0, 2).map(e => <EvtRow key={e.id} e={e} today={now.date} onOpen={onEvenement} />)}

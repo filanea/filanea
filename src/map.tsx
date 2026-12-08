@@ -4,7 +4,7 @@ import { Map as MLMap, LngLatBounds, type GeoJSONSource, type LngLatBoundsLike, 
 import type * as GeoJSON from 'geojson'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { distinctRoutes, stationLabel, type Kind, type Network, type Parcours, type Pois } from './net'
+import { distinctRoutes, stationLabel, type Kind, type Network, type Parcours, type Pois, type Travaux } from './net'
 import type { Journey } from './router'
 import { Icon, Pill } from './ui'
 import { loadShapes, rideGeometry } from './geometry'
@@ -35,7 +35,7 @@ export interface MapProps {
   ambiance?: Ambiance
   couleur?: string
   /** Types de lignes visibles sur la carte, 'gares' pour les gares SNCF, 'lieux' pour les lieux utiles. */
-  kinds: (Kind | 'gares' | 'lieux' | 'parcours' | 'evenements')[]
+  kinds: (Kind | 'gares' | 'lieux' | 'parcours' | 'evenements' | 'travaux')[]
   /** Lieux utiles (OpenStreetMap), affichés quand 'lieux' est dans kinds. */
   pois: Pois | null
   /** Ouvre la fiche d'un lieu (indice dans pois.pois). */
@@ -51,6 +51,10 @@ export interface MapProps {
   onSalle: (cle: string) => void
   /** Catégories de lieux masquées (légende). */
   poiHidden: string[]
+  /** Travaux publiés par les mairies, affichés quand 'travaux' est dans kinds (celui qui est ouvert, toujours). */
+  travaux: Travaux[]
+  travauxId: string | null
+  onTravaux: (id: string) => void
 }
 
 interface HoverItem { route: number; from: string; to: string; both?: boolean }
@@ -140,6 +144,20 @@ function evenementImage(px = 56) {
   return g.getImageData(0, 0, px, px)
 }
 
+/** Marqueur des travaux : losange orange de signalisation temporaire, point d'exclamation blanc. */
+function travauxImage(px = 56) {
+  const c = document.createElement('canvas')
+  c.width = c.height = px
+  const g = c.getContext('2d')!
+  const m = px / 2, r = px * 0.46
+  g.beginPath(); g.moveTo(m, m - r); g.lineTo(m + r, m); g.lineTo(m, m + r); g.lineTo(m - r, m); g.closePath()
+  g.lineJoin = 'round'; g.fillStyle = '#c2410c'; g.fill(); g.lineWidth = px * 0.06; g.strokeStyle = '#ffffff'; g.stroke()
+  g.fillStyle = '#ffffff'
+  g.beginPath(); g.roundRect(m - px * 0.045, m - px * 0.22, px * 0.09, px * 0.27, px * 0.04); g.fill()
+  g.beginPath(); g.arc(m, m + px * 0.14, px * 0.055, 0, Math.PI * 2); g.fill()
+  return g.getImageData(0, 0, px, px)
+}
+
 /** Opacité des tracés selon leur type (réutilisée pour les flèches). */
 const KIND_OPACITY: any = ['match', ['get', 'kind'], 'scolaire', 0.3, 'region', 0.35, 'train', 0.7, 0.9]
 
@@ -154,6 +172,8 @@ export function MapView(props: MapProps) {
   onParcours.current = props.onParcours
   const onSalle = useRef(props.onSalle)
   onSalle.current = props.onSalle
+  const onTravaux = useRef(props.onTravaux)
+  onTravaux.current = props.onTravaux
   const onPoi = useRef(props.onPoi)
   onPoi.current = props.onPoi
   const parcoursFitted = useRef<string | null>(null)
@@ -215,6 +235,7 @@ export function MapView(props: MapProps) {
       m.addSource('pois', { type: 'geojson', data: EMPTY })
       m.addSource('parcours', { type: 'geojson', data: EMPTY })
       m.addSource('evenements', { type: 'geojson', data: EMPTY })
+      m.addSource('travaux', { type: 'geojson', data: EMPTY })
       m.addSource('journey', { type: 'geojson', data: EMPTY })
       m.addSource('user', { type: 'geojson', data: EMPTY })
 
@@ -322,6 +343,10 @@ export function MapView(props: MapProps) {
       m.addLayer({ id: 'evenements-n', type: 'symbol', source: 'evenements', filter: ['>', ['get', 'n'], 1],
         layout: { 'text-field': ['to-string', ['get', 'n']], 'text-font': ['Noto Sans Bold'], 'text-size': 11, 'text-allow-overlap': true, 'text-ignore-placement': true },
         paint: { 'text-color': '#9d174d', 'text-translate': [11, -11] } })
+      // travaux : au-dessus des événements
+      m.addImage('filanea-travaux', travauxImage(), { pixelRatio: 2 })
+      m.addLayer({ id: 'travaux', type: 'symbol', source: 'travaux',
+        layout: { 'icon-image': 'filanea-travaux', 'icon-size': ['case', ['get', 'sel'], 1.3, 1], 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'symbol-sort-key': ['case', ['get', 'sel'], 1, 0] } })
       m.addLayer({ id: 'user-halo', type: 'circle', source: 'user', paint: { 'circle-radius': 18, 'circle-color': '#2563eb', 'circle-opacity': 0.15 } })
       m.addLayer({ id: 'user', type: 'circle', source: 'user',
         paint: { 'circle-radius': 7, 'circle-color': ['case', ['get', 'simulated'], '#9ca3af', '#2563eb'], 'circle-stroke-color': '#fff', 'circle-stroke-width': 2.5 } })
@@ -332,6 +357,8 @@ export function MapView(props: MapProps) {
         const st = m.getLayer('stations') && m.getLayoutProperty('stations', 'visibility') !== 'none'
           ? m.queryRenderedFeatures([[x - 9, y - 9], [x + 9, y + 9]], { layers: ['stations'] })[0] : undefined
         if (st) { setHover({ x, y, items: [], pinned: true, station: st.properties!.i as number }); return }
+        const tr = m.queryRenderedFeatures([[x - 10, y - 10], [x + 10, y + 10]], { layers: ['travaux'] })[0]
+        if (tr) { setHover(null); onTravaux.current(tr.properties!.id as string); return }
         const evt = m.queryRenderedFeatures([[x - 10, y - 10], [x + 10, y + 10]], { layers: ['evenements'] })[0]
         if (evt) { setHover(null); onSalle.current(evt.properties!.cle as string); return }
         const place = m.queryRenderedFeatures([[x - 6, y - 6], [x + 6, y + 6]], { layers: ['places'] })[0]
@@ -354,7 +381,7 @@ export function MapView(props: MapProps) {
           // marqueurs (gare, événements, arrêt, lieu, balade) : pas d'aperçu au survol, le clic ouvre leur fiche ;
           // le curseur « main » signale seulement qu'ils sont cliquables
           const vis = (l: string) => m.getLayer(l) && m.getLayoutProperty(l, 'visibility') !== 'none'
-          const marqueurs = ['stations', 'evenements', 'places', 'pois', 'parcours-depart', 'parcours-casing'].filter(vis)
+          const marqueurs = ['stations', 'travaux', 'evenements', 'places', 'pois', 'parcours-depart', 'parcours-casing'].filter(vis)
           if (m.queryRenderedFeatures([[x - 8, y - 8], [x + 8, y + 8]], { layers: marqueurs }).length) { m.getCanvas().style.cursor = 'pointer'; setHover(null); return }
           const items = linesAt(m, x, y)
           m.getCanvas().style.cursor = items.length ? 'pointer' : ''
@@ -422,7 +449,7 @@ export function MapView(props: MapProps) {
       const m = map.current!
       const r = props.previewRoute ?? props.highlightRoute ?? -1
       // la puce « Trains » ('gares') pilote à la fois les gares et les lignes TER
-      const lineKinds = props.kinds.filter((k): k is Kind => k !== 'gares' && k !== 'lieux' && k !== 'parcours' && k !== 'evenements').concat(props.kinds.includes('gares') ? ['train'] : [])
+      const lineKinds = props.kinds.filter((k): k is Kind => k !== 'gares' && k !== 'lieux' && k !== 'parcours' && k !== 'evenements' && k !== 'travaux').concat(props.kinds.includes('gares') ? ['train'] : [])
       for (const l of ['pois', 'pois-label']) m.setLayoutProperty(l, 'visibility', props.kinds.includes('lieux') ? 'visible' : 'none')
       const kinds = ['literal', lineKinds] as any
       const vis = props.kinds.includes('gares') ? 'visible' : 'none'
@@ -542,6 +569,15 @@ export function MapView(props: MapProps) {
         .map(x => ({ type: 'Feature', properties: { cle: x.cle, n: x.evts.length, sel: x.cle === sel }, geometry: { type: 'Point', coordinates: [x.lon, x.lat] } })) })
     })
   }, [props.salles, props.salleSel, props.kinds.join(',')])
+
+  // travaux : tous si le filtre « Travaux » est actif, celui qui est ouvert dans tous les cas
+  useEffect(() => {
+    whenReady(() => {
+      const sel = props.travauxId
+      ;(map.current!.getSource('travaux') as GeoJSONSource).setData({ type: 'FeatureCollection', features: props.travaux.filter(x => x.id === sel || props.kinds.includes('travaux'))
+        .map(x => ({ type: 'Feature', properties: { id: x.id, sel: x.id === sel }, geometry: { type: 'Point', coordinates: [x.lon, x.lat] } })) })
+    })
+  }, [props.travaux, props.travauxId, props.kinds.join(',')])
 
   // fond de carte
   useEffect(() => {

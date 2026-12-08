@@ -11,12 +11,14 @@ type Icones = { forme: Forme; cats: Record<string, { couleur?: string; picto?: s
 type Identite = { nom?: string; couleur?: string; logo?: string; carte?: Partial<CarteCommune>; icones?: Partial<Icones> }
 type Moi = { email: string; nom: string; communes: Commune[] }
 type Ligne = { code: string; nom: string; couleur: string; texte: string }
-type Contexte = { slug: string; nom: string; commune_ban: string; territoire: string; reseau: string; bbox: number[]; center: [number, number] | null; lignes: Ligne[]; arrets: string[]; categories: { id: string; label: string; color?: string }[]; evt_categories: { id: string; label: string }[] }
+type Contexte = { slug: string; nom: string; commune_ban: string; territoire: string; reseau: string; bbox: number[]; center: [number, number] | null; lignes: Ligne[]; arrets: string[]; categories: { id: string; label: string; color?: string }[]; evt_categories: { id: string; label: string }[]; genes: { id: string; label: string }[] }
 type Evenement = { id?: string; titre: string; texte: string; cat: string; debut: string; fin: string; heure_debut: string; heure_fin: string; lieu: string; adresse: string; lat: number; lon: number; prix: string; lien: string; publie: boolean; modifie?: string; photo?: string; photo_credit?: string }
 type Message = { id?: string; titre: string; texte: string; debut: string; fin: string; gravite: 'info' | 'perturbation'; lignes: string[]; arrets: string[]; lien: string; modifie?: string; auteur?: string }
 type Lieu = { id?: string; nom: string; cat: string; lat: number; lon: number; adresse: string; horaires: string; tel: string; web: string; description?: string; photo?: string; photo_credit?: string }
 type Correction = { nom?: string; cat?: string; lat?: number; lon?: number; horaires?: string; tel?: string; web?: string; description?: string; photo?: string; photo_credit?: string; modifie?: string }
 type Osm = { cle: string; nom: string; cat: string; type: string; lat: number; lon: number; horaires: string; tel: string; web: string; masque: boolean; correction?: Correction | null }
+type Travaux = { id?: string; titre: string; texte: string; gene: string; gene_label?: string; debut: string; fin: string; lat: number; lon: number; adresse: string; lien: string; modifie?: string }
+type Marche = { id?: string; nom: string; jours: number[]; heure_debut: string; heure_fin: string; mois_debut: number | null; mois_fin: number | null; lat: number; lon: number; adresse: string; produits: string; modifie?: string }
 type Importe = { id: string; titre?: string; nom?: string; debut?: string; fin?: string; lieu?: string; cat_label?: string; usage?: string; metres?: number; trace?: boolean; source: string; lien: string; choix: '' | 'masque' | 'avant' }
 type Stats = { mois: string; jours: { jour: string; affichages: number }[]; historique: { mois: string; affichages: number; clics: number }[]; formats: [string, number][]; sites: [string, number][]; appareils: [string, number][] }
 
@@ -47,6 +49,8 @@ const ICONES: Record<string, string> = {
   percent: 'M19 5 5 19M7 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm10 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z',
   info: 'M12 16v-4m0-4h.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
   palette: 'M12 21a9 9 0 1 1 9-9c0 2-1.5 3-3.5 3H16a2 2 0 0 0-1.4 3.4c.6.6.4 2.6-2.6 2.6ZM7.5 11.5h.01M10 7.5h.01M15 7.5h.01M17.5 11.5h.01',
+  chantier: 'M4 20h16M7 20 11 4h2l4 16M8.6 14h6.8M9.8 9h4.4',
+  plus: 'M12 5v14M5 12h14',
   agenda: 'M8 3v4m8-4v4M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm3 8h2m4 0h2m-8 4h2',
 }
 // application des voyageurs, ouverte sur la commune choisie : l'application la reconnaît à son code INSEE
@@ -126,7 +130,7 @@ function connexion(info?: string) {
 let moi: Moi
 let commune: Commune
 let ctx: Contexte
-let onglet: 'messages' | 'lieux' | 'evenements' | 'parcours' | 'stats' | 'encart' | 'identite' = 'messages'
+let onglet: 'messages' | 'lieux' | 'evenements' | 'couches' | 'parcours' | 'stats' | 'encart' | 'identite' = 'messages'
 let identite: Identite = {}
 const logoUrl = (n: string) => `./contenus/${ctx.territoire}/logos/${n}`
 
@@ -170,7 +174,7 @@ function rendre() {
   // chaque rubrique est un arrêt de la ligne ; l'état utile (messages en cours, affichages du mois) est porté par son arrêt
   const tabs: [typeof onglet, string, string, string][] = [
     ['messages', 'Messages', 'alert', enCours ? `${enCours} en cours` : 'aucun en cours'], ['lieux', 'Lieux utiles', 'pin', ''],
-    ['evenements', 'Événements', 'agenda', ''], ['parcours', 'Parcours', 'trace', ''],
+    ['evenements', 'Événements', 'agenda', ''], ['couches', 'Travaux et marchés', 'chantier', ''], ['parcours', 'Parcours', 'trace', ''],
     ['stats', 'Statistiques', 'chart', `${affichagesMois} affichage${affichagesMois > 1 ? 's' : ''} ce mois-ci`], ['encart', 'Encart', 'code', ''],
     ['identite', 'Identité', 'palette', identite.logo || identite.couleur ? '' : 'logo et couleur à ajouter']]
   const n = ctx.lignes.length
@@ -197,7 +201,7 @@ function rendre() {
   // ligne horizontale (téléphone) : la rubrique ouverte reste visible, même en bout de ligne
   if (!vertical) { const t = $<HTMLElement>('.m-tabs'), b = $<HTMLElement>(`#tab-${onglet}`); t.scrollLeft = b.offsetLeft - (t.clientWidth - b.offsetWidth) / 2 }
   const vue = $('#m-vue')
-  ;({ messages: vueMessages, lieux: vueLieux, evenements: vueEvenements, parcours: vueDessin, stats: vueStats, encart: vueEncart, identite: vueIdentite })[onglet](vue)
+  ;({ messages: vueMessages, lieux: vueLieux, evenements: vueEvenements, couches: vueCouches, parcours: vueDessin, stats: vueStats, encart: vueEncart, identite: vueIdentite })[onglet](vue)
 }
 
 let dessin: typeof import('./mairieParcours') | null = null
@@ -573,6 +577,178 @@ async function vueEvenements(vue: HTMLElement, edition?: Evenement) {
     if (!confirm('Supprimer cet événement ?')) return
     try { await api(`/communes/${commune.slug}/evenements/${b.dataset.del}`, { method: 'DELETE' }); statut('Événement supprimé.'); vueEvenements(vue) } catch (err) { statut((err as Error).message) }
   }))
+}
+
+// ------------------------------------------------------------------ travaux et marchés (couches de la commune)
+
+const JOURS = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche']
+const hClair = (x: string) => x.replace(/^0(?=\d)/, '').replace(':', ' h ').replace(/ h 00$/, ' h')
+/** « mardi et samedi, 8 h – 12 h 30 · d’avril à octobre » */
+function quandMarche(m: Marche) {
+  const j = m.jours.map(n => JOURS[n])
+  const jours = j.length > 1 ? `${j.slice(0, -1).join(', ')} et ${j[j.length - 1]}` : j[0]
+  const saison = m.mois_debut ? ` · ${m.mois_debut === m.mois_fin ? `en ${MOIS[m.mois_debut - 1]}` : `${/^[ao]/.test(MOIS[m.mois_debut - 1]) ? 'd’' : 'de '}${MOIS[m.mois_debut - 1]} à ${MOIS[m.mois_fin! - 1]}`}` : ''
+  return `${jours}, ${hClair(m.heure_debut)} – ${hClair(m.heure_fin)}${saison}`
+}
+const quandTravaux = (t: Travaux) => t.debut === t.fin ? `le ${fmtDate(t.debut)}` : `du ${fmtDate(t.debut)} au ${fmtDate(t.fin)}`
+
+async function vueCouches(vue: HTMLElement) {
+  fermerCarteLieu()
+  const [{ travaux }, { marches }] = await Promise.all([
+    api<{ travaux: Travaux[] }>(`/communes/${commune.slug}/travaux`), api<{ marches: Marche[] }>(`/communes/${commune.slug}/marches`)])
+  const actifs = travaux.filter(t => t.fin >= auj())
+  const itemT = (t: Travaux) => `<li class="m-item"><div class="t"><span>${t.debut <= auj() ? '<span class="m-badge ok">En cours</span>' : '<span class="m-badge">À venir</span>'}<span class="m-badge">${esc(t.gene_label ?? t.gene)}</span></span>
+      <strong>${esc(t.titre)}</strong><span class="m-small m-muted">${esc(quandTravaux(t))}${t.adresse ? ' · ' + esc(t.adresse) : ''}</span></div>
+      <div class="m-actions"><button class="m-btn small" data-edit-t="${t.id}">Modifier<span class="m-sr"> « ${esc(t.titre)} »</span></button><button class="m-btn small danger" data-del-t="${t.id}">Supprimer<span class="m-sr"> « ${esc(t.titre)} »</span></button></div></li>`
+  const itemM = (m: Marche) => `<li class="m-item"><div class="t"><strong>${esc(m.nom)}</strong><span class="m-small m-muted">${esc(quandMarche(m))}${m.adresse ? ' · ' + esc(m.adresse) : ''}</span></div>
+      <div class="m-actions"><button class="m-btn small" data-edit-m="${m.id}">Modifier<span class="m-sr"> « ${esc(m.nom)} »</span></button><button class="m-btn small danger" data-del-m="${m.id}">Supprimer<span class="m-sr"> « ${esc(m.nom)} »</span></button></div></li>`
+  vue.innerHTML = `
+    <p class="m-intro">Les travaux et les marchés apparaissent sur la carte de l'application, chacun avec sa fiche et l'itinéraire pour s'y rendre. Les travaux disparaissent d'eux-mêmes une fois terminés ; les marchés indiquent s'ils se tiennent en ce moment.</p>
+    <div class="m-entete"><h2>Travaux <span class="m-count">${actifs.length}</span></h2><button class="m-btn primary" type="button" id="b-travaux">${ic('plus')}Signaler des travaux</button></div>
+    ${actifs.length ? `<ul class="m-list m-card">${actifs.map(itemT).join('')}</ul>` : vide('chantier', 'Aucuns travaux en cours ni à venir. Une route barrée, une circulation alternée ? Signalez-les : ils s’afficheront sur la carte jusqu’à leur dernier jour.')}
+    <div class="m-entete"><h2>Marchés <span class="m-count">${marches.length}</span></h2><button class="m-btn primary" type="button" id="b-marche">${ic('plus')}Ajouter un marché</button></div>
+    ${marches.length ? `<ul class="m-list m-card">${marches.map(itemM).join('')}</ul>` : vide('pin', 'Aucun marché pour l’instant. Indiquez ses jours et ses heures : l’application dira aux habitants s’il se tient en ce moment.')}`
+  $('#b-travaux', vue).onclick = () => formTravaux(vue)
+  $('#b-marche', vue).onclick = () => formMarche(vue)
+  $$('[data-edit-t]', vue).forEach(b => (b.onclick = () => formTravaux(vue, travaux.find(t => t.id === b.dataset.editT))))
+  $$('[data-edit-m]', vue).forEach(b => (b.onclick = () => formMarche(vue, marches.find(m => m.id === b.dataset.editM))))
+  const suppr = (sel: string, chemin: string, question: string, fait: string) => $$<HTMLButtonElement>(`[${sel}]`, vue).forEach(b => (b.onclick = async () => {
+    if (!confirm(question)) return
+    try { await api(`/communes/${commune.slug}/${chemin}/${b.getAttribute(sel)}`, { method: 'DELETE' }); statut(fait); vueCouches(vue) } catch (err) { statut((err as Error).message) }
+  }))
+  suppr('data-del-t', 'travaux', 'Supprimer ces travaux ?', 'Travaux supprimés.')
+  suppr('data-del-m', 'marches', 'Supprimer ce marché ?', 'Marché supprimé.')
+}
+
+/** Bloc « Où ? » : une carte où placer le point (glisser ou cliquer) et une adresse pour l'y placer. */
+const blocPosition = (titre: string) => `<fieldset><legend>${titre}</legend>
+          <p class="m-small m-muted" id="pos-aide">Indiquez une adresse puis « Placer sur la carte », ou cliquez directement sur la carte ; le point bleu se déplace aussi à la souris.</p>
+          <div class="m-row">
+            <label class="m-field"><span>Adresse ou lieu <small>(affichée aux habitants)</small></span><input type="text" name="adresse" maxlength="160" placeholder="Ex. : rue de Genève, entre la mairie et l’école" /></label>
+            <div class="m-actions c-pos-actions"><button class="m-btn small" type="button" id="c-placer">Placer sur la carte</button></div>
+          </div>
+          <div id="c-carte" class="c-carte" role="application" aria-label="Carte : emplacement" aria-describedby="pos-aide"></div>
+          <p id="c-pos" class="m-geo" aria-live="polite"></p>
+        </fieldset>`
+
+/** Branche le bloc « Où ? » ; renvoie la position choisie (null tant qu'aucune). */
+async function brancherPosition(vue: HTMLElement, f: HTMLFormElement, initiale: [number, number] | null) {
+  let pos = initiale
+  const texte = $('#c-pos', vue)
+  texte.textContent = pos ? 'Position enregistrée : déplacez le point pour la changer.' : 'Aucune position choisie pour l’instant.'
+  // départ de la carte : la position déjà choisie, sinon la mairie (ou le premier lieu connu de la commune), sinon le centre du réseau
+  let depart = pos
+  if (!depart) {
+    const { osm } = await api<{ osm: Osm[] }>(`/communes/${commune.slug}/lieux`).catch(() => ({ osm: [] as Osm[] }))
+    const m = osm.find(o => /mairie/i.test(o.type)) ?? osm[0]
+    depart = m ? [m.lon, m.lat] : ctx.center ?? [ctx.bbox[0] / 2 + ctx.bbox[2] / 2, ctx.bbox[1] / 2 + ctx.bbox[3] / 2]
+  }
+  const zone = $('#c-carte', vue)
+  const bouge = (lon: number, lat: number) => { pos = [lon, lat]; texte.textContent = 'Position choisie.' }
+  import('./mairieCarte').then(({ pointCarte }) => { if (zone.isConnected) carteLieu = pointCarte(zone, depart!, null, bouge) })
+  $('#c-placer', vue).onclick = async () => {
+    const q = (f.elements.namedItem('adresse') as HTMLInputElement).value.trim()
+    if (!q) { texte.textContent = 'Saisissez d’abord une adresse.'; return }
+    try {
+      const [a] = await chercherAdresses(q, 1)
+      if (!a) { texte.textContent = `Adresse introuvable à ${ctx.nom} : cliquez plutôt sur la carte.`; return }
+      bouge(...a.geometry.coordinates); carteLieu?.placer(...a.geometry.coordinates)
+      texte.textContent = `Placé : ${a.properties.label}. Ajustez le point si besoin.`
+    } catch { texte.textContent = 'Service d’adresses indisponible : cliquez sur la carte.' }
+  }
+  return () => pos
+}
+
+async function formTravaux(vue: HTMLElement, e?: Travaux) {
+  fermerCarteLieu()
+  vue.innerHTML = `
+    <section class="m-card" aria-labelledby="t-trav">
+      <h2 id="t-trav">${e ? `Modifier « ${esc(e.titre)} »` : 'Signaler des travaux'}</h2>
+      <form id="f-trav">
+        <label class="m-field"><span>Titre <small>(90 caractères au plus)</small></span><input type="text" name="titre" maxlength="90" required placeholder="Ex. : Réfection de la chaussée, route de Gex" /></label>
+        <fieldset><legend>Gêne pour la circulation</legend><div class="m-radio">
+          ${ctx.genes.map((g, i) => `<label><input type="radio" name="gene" value="${esc(g.id)}"${(e ? e.gene === g.id : i === 0) ? ' checked' : ''} required /> ${esc(g.label)}</label>`).join('')}</div></fieldset>
+        <div class="m-row">
+          <label class="m-field"><span>Premier jour</span><input type="date" name="debut" required /></label>
+          <label class="m-field"><span>Dernier jour <small>(un an au plus)</small></span><input type="date" name="fin" required /></label>
+        </div>
+        ${blocPosition('Où ?')}
+        <label class="m-field"><span>Précisions <small>(facultatif, 600 caractères au plus)</small></span><textarea name="texte" maxlength="600" placeholder="Ex. : déviation par la rue des Écoles ; accès riverains maintenu ; feux de chantier de 8 h à 17 h."></textarea></label>
+        <label class="m-field"><span>Lien <small>(facultatif, https://)</small></span><input type="url" name="lien" placeholder="https://…" /></label>
+        <div class="m-actions"><button class="m-btn primary" type="submit">${ic('check')}Publier</button><button class="m-btn" type="button" id="b-annuler">Annuler</button></div>
+      </form>
+    </section>`
+  const f = $<HTMLFormElement>('#f-trav', vue)
+  const el = (n: string) => f.elements.namedItem(n) as HTMLInputElement
+  if (e) for (const k of ['titre', 'debut', 'fin', 'adresse', 'texte', 'lien'] as const) el(k).value = e[k]
+  else el('debut').value = auj()
+  $('#b-annuler', vue).onclick = () => vueCouches(vue)
+  const position = await brancherPosition(vue, f, e ? [e.lon, e.lat] : null)
+  f.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  f.onsubmit = async ev => {
+    ev.preventDefault()
+    const p = position()
+    if (!p) { statut('Indiquez où ont lieu les travaux : cliquez sur la carte, ou placez une adresse.'); el('adresse').focus(); return }
+    const fd = new FormData(f), v = (k: string) => String(fd.get(k) ?? '').trim()
+    const body = { titre: v('titre'), gene: v('gene'), debut: v('debut'), fin: v('fin'), adresse: v('adresse'), texte: v('texte'), lien: v('lien'), lon: p[0], lat: p[1] }
+    try {
+      await api(`/communes/${commune.slug}/travaux${e?.id ? '/' + e.id : ''}`, { method: e?.id ? 'PUT' : 'POST', body })
+      statut(`« ${body.titre} » est publié : visible dans une minute au plus.`)
+      vueCouches(vue)
+    } catch (err) { statut((err as Error).message) }
+  }
+}
+
+async function formMarche(vue: HTMLElement, m?: Marche) {
+  fermerCarteLieu()
+  const moisOpt = (sel: number | null | undefined) => MOIS.map((x, i) => `<option value="${i + 1}"${sel === i + 1 ? ' selected' : ''}>${x}</option>`).join('')
+  vue.innerHTML = `
+    <section class="m-card" aria-labelledby="t-marche">
+      <h2 id="t-marche">${m ? `Modifier « ${esc(m.nom)} »` : 'Ajouter un marché'}</h2>
+      <form id="f-marche">
+        <label class="m-field"><span>Nom</span><input type="text" name="nom" maxlength="90" required placeholder="Ex. : Marché du samedi" /></label>
+        <fieldset><legend>Jours de marché</legend><div class="m-pills m-jours">
+          ${JOURS.map((j, i) => `<label class="m-check"><input type="checkbox" name="jours" value="${i}"${m?.jours.includes(i) ? ' checked' : ''} /> ${j}</label>`).join('')}</div></fieldset>
+        <div class="m-row">
+          <label class="m-field"><span>Heure de début</span><input type="time" name="heure_debut" required /></label>
+          <label class="m-field"><span>Heure de fin</span><input type="time" name="heure_fin" required /></label>
+        </div>
+        <label class="m-check m-saison"><input type="checkbox" id="saison"${m?.mois_debut ? ' checked' : ''} /> Seulement une partie de l’année</label>
+        <div class="m-row" id="champ-saison" hidden>
+          <label class="m-field"><span>Premier mois</span><select name="mois_debut">${moisOpt(m?.mois_debut ?? 4)}</select></label>
+          <label class="m-field"><span>Dernier mois</span><select name="mois_fin">${moisOpt(m?.mois_fin ?? 10)}</select></label>
+        </div>
+        ${blocPosition('Où se tient-il ?')}
+        <label class="m-field"><span>Ce qu’on y trouve <small>(facultatif, 300 caractères au plus)</small></span><textarea name="produits" maxlength="300" placeholder="Ex. : fruits et légumes, fromages, boucherie, fleurs ; une quinzaine de stands."></textarea></label>
+        <p class="m-small m-muted">Les jours fériés, l’application n’affiche pas si le marché se tient : précisez-le ci-dessus s’il a lieu quand même.</p>
+        <div class="m-actions"><button class="m-btn primary" type="submit">${ic('check')}${m ? 'Enregistrer' : 'Ajouter le marché'}</button><button class="m-btn" type="button" id="b-annuler">Annuler</button></div>
+      </form>
+    </section>`
+  const f = $<HTMLFormElement>('#f-marche', vue)
+  const el = (n: string) => f.elements.namedItem(n) as HTMLInputElement
+  if (m) for (const k of ['nom', 'heure_debut', 'heure_fin', 'adresse', 'produits'] as const) el(k).value = m[k]
+  const saison = $<HTMLInputElement>('#saison', vue)
+  const majSaison = () => { $('#champ-saison', vue).hidden = !saison.checked }
+  saison.onchange = majSaison; majSaison()
+  $('#b-annuler', vue).onclick = () => vueCouches(vue)
+  const position = await brancherPosition(vue, f, m ? [m.lon, m.lat] : null)
+  f.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  f.onsubmit = async ev => {
+    ev.preventDefault()
+    const fd = new FormData(f), v = (k: string) => String(fd.get(k) ?? '').trim()
+    const jours = fd.getAll('jours').map(Number)
+    if (!jours.length) { statut('Cochez au moins un jour de marché.'); $<HTMLInputElement>('[name=jours]', f).focus(); return }
+    const p = position()
+    if (!p) { statut('Indiquez où se tient le marché : cliquez sur la carte, ou placez une adresse.'); el('adresse').focus(); return }
+    const body = { nom: v('nom'), jours, heure_debut: v('heure_debut'), heure_fin: v('heure_fin'),
+      mois_debut: saison.checked ? Number(v('mois_debut')) : null, mois_fin: saison.checked ? Number(v('mois_fin')) : null,
+      adresse: v('adresse'), produits: v('produits'), lon: p[0], lat: p[1] }
+    try {
+      await api(`/communes/${commune.slug}/marches${m?.id ? '/' + m.id : ''}`, { method: m?.id ? 'PUT' : 'POST', body })
+      statut(`« ${body.nom} » est publié : visible dans une minute au plus.`)
+      vueCouches(vue)
+    } catch (err) { statut((err as Error).message) }
+  }
 }
 
 // ------------------------------------------------------------------ lieux utiles
