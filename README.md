@@ -33,6 +33,7 @@ Pour les habitants et les visiteurs :
 - des fiches de ligne lisibles, à la place des fiches PDF ;
 - les départs en gare, avec le temps réel quand il est publié ;
 - les lieux utiles, ouverts ou fermés selon leurs horaires et les jours fériés, points de vente des titres de transport compris ;
+- des couches pratiques à activer dans la légende : défibrillateurs, toilettes, parkings, stationnement vélo, bornes de recharge, aires de jeux, points d'apport (verre, textile…), reprises d'OpenStreetMap sans saisie ;
 - l'agenda, filtré par période, jour, type ou mot-clé (la carte suit), et chaque événement à ajouter à l'agenda du téléphone ;
 - les balades à pied et à vélo ;
 - les travaux et les marchés sur la carte, y compris les arrêtés de circulation publics ;

@@ -84,7 +84,9 @@ def main():
     pois_path = os.path.join(args.datadir, "pois.json")
     if os.path.exists(pois_path):
         pois = json.load(open(pois_path, encoding="utf-8"))
-        data["lieux"] = [[p[0], p[1], p[2], p[4], p[5]] for p in pois["pois"] if p[3] == (args.commune or args.name)]
+        # sans les couches pratiques (parkings, toilettes…) : l'encart propose des destinations
+        pratiques = {c["id"] for c in pois.get("categories", []) if c.get("pratique")}
+        data["lieux"] = [[p[0], p[1], p[2], p[4], p[5]] for p in pois["pois"] if p[3] == (args.commune or args.name) and p[1] not in pratiques]
     path = os.path.join(args.datadir, f"widget-{args.slug}.json")
     with open(path, "w", encoding="utf-8") as fh:
         json.dump(data, fh, ensure_ascii=False, separators=(",", ":"))

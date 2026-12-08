@@ -41,7 +41,7 @@ export function Recherche({ net, pois, evenements, parcours, today, near, q, set
   // types de lieux les plus fréquents autour de la commune : raccourcis proposés avant la frappe
   const raccourcis = useMemo(() => {
     const n = new Map<string, number>()
-    for (const p of pois?.pois ?? []) if (distance(near.lat, near.lon, p.lat, p.lon) <= 3000) n.set(p.type, (n.get(p.type) ?? 0) + 1)
+    for (const p of pois?.pois ?? []) if (!p.pratique && distance(near.lat, near.lon, p.lat, p.lon) <= 3000) n.set(p.type, (n.get(p.type) ?? 0) + 1)
     return [...n].filter(([, c]) => c >= 2).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([t]) => t)
   }, [pois, near.lat, near.lon])
 

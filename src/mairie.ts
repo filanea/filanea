@@ -16,7 +16,7 @@ type Evenement = { id?: string; titre: string; texte: string; cat: string; debut
 type Message = { id?: string; titre: string; texte: string; debut: string; fin: string; gravite: 'info' | 'perturbation' | 'alerte'; lignes: string[]; arrets: string[]; lien: string; modifie?: string; auteur?: string }
 type Lieu = { id?: string; nom: string; cat: string; lat: number; lon: number; adresse: string; horaires: string; tel: string; web: string; description?: string; photo?: string; photo_credit?: string; nouveau_jusqu?: string }
 type Correction = { nom?: string; cat?: string; lat?: number; lon?: number; horaires?: string; tel?: string; web?: string; description?: string; photo?: string; photo_credit?: string; nouveau_jusqu?: string; modifie?: string }
-type Osm = { cle: string; nom: string; cat: string; type: string; lat: number; lon: number; horaires: string; tel: string; web: string; masque: boolean; correction?: Correction | null }
+type Osm = { cle: string; nom: string; cat: string; type: string; lat: number; lon: number; horaires: string; tel: string; web: string; details?: string[]; masque: boolean; correction?: Correction | null }
 type Travaux = { id?: string; titre: string; texte: string; gene: string; gene_label?: string; debut: string; fin: string; lat: number; lon: number; adresse: string; lien: string; modifie?: string }
 type Marche = { id?: string; nom: string; jours: number[]; heure_debut: string; heure_fin: string; mois_debut: number | null; mois_fin: number | null; lat: number; lon: number; adresse: string; produits: string; modifie?: string }
 type Importe = { id: string; titre?: string; nom?: string; debut?: string; fin?: string; lieu?: string; cat_label?: string; usage?: string; metres?: number; trace?: boolean; gene_label?: string; adresse?: string; source: string; lien: string; choix: '' | 'masque' | 'avant' }
@@ -641,6 +641,7 @@ async function vueCouches(vue: HTMLElement) {
       <div class="m-actions"><button class="m-btn small" data-edit-m="${m.id}">Modifier<span class="m-sr"> « ${esc(m.nom)} »</span></button><button class="m-btn small danger" data-del-m="${m.id}">Supprimer<span class="m-sr"> « ${esc(m.nom)} »</span></button></div></li>`
   vue.innerHTML = `
     <p class="m-intro">Les travaux et les marchés apparaissent sur la carte de l'application, chacun avec sa fiche et l'itinéraire pour s'y rendre. Les travaux disparaissent d'eux-mêmes une fois terminés ; les marchés indiquent s'ils se tiennent en ce moment.</p>
+    <p class="m-small m-muted">Défibrillateurs, toilettes, parkings, bornes de recharge, aires de jeux et points d’apport sont repris d’OpenStreetMap, sans saisie : vérifiez-les, corrigez-les ou ajoutez ceux qui manquent dans <button class="m-lien" type="button" id="b-vers-lieux">Lieux utiles</button>.</p>
     <div class="m-entete"><h2>Travaux <span class="m-count">${actifs.length}</span></h2><button class="m-btn primary" type="button" id="b-travaux">${ic('plus')}Signaler des travaux</button></div>
     ${actifs.length ? `<ul class="m-list m-card">${actifs.map(itemT).join('')}</ul>` : vide('chantier', 'Aucuns travaux en cours ni à venir. Une route barrée, une circulation alternée ? Signalez-les : ils s’afficheront sur la carte jusqu’à leur dernier jour.')}
     <div id="m-imports-travaux"></div>
@@ -648,6 +649,7 @@ async function vueCouches(vue: HTMLElement) {
     ${marches.length ? `<ul class="m-list m-card">${marches.map(itemM).join('')}</ul>` : vide('pin', 'Aucun marché pour l’instant. Indiquez ses jours et ses heures : l’application dira aux habitants s’il se tient en ce moment.')}`
   sectionImports($('#m-imports-travaux', vue), 'travaux')
   $('#b-travaux', vue).onclick = () => formTravaux(vue)
+  $('#b-vers-lieux', vue).onclick = () => { $<HTMLButtonElement>('#tab-lieux').click(); $<HTMLButtonElement>('#tab-lieux').focus() }
   $('#b-marche', vue).onclick = () => formMarche(vue)
   $$('[data-edit-t]', vue).forEach(b => (b.onclick = () => formTravaux(vue, travaux.find(t => t.id === b.dataset.editT))))
   $$('[data-edit-m]', vue).forEach(b => (b.onclick = () => formMarche(vue, marches.find(m => m.id === b.dataset.editM))))
@@ -827,12 +829,16 @@ async function vueLieux(vue: HTMLElement, edition?: Lieu) {
     ${ajouts.length ? `<ul class="m-list m-card">${ajouts.map(l => `<li class="m-item"><div class="t"><span class="m-badge">${esc(catLabel(l.cat))}</span>${l.nouveau_jusqu && l.nouveau_jusqu >= auj() ? `<span class="m-badge ok">Nouveau jusqu’au ${fmtDate(l.nouveau_jusqu)}</span>` : ''}<strong>${esc(l.nom)}</strong><span class="m-small m-muted">${esc(l.adresse || `${l.lat.toFixed(5)}, ${l.lon.toFixed(5)}`)}${l.horaires ? ' · ' + esc(l.horaires) : ''}</span></div>
       <div class="m-actions"><button class="m-btn small" data-edit="${l.id}">Modifier<span class="m-sr"> « ${esc(l.nom)} »</span></button><button class="m-btn small danger" data-del="${l.id}">Supprimer<span class="m-sr"> « ${esc(l.nom)} »</span></button></div></li>`).join('')}</ul>` : vide('pin', 'Aucun lieu ajouté pour l’instant. Un marché, une salle, un équipement manque ? Ajoutez-le ci-dessus.')}
     <h2>Lieux issus d'OpenStreetMap et des annuaires publics <span class="m-count">${osm.length}</span></h2>
-    <label class="m-field"><span class="m-sr">Filtrer</span><input type="search" id="q-osm" placeholder="Filtrer : mairie, école, pharmacie…" /></label>
+    <div class="m-row m-filtres">
+      <label class="m-field"><span class="m-sr">Filtrer par nom</span><input type="search" id="q-osm" placeholder="Filtrer : mairie, école, pharmacie…" /></label>
+      <label class="m-field"><span class="m-sr">Catégorie</span><select id="c-osm"><option value="">Toutes les catégories</option>${ctx.categories.filter(c => osm.some(p => (p.correction?.cat ?? p.cat) === c.id)).map(c => `<option value="${esc(c.id)}">${esc(c.label)} (${osm.filter(p => (p.correction?.cat ?? p.cat) === c.id).length})</option>`).join('')}</select></label>
+    </div>
+    <p class="m-small m-muted" id="n-osm" aria-live="polite"></p>
     ${orphelines.length ? `<div class="m-card m-alerte" role="note"><h3>${orphelines.length > 1 ? `${orphelines.length} corrections ne s’appliquent plus` : 'Une correction ne s’applique plus'}</h3>
       <p class="m-small">Le lieu d’origine a été renommé, déplacé ou fermé dans OpenStreetMap ou l’annuaire public. Vérifiez la liste ci-dessous : s’il existe toujours sous un autre nom, corrigez-le de nouveau ; sinon, ajoutez-le comme lieu de la mairie.</p>
       <ul class="m-list">${orphelines.map(o => `<li class="m-item"><div class="t"><strong>${esc(o.nom ?? o.cle.split('|')[0])}</strong><span class="m-small m-muted">fiche d’origine : ${esc(o.cle.split('|')[0])}</span></div>
         <div class="m-actions"><button class="m-btn small danger" data-orph="${esc(o.cle)}">Supprimer la correction<span class="m-sr"> de « ${esc(o.cle.split('|')[0])} »</span></button></div></li>`).join('')}</ul></div>` : ''}
-    <ul class="m-list m-card" id="l-osm">${osm.map(p => { const n = p.correction?.nom ?? p.nom; return `<li class="m-item" data-n="${esc((n + ' ' + p.nom + ' ' + p.type).toLowerCase())}"><div class="t"><span>${p.correction ? '<span class="m-badge ok">Corrigé</span>' : ''}<span class="m-badge ${p.masque ? 'off' : ''}">${esc(catLabel(p.correction?.cat ?? p.cat))}</span></span><strong>${esc(n)}</strong><span class="m-small m-muted">${esc(p.type)}${p.correction?.nom ? ` · nom d’origine : ${esc(p.nom)}` : ''}${p.masque ? ' · masqué' : ''}</span></div>
+    <ul class="m-list m-card" id="l-osm">${osm.map(p => { const n = p.correction?.nom ?? p.nom; return `<li class="m-item" data-c="${esc(p.correction?.cat ?? p.cat)}" data-n="${esc((n + ' ' + p.nom + ' ' + p.type + ' ' + (p.details ?? []).join(' ')).toLowerCase())}"><div class="t"><span>${p.correction ? '<span class="m-badge ok">Corrigé</span>' : ''}<span class="m-badge ${p.masque ? 'off' : ''}">${esc(catLabel(p.correction?.cat ?? p.cat))}</span></span><strong>${esc(n)}</strong><span class="m-small m-muted">${esc(p.type)}${p.details?.length ? ` · ${esc(p.details.join(' · '))}` : ''}${p.correction?.nom ? ` · nom d’origine : ${esc(p.nom)}` : ''}${p.masque ? ' · masqué' : ''}</span></div>
       <div class="m-actions">${p.masque ? '' : `<button class="m-btn small" data-corr="${esc(p.cle)}">Modifier<span class="m-sr"> « ${esc(n)} »</span></button>`}<button class="m-btn small" data-mask="${esc(p.cle)}" data-v="${p.masque ? '0' : '1'}">${p.masque ? 'Afficher' : 'Masquer'}<span class="m-sr"> « ${esc(n)} »</span></button></div></li>` }).join('')}</ul>
     <p class="m-small m-muted">« Modifier » corrige la fiche dans Filanea : nom, catégorie, position, horaires, téléphone, site, description et photo. La correction est gardée à chaque mise à jour des données et publiée en données ouvertes (licence ODbL, comme OpenStreetMap). Pour qu’elle profite aussi aux autres cartes, corrigez le lieu sur openstreetmap.org, ou sa fiche Service-Public.fr pour un service public.</p>`
   const f = $<HTMLFormElement>('#f-lieu', vue)
@@ -868,8 +874,14 @@ async function vueLieux(vue: HTMLElement, edition?: Lieu) {
   $$('[data-mask]', vue).forEach(b => (b.onclick = async () => {
     try { await api(`/communes/${commune.slug}/masques`, { body: { cle: b.dataset.mask, masque: b.dataset.v === '1' } }); statut(b.dataset.v === '1' ? 'Lieu masqué.' : 'Lieu affiché.'); vueLieux(vue) } catch (err) { statut((err as Error).message) }
   }))
-  const q = $<HTMLInputElement>('#q-osm', vue)
-  q.oninput = () => { const v = q.value.toLowerCase().trim(); $$('#l-osm > li', vue).forEach(li => (li.hidden = !!v && !li.dataset.n!.includes(v))) }
+  // filtres de la liste : texte et catégorie (les couches pratiques ajoutent des dizaines de parkings, conteneurs…)
+  const q = $<HTMLInputElement>('#q-osm', vue), cq = $<HTMLSelectElement>('#c-osm', vue)
+  q.oninput = cq.onchange = () => {
+    const v = q.value.toLowerCase().trim(), c = cq.value
+    let n = 0
+    $$('#l-osm > li', vue).forEach(li => { li.hidden = (!!v && !li.dataset.n!.includes(v)) || (!!c && li.dataset.c !== c); if (!li.hidden) n++ })
+    $('#n-osm', vue).textContent = v || c ? `${n} lieu${n > 1 ? 'x' : ''} affiché${n > 1 ? 's' : ''} sur ${osm.length}` : ''
+  }
 }
 
 // ------------------------------------------------------------------ correction d'un lieu OpenStreetMap

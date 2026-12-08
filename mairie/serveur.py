@@ -65,7 +65,9 @@ JETON_MIN = 15
 SESSION_JOURS = 30
 COOKIE = "maillage_mairie"
 MAX_CORPS = 64 * 1024
-CATEGORIES = {"services", "education", "sante", "commerces", "loisirs", "dechets", "transport", "titres"}
+CATEGORIES = {"services", "education", "sante", "commerces", "loisirs", "dechets", "transport", "titres",
+              # couches pratiques (pipeline/build_pois.py, PRATIQUES)
+              "defibrillateurs", "toilettes", "parkings", "velos", "recharge", "jeux", "apport"}
 LOCK = threading.Lock()
 
 
@@ -942,7 +944,9 @@ def contexte(slug):
     arrets = sorted({s["name"] for s in w.get("stops", [])} | set(e.get("poles", [])))
     # clé de masquage : nom d'origine du lieu (« Crèche »), même s'il est affiché précisé par sa commune (« Crèche, Annonay »)
     osm = [{"cle": cle_lieu((p[6] if len(p) > 6 else {}).get("n") or p[0], p[4], p[5]), "nom": p[0], "cat": p[1], "type": p[2], "lat": p[4], "lon": p[5],
-            "horaires": (p[6] if len(p) > 6 else {}).get("h", ""), "tel": (p[6] if len(p) > 6 else {}).get("t", ""), "web": (p[6] if len(p) > 6 else {}).get("w", "")}
+            "horaires": (p[6] if len(p) > 6 else {}).get("h", ""), "tel": (p[6] if len(p) > 6 else {}).get("t", ""), "web": (p[6] if len(p) > 6 else {}).get("w", ""),
+            # couches pratiques : emplacement, places, prises… (distingue « Défibrillateur » de « Défibrillateur »)
+            "details": (p[6] if len(p) > 6 else {}).get("d", [])}
            for p in pois.get("pois", []) if p[3] == (e.get("commune_osm") or e["nom"])]
     # « commune_ban » : nom de la commune pour la Base adresse nationale (peut différer du nom affiché de la commune)
     return {"slug": slug, "nom": e["nom"], "commune_ban": e.get("commune_osm") or e["nom"], "territoire": t, "reseau": net.get("tenant", {}).get("name", t),

@@ -371,3 +371,6 @@ pre.m-code { background: var(--nuit); color: #e3e7fb; padding: var(--s-3); borde
 .m-jours .m-check:last-child { border-radius: 999px; align-items: center; padding: .4rem .8rem; }
 .m-jours .m-check:last-child input { margin-top: 0; }
 .m-saison { margin-bottom: var(--s-2); }
+/* bouton qui se lit comme un lien, dans une phrase (renvoi vers une autre rubrique) */
+.m-lien { background: none; border: 0; padding: 0; font: inherit; color: var(--brand); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.m-lien:hover { color: var(--text); }

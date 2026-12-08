@@ -27,11 +27,18 @@ export const PICTOS: Record<string, { nom: string; d: string }> = {
   ticket: { nom: 'Titre de transport', d: 'M3 8V6a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v2a2 2 0 0 0 0 4v2a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-2a2 2 0 0 0 0-4Zm10-3v14' },
   avion: { nom: 'Avion', d: 'M3 13l8-2V5a1 1 0 0 1 2 0v6l8 2v2l-8-1v4l2 2H9l2-2v-4l-8 1v-2Z' },
   info: { nom: 'Information', d: 'M12 11v8M12 6v.5M9 19h6' },
+  defibrillateur: { nom: 'Défibrillateur', d: 'M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10ZM13 8.5 10.5 12h3L11 15.5' },
+  wc: { nom: 'Toilettes', d: 'M3 8l1.5 8 2-5.5 2 5.5L10 8M20.5 9.2A3.6 3.6 0 1 0 20.5 14.8' },
+  parking: { nom: 'Parking', d: 'M9 20V4h4.5a4.5 4.5 0 0 1 0 9H9' },
+  velo: { nom: 'Vélo', d: 'M2 17a3.5 3.5 0 1 0 7 0 3.5 3.5 0 1 0-7 0Zm13 0a3.5 3.5 0 1 0 7 0 3.5 3.5 0 1 0-7 0ZM5.5 17H12l4-7h-6l2 7M10 10 9 7M7.5 7h3M16 10l2.5 7M16 10l-1-4h2' },
+  prise: { nom: 'Borne de recharge', d: 'M9 3v4M15 3v4M7 7h10v4a5 5 0 0 1-10 0V7ZM12 16v5M12.8 9 11 11.5h2L11.2 14' },
+  conteneur: { nom: 'Conteneur, point d’apport', d: 'M4 9h16v11H4V9Zm0 0 2-4h12l2 4M9 13h6' },
 }
 
 /** Pictogramme d'origine de chaque catégorie de lieux (pipeline/build_pois.py). */
 export const PICTO_CATEGORIE: Record<string, string> = {
   services: 'fronton', education: 'toque', sante: 'croix', loisirs: 'ballon', commerces: 'panier', dechets: 'benne', transport: 'avion', titres: 'ticket',
+  defibrillateurs: 'defibrillateur', toilettes: 'wc', parkings: 'parking', velos: 'velo', recharge: 'prise', jeux: 'jeux', apport: 'conteneur',
 }
 
 const PLUS = 'M12 8v8M8 12h8'

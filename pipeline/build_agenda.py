@@ -168,7 +168,10 @@ def main():
     places = [(p[1], p[2]) for p in net["places"] if {"urbain", "tad", "scolaire"} & {kind_of.get(f, f) for f in p[3]}]
     try:
         with open(os.path.join(args.datadir, "pois.json"), encoding="utf-8") as fh:
-            pois = json.load(fh)["pois"]
+            lieux = json.load(fh)
+        # couches pratiques (parkings, défibrillateurs…) : jamais le lieu d'un événement
+        pratiques = {c["id"] for c in lieux.get("categories", []) if c.get("pratique")}
+        pois = [p for p in lieux["pois"] if p[1] not in pratiques]
     except (OSError, ValueError, KeyError):
         pois = []
 

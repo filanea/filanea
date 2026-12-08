@@ -120,6 +120,15 @@ class LieuAjoute(unittest.TestCase):
         S.droits_photo(doc2, d, doc, "c@d", "2026-12-08", "Ornex")
         self.assertEqual(doc2["photo_droits"]["email"], "a@b")
 
+    def test_couches_pratiques(self):
+        # défibrillateur, toilettes, parking… : la mairie ajoute et corrige ces éléments comme les autres lieux
+        e = next(x for x in S.communes().values() if x["territoire"] == "paysdegex")
+        ctx = S.contexte(e["slug"])
+        for cat in ("defibrillateurs", "toilettes", "parkings", "velos", "recharge", "jeux", "apport"):
+            d = {"nom": "Défibrillateur, salle des fêtes", "cat": cat, "lat": ctx["osm"][0]["lat"], "lon": ctx["osm"][0]["lon"]}
+            self.assertEqual(S.valider_lieu(d, ctx, PHOTOS)["cat"], cat)
+            self.assertEqual(S.valider_correction(corr(cat=cat), ORIGINE, PHOTOS), {"cat": cat})
+
 
 
 class Nouveau(unittest.TestCase):
