@@ -43,6 +43,7 @@ CATEGORIES = {
     "commerces": ("Commerces et marchés", "#0284c7"),
     "dechets": ("Déchetteries", "#6b7280"),
     "transport": ("Aéroports", "#1e3a8a"),
+    "titres": ("Titres de transport", "#0e7490"),
 }
 
 # (clé, valeur) OSM → (catégorie, type affiché, nom par défaut si le lieu n'en a pas ; None = nom obligatoire)
@@ -72,7 +73,13 @@ TYPES = {
     ("amenity", "marketplace"): ("commerces", "Marché", "Marché"),
     ("amenity", "recycling"): ("dechets", "Déchetterie", "Déchetterie"),
     ("aeroway", "aerodrome"): ("transport", "Aéroport", None),
+    # où acheter ses titres : distributeurs, agences (shop=ticket, filtré plus bas) et commerces qui en vendent (tabac, presse)
+    ("vending", "public_transport_tickets"): ("titres", "Distributeur de titres", "Distributeur de titres"),
+    ("shop", "ticket"): ("titres", "Agence, point de vente de titres", None),
+    ("tickets:public_transport", "yes"): ("titres", "Vente de titres (commerce)", None),
 }
+# un shop=ticket vend aussi des places de spectacle : gardé s'il vend des titres de transport
+AGENCE_TRANSPORT = re.compile(r"(?i)agence|boutique|mobilit|bus|tram|car\b|gare|sncf|ter\b|tpg|transport|réseau|reseau")
 
 
 def log(msg):
@@ -109,9 +116,13 @@ def overpass_telecharge(query):
 def overpass(query, cache_path):
     en_cache = os.path.exists(cache_path)
     if en_cache and time.time() - os.path.getmtime(cache_path) < CACHE_DAYS * 86400:
-        log(f"cache {cache_path}")
         with open(cache_path, encoding="utf-8") as fh:
-            return json.load(fh)
+            data = json.load(fh)
+        # cache d'une autre requête (types de lieux ajoutés) : à refaire, mais gardé en secours si Overpass est en panne
+        if data.get("_requete") == query:
+            log(f"cache {cache_path}")
+            return data
+        log(f"cache {cache_path} : requête changée, nouvel appel")
     for essai in range(1, ESSAIS + 1):
         try:
             data = overpass_telecharge(query)
@@ -131,7 +142,7 @@ def overpass(query, cache_path):
     os.makedirs(os.path.dirname(cache_path), exist_ok=True)
     # écriture atomique : une coupure ne laisse jamais un cache tronqué
     with open(cache_path + ".part", "w", encoding="utf-8") as fh:
-        json.dump(data, fh)
+        json.dump({**data, "_requete": query}, fh)
     os.replace(cache_path + ".part", cache_path)
     return data
 
@@ -234,6 +245,13 @@ def main():
             continue
         if cat == "transport" and not tags.get("iata"):
             continue
+        if (tags.get("shop") == "ticket" and tags.get("tickets:public_transport") != "yes" and tags.get("tickets:railway") != "yes"
+                and not AGENCE_TRANSPORT.search(" ".join(tags.get(k, "") for k in ("name", "operator", "network", "brand")))):
+            continue
+        if cat == "titres" and tags.get("vending") == "public_transport_tickets":
+            # distributeur : nom de l'exploitant ou du réseau quand il est connu (« Distributeur de titres TPG »)
+            qui = tags.get("network") or tags.get("operator") or ""
+            default = f"{default} {qui}".strip()[:90]
         name = tags.get("name:fr") or tags.get("name") or default
         if not name:
             skipped["sans nom"] += 1
@@ -369,12 +387,13 @@ def main():
     log(f"noms génériques précisés par la commune : {precises}")
 
     out.sort(key=lambda p: (p[1], p[3], p[0]))
-    used = {p[1] for p in out}
     doc = {
         "version": 1,
         "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
         "source": " · ".join(["© contributeurs OpenStreetMap (ODbL)"] + [SOURCES[s] for s in sorted(sources_vues)]),
-        "categories": [{"id": k, "label": v[0], "color": v[1]} for k, v in CATEGORIES.items() if k in used],
+        # toutes les catégories : la mairie peut ajouter un lieu d'une catégorie encore vide (tabac qui vend des titres) ;
+        # l'application n'affiche dans sa légende que celles qui ont des lieux
+        "categories": [{"id": k, "label": v[0], "color": v[1]} for k, v in CATEGORIES.items()],
         "pois": out,
     }
     path = os.path.join(args.datadir, "pois.json")

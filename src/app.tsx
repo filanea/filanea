@@ -524,7 +524,7 @@ function PoiLegend({ pois, shown, onShown, hidden, setHidden, onClose }: {
         <button class="tip-close" onClick={onClose} aria-label="Fermer la légende"><Icon name="close" size={16} /></button>
       </div>
       <ul class={`poi-legend-list${shown ? '' : ' off'}`}>
-        {pois.categories.map(c => {
+        {pois.categories.filter(c => count[c.id] || hidden.includes(c.id)).map(c => {
           const on = !hidden.includes(c.id)
           return (
             <li key={c.id}>
