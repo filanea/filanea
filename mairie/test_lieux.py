@@ -122,6 +122,22 @@ class LieuAjoute(unittest.TestCase):
 
 
 
+class Nouveau(unittest.TestCase):
+    def test_date_du_badge(self):
+        J = lambda n: (S.today() + S.dt.timedelta(days=n)).isoformat()
+        self.assertEqual(S.date_nouveau({}), "")
+        self.assertEqual(S.date_nouveau({"nouveau_jusqu": J(90)}), J(90))
+        for mauvais in (J(-1), J(367), "demain"):
+            with self.assertRaises(S.Refus):
+                S.date_nouveau({"nouveau_jusqu": mauvais})
+
+    def test_correction_seule(self):
+        # un lieu OpenStreetMap seulement signalé « nouveau » : la correction ne garde que cette date
+        J90 = (S.today() + S.dt.timedelta(days=90)).isoformat()
+        self.assertEqual(S.valider_correction(corr(nouveau_jusqu=J90), ORIGINE, PHOTOS), {"nouveau_jusqu": J90})
+        self.assertEqual(S.valider_correction(corr(nouveau_jusqu=""), ORIGINE, PHOTOS), {})
+
+
 def png(largeur=120, hauteur=80, texte=True):
     import struct, zlib
     ch = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)  # noqa: E731

@@ -2,7 +2,7 @@
 import { Fragment } from 'preact'
 import { useEffect, useMemo, useState } from 'preact/hooks'
 import {
-  Network, Kind, KIND_LABEL, useMessages, stationLabel, departures, nearestPlaces, tripsOfRoute, referenceTrip, fmtHM, fmtDay, addDays, distance, inWindow, fmtDuration, routeKey, type Route, type Trip
+  Network, Kind, KIND_LABEL, useMessages, estNouveau, stationLabel, departures, nearestPlaces, tripsOfRoute, referenceTrip, fmtHM, fmtDay, addDays, distance, inWindow, fmtDuration, routeKey, type Route, type Trip
 } from '../net'
 import { Bloc, BusWhen, Empty, Header, Icon, MairieMessages, Pill, ReportLink, RubriqueTete, TheoNotice, usePreview } from '../ui'
 import { busStatus, useBusRealtime } from '../busRealtime'
@@ -122,6 +122,9 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
   // lieux utiles proches (catégories masquées sur la carte écartées aussi de la liste)
   const procheLieux = useMemo(() => (pois?.pois ?? []).filter(x => !poiHidden.includes(x.cat))
     .map(x => ({ x, d: distance(pos.lat, pos.lon, x.lat, x.lon) })).filter(l => l.d <= 1500).sort((a, b) => a.d - b.d), [pois, poiHidden, pos.lat, pos.lon])
+  // lieux signalés « nouveaux » par la mairie : en tête de la rubrique, quelle que soit la distance
+  const nouveaux = useMemo(() => (pois?.pois ?? []).filter(x => estNouveau(x, now.date) && !poiHidden.includes(x.cat))
+    .map(x => ({ x, d: distance(pos.lat, pos.lon, x.lat, x.lon) })).sort((a, b) => a.d - b.d), [pois, poiHidden, pos.lat, pos.lon, now.date])
   // résumé : une seule fois par catégorie d'abord, pour varier
   const lieuxResume = useMemo(() => {
     const vus = new Set<string>(), un = procheLieux.filter(l => (vus.has(l.x.type) ? false : (vus.add(l.x.type), true)))
@@ -138,7 +141,7 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
   const lieuRow = ({ x, d }: { x: Pois['pois'][number]; d: number }) => (
     <button key={x.i} class="row-btn parcours-row" onClick={() => onPoi(x.i)}>
       <PoiBadge cat={x.cat} color={pois!.categories.find(c => c.id === x.cat)?.color} size={26} />
-      <span class="loc-body"><strong>{x.name}</strong><span class="muted small">{x.type} · {dist(d)}</span></span>
+      <span class="loc-body"><strong>{x.name}{estNouveau(x, now.date) && <> <span class="badge nouveau">Nouveau</span></>}</strong><span class="muted small">{x.type} · {dist(d)}</span></span>
     </button>
   )
   const departs = (n: number) => (
@@ -223,12 +226,19 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
     </>
   )
   else if (actif === 'lieux') panneau = (
-    <Bloc id="lieux-title" icon="pin" titre="Lieux utiles" discret sous={`À moins de 1,5 km, du plus proche au plus loin${poiHidden.length ? ` · ${poiHidden.length} catégorie${poiHidden.length > 1 ? 's' : ''} masquée${poiHidden.length > 1 ? 's' : ''}` : ''}`}
+    <>
+    {nouveaux.length > 0 && (
+      <Bloc id="lieux-nouveaux" icon="pin" titre="Nouveaux dans la commune" sous="Ouverts récemment, signalés par la mairie">
+        {nouveaux.map(lieuRow)}
+      </Bloc>
+    )}
+    <Bloc id="lieux-title" icon="pin" titre="Lieux utiles" discret={!nouveaux.length} sous={`À moins de 1,5 km, du plus proche au plus loin${poiHidden.length ? ` · ${poiHidden.length} catégorie${poiHidden.length > 1 ? 's' : ''} masquée${poiHidden.length > 1 ? 's' : ''}` : ''}`}
       action={<button class="link voir-tout" onClick={onCategories}>Catégories</button>}>
       {(plusLieux ? procheLieux : procheLieux.slice(0, 15)).map(lieuRow)}
       {!procheLieux.length && <p class="muted">Aucun lieu utile à moins de 1,5 km. Cherchez-en un par son nom avec la recherche.</p>}
       {procheLieux.length > 15 && <button class="link evt-plus" onClick={() => setPlusLieux(v => !v)} aria-expanded={plusLieux}>{plusLieux ? 'Voir moins' : `Voir les ${procheLieux.length} lieux`}</button>}
     </Bloc>
+    </>
   )
   else if (actif === 'agenda') panneau = <EvenementsList evts={evenements} tous={evtsTous} today={now.date} onOpen={onEvenement} periode={periode} setPeriode={setPeriode} discret />
   else {

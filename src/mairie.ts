@@ -14,8 +14,8 @@ type Ligne = { code: string; nom: string; couleur: string; texte: string }
 type Contexte = { slug: string; nom: string; commune_ban: string; territoire: string; reseau: string; bbox: number[]; center: [number, number] | null; lignes: Ligne[]; arrets: string[]; categories: { id: string; label: string; color?: string }[]; evt_categories: { id: string; label: string }[]; genes: { id: string; label: string }[] }
 type Evenement = { id?: string; titre: string; texte: string; cat: string; debut: string; fin: string; heure_debut: string; heure_fin: string; lieu: string; adresse: string; lat: number; lon: number; prix: string; lien: string; publie: boolean; modifie?: string; photo?: string; photo_credit?: string }
 type Message = { id?: string; titre: string; texte: string; debut: string; fin: string; gravite: 'info' | 'perturbation' | 'alerte'; lignes: string[]; arrets: string[]; lien: string; modifie?: string; auteur?: string }
-type Lieu = { id?: string; nom: string; cat: string; lat: number; lon: number; adresse: string; horaires: string; tel: string; web: string; description?: string; photo?: string; photo_credit?: string }
-type Correction = { nom?: string; cat?: string; lat?: number; lon?: number; horaires?: string; tel?: string; web?: string; description?: string; photo?: string; photo_credit?: string; modifie?: string }
+type Lieu = { id?: string; nom: string; cat: string; lat: number; lon: number; adresse: string; horaires: string; tel: string; web: string; description?: string; photo?: string; photo_credit?: string; nouveau_jusqu?: string }
+type Correction = { nom?: string; cat?: string; lat?: number; lon?: number; horaires?: string; tel?: string; web?: string; description?: string; photo?: string; photo_credit?: string; nouveau_jusqu?: string; modifie?: string }
 type Osm = { cle: string; nom: string; cat: string; type: string; lat: number; lon: number; horaires: string; tel: string; web: string; masque: boolean; correction?: Correction | null }
 type Travaux = { id?: string; titre: string; texte: string; gene: string; gene_label?: string; debut: string; fin: string; lat: number; lon: number; adresse: string; lien: string; modifie?: string }
 type Marche = { id?: string; nom: string; jours: number[]; heure_debut: string; heure_fin: string; mois_debut: number | null; mois_fin: number | null; lat: number; lon: number; adresse: string; produits: string; modifie?: string }
@@ -807,12 +807,13 @@ async function vueLieux(vue: HTMLElement, edition?: Lieu) {
         </div>
         <label class="m-field"><span>Site <small>(facultatif, https://)</small></span><input type="url" name="web" placeholder="https://…" /></label>
         <label class="m-field"><span>Description courte <small>(facultatif, 300 caractères au plus)</small></span><textarea name="description" maxlength="300" placeholder="Ex. : sous la halle, entrée par la place de l’église."></textarea></label>
+        ${blocNouveau(edition?.nouveau_jusqu)}
         ${blocPhoto()}
         <div class="m-actions"><button class="m-btn primary" type="submit">${edition?.id ? 'Enregistrer' : 'Ajouter le lieu'}</button>${edition?.id ? '<button class="m-btn" type="button" id="b-annuler">Annuler</button>' : ''}</div>
       </form>
     </details>
     <h2>Lieux ajoutés par la mairie <span class="m-count">${ajouts.length}</span></h2>
-    ${ajouts.length ? `<ul class="m-list m-card">${ajouts.map(l => `<li class="m-item"><div class="t"><span class="m-badge">${esc(catLabel(l.cat))}</span><strong>${esc(l.nom)}</strong><span class="m-small m-muted">${esc(l.adresse || `${l.lat.toFixed(5)}, ${l.lon.toFixed(5)}`)}${l.horaires ? ' · ' + esc(l.horaires) : ''}</span></div>
+    ${ajouts.length ? `<ul class="m-list m-card">${ajouts.map(l => `<li class="m-item"><div class="t"><span class="m-badge">${esc(catLabel(l.cat))}</span>${l.nouveau_jusqu && l.nouveau_jusqu >= auj() ? `<span class="m-badge ok">Nouveau jusqu’au ${fmtDate(l.nouveau_jusqu)}</span>` : ''}<strong>${esc(l.nom)}</strong><span class="m-small m-muted">${esc(l.adresse || `${l.lat.toFixed(5)}, ${l.lon.toFixed(5)}`)}${l.horaires ? ' · ' + esc(l.horaires) : ''}</span></div>
       <div class="m-actions"><button class="m-btn small" data-edit="${l.id}">Modifier<span class="m-sr"> « ${esc(l.nom)} »</span></button><button class="m-btn small danger" data-del="${l.id}">Supprimer<span class="m-sr"> « ${esc(l.nom)} »</span></button></div></li>`).join('')}</ul>` : vide('pin', 'Aucun lieu ajouté pour l’instant. Un marché, une salle, un équipement manque ? Ajoutez-le ci-dessus.')}
     <h2>Lieux issus d'OpenStreetMap et des annuaires publics <span class="m-count">${osm.length}</span></h2>
     <label class="m-field"><span class="m-sr">Filtrer</span><input type="search" id="q-osm" placeholder="Filtrer : mairie, école, pharmacie…" /></label>
@@ -829,13 +830,14 @@ async function vueLieux(vue: HTMLElement, edition?: Lieu) {
   const annuler = $('#b-annuler', vue); if (annuler) annuler.onclick = () => vueLieux(vue)
   champAdresse(vue, f)
   const ph = brancherPhoto(vue, e?.photo ?? '', e?.nom ?? 'ce lieu')
+  const nouveau = brancherNouveau(f)
   f.onsubmit = async ev => {
     ev.preventDefault()
     if (!f.lat.value) { statut('Choisissez une adresse dans les suggestions, ou cliquez sur « Trouver la position ».'); return }
     if (!ph.verifier()) return
     const fd = new FormData(f)
     const body = { ...Object.fromEntries(['nom', 'cat', 'adresse', 'horaires', 'tel', 'web', 'lat', 'lon', 'description'].map(k => [k, String(fd.get(k) ?? '').trim()])),
-      ...ph.champs(String(fd.get('photo_credit') ?? '').trim()) }
+      ...ph.champs(String(fd.get('photo_credit') ?? '').trim()), nouveau_jusqu: nouveau() }
     try {
       await api(`/communes/${commune.slug}/lieux${e?.id ? '/' + e.id : ''}`, { method: e?.id ? 'PUT' : 'POST', body })
       statut(e?.id ? 'Lieu modifié.' : 'Lieu ajouté : visible dans une minute au plus.')
@@ -923,6 +925,20 @@ function brancherPhoto(vue: HTMLElement, initiale: string, nom: string) {
   }
 }
 
+/** Case « nouveau » d'une fiche de lieu : badge et place en tête de la liste des lieux jusqu'à la date choisie (un an au plus). */
+function blocNouveau(jusqu = '') {
+  const actif = !!jusqu && jusqu >= auj()
+  const dans = (j: number) => iso(new Date(Date.now() + j * 864e5))
+  return `<fieldset class="m-nouveau"><legend>Nouveau dans la commune</legend>
+    <label class="m-check"><input type="checkbox" name="nouveau" ${actif ? 'checked' : ''} /> Signaler comme nouveau : commerce, association ou service ouvert récemment</label>
+    <label class="m-field"><span>Jusqu’au <small>(un an au plus ; ensuite le badge disparaît seul)</small></span><input type="date" name="nouveau_jusqu" value="${actif ? jusqu : dans(91)}" min="${auj()}" max="${dans(366)}" ${actif ? '' : 'disabled'} /></label></fieldset>`
+}
+function brancherNouveau(f: HTMLFormElement) {
+  const c = f.elements.namedItem('nouveau') as HTMLInputElement, d = f.elements.namedItem('nouveau_jusqu') as HTMLInputElement
+  c.onchange = () => { d.disabled = !c.checked }
+  return () => (c.checked ? d.value : '')
+}
+
 async function vueCorrection(vue: HTMLElement, p: Osm) {
   fermerCarteLieu()
   const c = p.correction ?? {}
@@ -952,6 +968,7 @@ async function vueCorrection(vue: HTMLElement, p: Osm) {
         </div>
         <label class="m-field"><span>Site <small>(facultatif, https://)</small></span><input type="url" name="web" placeholder="https://…" /></label>
         <label class="m-field"><span>Description courte <small>(facultatif, 300 caractères au plus)</small></span><textarea name="description" maxlength="300" placeholder="Ex. : accueil du public au rez-de-chaussée, parking à l’arrière."></textarea></label>
+        ${blocNouveau(c.nouveau_jusqu)}
         ${blocPhoto()}
         <div class="m-actions"><button class="m-btn primary" type="submit">${ic('check')}Enregistrer</button><button class="m-btn" type="button" id="c-annuler">Annuler</button>${p.correction ? '<button class="m-btn danger" type="button" id="c-retour">Revenir à la fiche d’origine</button>' : ''}</div>
       </form>
@@ -983,6 +1000,7 @@ async function vueCorrection(vue: HTMLElement, p: Osm) {
     } catch { $('#c-pos', vue).textContent = 'Service d’adresses indisponible, réessayez.' }
   }
   const ph = brancherPhoto(vue, v.photo, v.nom)
+  const nouveau = brancherNouveau(f)
   $('#c-annuler', vue).onclick = () => vueLieux(vue)
   const retour = $('#c-retour', vue)
   if (retour) retour.onclick = async () => {
@@ -996,7 +1014,7 @@ async function vueCorrection(vue: HTMLElement, p: Osm) {
     const t = (k: string) => String(fd.get(k) ?? '').trim()
     // horaires d'origine laissés tels quels (affichés en clair) : renvoyés au format d'origine, pour continuer de suivre la source
     const horaires = t('horaires') === horairesClairs(p.horaires) ? p.horaires : t('horaires')
-    const body = { cle: p.cle, nom: t('nom'), cat: t('cat'), lat: pos[1], lon: pos[0], horaires, tel: t('tel'), web: t('web'), description: t('description'), ...ph.champs(t('photo_credit')) }
+    const body = { cle: p.cle, nom: t('nom'), cat: t('cat'), lat: pos[1], lon: pos[0], horaires, tel: t('tel'), web: t('web'), description: t('description'), ...ph.champs(t('photo_credit')), nouveau_jusqu: nouveau() }
     try {
       await api(`/communes/${commune.slug}/corrections`, { body })
       statut(`« ${body.nom} » est corrigé : visible dans une minute au plus.`)

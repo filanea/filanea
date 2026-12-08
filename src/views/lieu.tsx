@@ -1,6 +1,6 @@
 // Fiche d'un lieu de la carte : infos pratiques, ce qui s'y passe, balades qui y passent, arrêts proches, « comment y aller ».
 import { useMemo } from 'preact/hooks'
-import { distance, etatOuverture, hoursLabel, POI_SOURCES, type Evenement, type Network, type Parcours, type Poi, type Pois } from '../net'
+import { distance, estNouveau, etatOuverture, hoursLabel, POI_SOURCES, type Evenement, type Network, type Parcours, type Poi, type Pois } from '../net'
 import { normalize } from '../search'
 import { PoiBadge } from '../poiIcons'
 import { DistanceVous, Header, Icon } from '../ui'
@@ -38,6 +38,7 @@ export function LieuView({ net, poi, pois, evenements, parcours, now, pos, onBac
       <div class="lieu-tete">
         <PoiBadge cat={poi.cat} color={cat?.color} size={40} />
         <span class="lieu-cat">{cat?.label ?? 'Lieu'}</span>
+        {estNouveau(poi, now.date) && <span class="badge nouveau">Nouveau</span>}
       </div>
       {etat && <p class={`lieu-etat ${etat.ouvert ? 'ouvert' : 'ferme'}`}><Icon name="clock" size={18} /><span><strong>{etat.ouvert ? 'Ouvert' : 'Fermé'}</strong>{etat.suite && ` · ${etat.suite}`}</span></p>}
       <DistanceVous pos={pos} lat={poi.lat} lon={poi.lon} />
