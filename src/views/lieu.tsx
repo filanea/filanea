@@ -1,6 +1,6 @@
 // Fiche d'un lieu de la carte : infos pratiques, ce qui s'y passe, balades qui y passent, arrêts proches, « comment y aller ».
 import { useMemo } from 'preact/hooks'
-import { distance, estNouveau, etatOuverture, hoursLabel, POI_SOURCES, type Evenement, type Network, type Parcours, type Poi, type Pois } from '../net'
+import { distance, estNouveau, lieuPrecis, etatOuverture, hoursLabel, POI_SOURCES, type Evenement, type Network, type Parcours, type Poi, type Pois } from '../net'
 import { normalize } from '../search'
 import { PoiBadge } from '../poiIcons'
 import { DistanceVous, Header, Icon } from '../ui'
@@ -12,6 +12,7 @@ type Now = { date: string; sec: number }
 
 /** Un événement a lieu ici : même endroit (moins de 80 m), ou nom du lieu repris dans celui de l'événement à moins d'1 km. */
 export function evenementIci(e: Evenement, p: Poi) {
+  if (!lieuPrecis(e)) return false
   const d = distance(e.lat, e.lon, p.lat, p.lon)
   return d <= 80 || (d <= 1000 && p.name.length > 4 && normalize(e.lieu).includes(normalize(p.name)))
 }

@@ -1,6 +1,6 @@
 // Parcours à pied et à vélo des mairies et balades des sources publiques : liste, fiche, arrêts proches et prochains départs.
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
-import { addDays, distance, fmtHM, type Evenement, type Network, type Parcours, type Poi, type Pois } from '../net'
+import { addDays, distance, fmtHM, lieuPrecis, type Evenement, type Network, type Parcours, type Poi, type Pois } from '../net'
 import { EvtRow } from './evenements'
 import { PoiBadge } from '../poiIcons'
 import { DistanceVous, Header, Icon } from '../ui'
@@ -170,7 +170,7 @@ export function ParcoursView({ net, p, pois, onPoi, now, pos, onBack, onPlace, e
   // à voir : loisirs, culture, sport ; le reste (commerces, services, santé…) est seulement utile, et limité
   const aVoir = lieux.filter(l => l.x.cat === 'loisirs').slice(0, 10)
   const utiles = lieux.filter(l => l.x.cat !== 'loisirs' && l.x.cat !== 'dechets').slice(0, 5)
-  const evts = useMemo(() => evenements.map(e => ({ e, ...auTrace(p, e) })).filter(x => x.d <= 150).slice(0, 4), [evenements, p])
+  const evts = useMemo(() => evenements.filter(lieuPrecis).map(e => ({ e, ...auTrace(p, e) })).filter(x => x.d <= 150).slice(0, 4), [evenements, p])
   // pour rentrer : l'arrêt le plus proche de l'arrivée, et ses départs après l'heure d'arrivée estimée
   const fin = useMemo(() => net.places.map(pl => ({ i: pl.i, d: distance(pl.lat, pl.lon, lat1, lon1) })).filter(s => s.d <= 600).sort((a, b) => a.d - b.d)[0], [net, p])
   const dureeSec = duree(p)

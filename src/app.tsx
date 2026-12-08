@@ -1,7 +1,7 @@
 import { BRAND } from './brand'
 import type { ComponentChildren } from 'preact'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
-import { Fares, Kind, Network, Pois, type Poi, Trip, loadFares, loadNetwork, parisNow, distance, usePois, useParcours, useEvenements, useIdentite, useTravaux, inWindow, type Evenement } from './net'
+import { Fares, Kind, Network, Pois, type Poi, Trip, loadFares, loadNetwork, parisNow, distance, usePois, useParcours, useEvenements, useIdentite, useTravaux, inWindow, lieuPrecis, type Evenement } from './net'
 import type { Journey } from './router'
 import { MapView, type Basemap } from './map'
 import { Icon, RoutePreview } from './ui'
@@ -297,7 +297,7 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
   const openEvenement = (id: string) => {
     const e = evenements.find(x => x.id === id)
     push({ kind: 'evenement', id })
-    if (e) setFocus({ lat: e.lat, lon: e.lon, zoom: 16, key: Date.now() })
+    if (e) setFocus({ lat: e.lat, lon: e.lon, zoom: lieuPrecis(e) ? 16 : 13, key: Date.now() })
     if (snap === 'peek') setSnap('half')
   }
   const openTravaux = (id: string) => {

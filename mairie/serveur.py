@@ -28,6 +28,7 @@ import collections
 import datetime as dt
 import hashlib
 import html
+import ipaddress
 import json
 import math
 import os
@@ -108,6 +109,7 @@ def init_db():
           CREATE TABLE IF NOT EXISTS signalements (ts TEXT, commune TEXT, type TEXT, id TEXT, titre TEXT, source TEXT, texte TEXT, email TEXT);
           CREATE TABLE IF NOT EXISTS journal (ts TEXT, email TEXT, action TEXT, details TEXT);
           CREATE TABLE IF NOT EXISTS identites (commune TEXT PRIMARY KEY, data TEXT, modifie TEXT, auteur TEXT);
+          CREATE TABLE IF NOT EXISTS sources_agenda (commune TEXT PRIMARY KEY, url TEXT, modifie TEXT, auteur TEXT);
         """)
 
 
@@ -243,6 +245,7 @@ def publier(territoire):
         identites = {r["commune"]: json.loads(r["data"]) for r in c.execute(f"SELECT * FROM identites WHERE commune IN ({q})", slugs)}
         travaux = [dict(json.loads(r["data"]), id=r["id"], commune=r["commune"]) for r in c.execute(f"SELECT * FROM travaux WHERE commune IN ({q})", slugs)]
         marches = [dict(json.loads(r["data"]), id=r["id"], commune=r["commune"]) for r in c.execute(f"SELECT * FROM marches WHERE commune IN ({q})", slugs)]
+        sources = {r["commune"]: r["url"] for r in c.execute(f"SELECT commune, url FROM sources_agenda WHERE commune IN ({q})", slugs)}
     # contenus repris des offices de tourisme et d'OpenStreetMap : masqués par la mairie (l'application les retire),
     # ou mis en avant (ajoutés à ses propres listes : en tête dans l'application, dans son encart et son calendrier)
     masques_imports = [{"type": x["type"], "id": x["id"], "commune": x["commune"]} for x in choix if x["choix"] == "masque"]
@@ -304,6 +307,10 @@ def publier(territoire):
                 os.remove(p_)
     ecrire_json(os.path.join(CONTENUS_DIR, territoire, "parcours.json"), {"version": 1, "generated_at": gen, "parcours": parcours})
     ecrire_json(os.path.join(CONTENUS_DIR, territoire, "imports.json"), {"version": 1, "generated_at": gen, "masques": masques_imports})
+    # adresses des agendas des sites des communes : lues par le pipeline (build_agenda.py) à chaque mise à jour des données
+    ecrire_json(os.path.join(CONTENUS_DIR, territoire, "sources-agenda.json"), {"version": 1, "generated_at": gen, "sources": [
+        {"commune": s_, "commune_nom": noms[s_], "commune_ban": communes()[s_].get("commune_osm") or noms[s_], "url": sources[s_]}
+        for s_ in slugs if sources.get(s_)]})
     # identité des communes (logo, couleur) : l'application la reconnaît au nom de la commune, l'encart à son identifiant
     ecrire_json(os.path.join(CONTENUS_DIR, territoire, "identites.json"), {"version": 1, "generated_at": gen, "communes": [
         {"commune": s_, "commune_nom": noms[s_], **{k: v for k, v in identites[s_].items() if v}} for s_ in slugs if s_ in identites]})
@@ -334,9 +341,12 @@ def importes_commune(ctx, choix):
     evts, balades, travaux = importes(ctx["territoire"])
     jour = today().isoformat()
     ch = lambda t, i: choix.get((t, i), "")  # noqa: E731
+    # agenda du site de la mairie : ses événements sont à elle, même hors de la commune ; les autres, selon leur commune
+    a_elle = lambda x: x.get("commune") == ctx.get("slug") if x.get("origine") == "site" else sans_accent(x.get("commune_nom")) == ici  # noqa: E731
     e = [{"id": x["id"], "titre": x.get("titre", ""), "debut": x.get("debut", ""), "fin": x.get("fin", ""), "lieu": x.get("lieu", ""),
-          "cat_label": x.get("cat_label", ""), "source": x.get("source", ""), "lien": x.get("lien", ""), "choix": ch("evenement", x["id"])}
-         for x in evts if sans_accent(x.get("commune_nom")) == ici and x.get("fin", "") >= jour]
+          "cat_label": x.get("cat_label", ""), "source": x.get("source", ""), "lien": x.get("lien", ""), "choix": ch("evenement", x["id"]),
+          "origine": x.get("origine", "datatourisme"), "position": x.get("position", "")}
+         for x in evts if a_elle(x) and x.get("fin", "") >= jour]
     b = [{"id": x["id"], "nom": x.get("nom", ""), "usage": x.get("usage", "pied"), "metres": x.get("metres", 0), "trace": x.get("trace", True) is not False,
           "source": x.get("source", ""), "lien": x.get("lien", "") or (f"https://www.openstreetmap.org/relation/{x['id'][4:]}" if x["id"].startswith("osm-") else ""),
           "choix": ch("balade", x["id"])}
@@ -601,6 +611,49 @@ def valider_icones(i):
 
 EVT_CATEGORIES = {"fete": "Fête et animation", "culture": "Culture et spectacle", "sport": "Sport", "marche": "Marché et brocante",
                   "enfants": "Enfants et familles", "nature": "Nature et balade", "citoyen": "Vie citoyenne", "autre": "Autre"}
+
+
+AGENDA_URL_MAX = 500
+
+
+def valider_adresse_agenda(url):
+    """Adresse de l'agenda du site de la commune : https seulement (webcal:// accepté et converti), sans identifiant,
+    port standard, pas d'adresse privée ou locale. Le pipeline revérifie à chaque lecture (résolution du nom, redirections)."""
+    url = (url or "").strip()
+    if not url:
+        return ""
+    if url.lower().startswith("webcal://"):
+        url = "https://" + url[9:]
+    if len(url) > AGENDA_URL_MAX or re.search(r"[\s<>\"']", url):
+        raise Refus(400, "adresse invalide")
+    locales = os.environ.get("AGENDA_ADRESSES_LOCALES") == "1"  # développement : flux d'essai servi en local
+    u = urllib.parse.urlsplit(url)
+    try:
+        hote, port = (u.hostname or "").rstrip(".").lower(), u.port
+    except ValueError:
+        raise Refus(400, "adresse invalide") from None
+    essai = locales and hote in ("localhost", "127.0.0.1", "::1")
+    if u.scheme != "https" and not (essai and u.scheme == "http"):
+        raise Refus(400, "l’adresse doit commencer par https://")
+    if u.username or u.password or not hote or "." not in hote and not essai:
+        raise Refus(400, "adresse invalide : indiquez l’adresse complète, par exemple https://www.ma-commune.fr/agenda/?ical=1")
+    local = hote == "localhost" or hote.endswith((".localhost", ".local", ".internal", ".lan", ".home", ".arpa"))
+    try:
+        ip = ipaddress.ip_address(hote.strip("[]"))
+        local = local or not ip.is_global
+    except ValueError:
+        pass
+    if (local or port not in (None, 443)) and not essai:
+        raise Refus(400, "adresse refusée : seul un site public est accepté")
+    return urllib.parse.urlunsplit(u._replace(fragment=""))
+
+
+def etat_agenda_site(territoire, slug):
+    """Dernière lecture de l'agenda du site par le pipeline (agenda.json) : statut, date, nombre d'événements, message."""
+    for x in lire_json(os.path.join(DONNEES_DIR, territoire, "agenda.json"), {}).get("sites", []):
+        if x.get("commune") == slug:
+            return {k: x[k] for k in ("url", "statut", "lu_le", "evenements", "message", "recurrences_non_gerees") if k in x}
+    return None
 
 
 def heure(d, k):
@@ -1118,7 +1171,7 @@ def limiter(cle, n, secondes):
 
 # ------------------------------------------------------------------ HTTP
 
-ROUTES = re.compile(r"^/api/mairie/communes/([a-z0-9-]+)/(contexte|messages|lieux|masques|corrections|photos|stats|parcours|trace|evenements|imports|signalements|identite|logo|travaux|marches)(?:/([A-Za-z0-9_-]{6,40}))?$")
+ROUTES = re.compile(r"^/api/mairie/communes/([a-z0-9-]+)/(contexte|messages|lieux|masques|corrections|photos|stats|parcours|trace|evenements|imports|signalements|identite|logo|travaux|marches|agenda-site)(?:/([A-Za-z0-9_-]{6,40}))?$")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1464,6 +1517,22 @@ class Handler(BaseHTTPRequestHandler):
                 fh.write(propre)
             os.replace(os.path.join(dossier, nom_ + ".tmp"), os.path.join(dossier, nom_))
             return self.envoyer(200, {"ok": True, "photo": nom_})
+        if quoi == "agenda-site":
+            if methode == "GET":
+                with db() as c:
+                    r = c.execute("SELECT url, modifie FROM sources_agenda WHERE commune=?", (slug,)).fetchone()
+                return self.envoyer(200, {"url": r["url"] if r else "", "modifie": r["modifie"] if r else "", "etat": etat_agenda_site(t, slug)})
+            if methode == "PUT":
+                url = valider_adresse_agenda(self.corps().get("url"))
+                with LOCK, db() as c:
+                    if url:
+                        c.execute("INSERT INTO sources_agenda VALUES (?,?,?,?) ON CONFLICT(commune) DO UPDATE SET url=excluded.url, modifie=excluded.modifie, auteur=excluded.auteur",
+                                  (slug, url, now, a["email"]))
+                    else:
+                        c.execute("DELETE FROM sources_agenda WHERE commune=?", (slug,))
+                    journal(c, a["email"], "agenda du site " + ("enregistré" if url else "retiré"), f"{slug} {url}")
+                publier(t)
+                return self.envoyer(200, {"ok": True, "url": url})
         if quoi == "identite":
             if methode == "GET":
                 with db() as c:
