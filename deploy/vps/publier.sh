@@ -108,6 +108,7 @@ if [ "$MODE" != "aucun" ]; then
       python3 -I pipeline/build_pois.py "$TRAVAIL/data/$t" --cache .cache
       python3 -I pipeline/build_agenda.py "$TRAVAIL/data/$t" --cache .cache || log "Agenda des offices de tourisme non construit ($t)"
       python3 -I pipeline/build_balades.py "$TRAVAIL/data/$t" --cache .cache || log "Balades des sources publiques non construites ($t)"
+      python3 -I pipeline/build_travaux.py "$TRAVAIL/data/$t" --cache .cache || log "Travaux des arrêtés de circulation non construits ($t)"
     done
     python3 -I pipeline/build_encarts.py "$TRAVAIL/data"
     python3 -I pipeline/build_communes.py "$TRAVAIL/data" --cache .cache

@@ -58,7 +58,7 @@ export function TravauxView({ net, t, now, pos, onBack, onPlace, onGo }: {
       <DistanceVous pos={pos} lat={t.lat} lon={t.lon} />
       {t.texte && <p class="evt-texte">{t.texte}</p>}
       <button class="btn primary evt-go" onClick={() => onGo({ lat: t.lat, lon: t.lon, name: lieu })}><Icon name="route" size={18} /> Comment y aller</button>
-      {t.lien && <p><a href={t.lien} target="_blank" rel="noopener" class="link">Plus d’informations <Icon name="external" size={14} /><span class="sr-only"> (nouvel onglet)</span></a></p>}
+      {t.lien && <p><a href={t.lien} target="_blank" rel="noopener" class="link">{t.source === 'DiaLog' ? 'Voir l’arrêté' : 'Plus d’informations'} <Icon name="external" size={14} /><span class="sr-only"> (nouvel onglet)</span></a></p>}
       {stops.length > 0 && (
         <section>
           <h3 class="section-title"><Icon name="bus" size={16} /> Arrêts près des travaux</h3>
@@ -66,7 +66,9 @@ export function TravauxView({ net, t, now, pos, onBack, onPlace, onGo }: {
           {stops.map(s => <PlaceCard key={s.i} net={net} place={s.i} now={now} dist={s.d} onOpen={onPlace} />)}
         </section>
       )}
-      <p class="muted small">Information publiée par la mairie{t.commune_nom ? ` ${/^[aeiouyhàâéèêëîïôöûü]/i.test(t.commune_nom) ? 'd’' : 'de '}${t.commune_nom}` : ''}. Les dates peuvent changer selon l’avancement du chantier.</p>
+      <p class="muted small">{t.source
+        ? <>Information reprise de {t.source}{t.source_detail ? ` (${t.source_detail})` : ''}.</>
+        : <>Information publiée par la mairie{t.commune_nom ? ` ${/^[aeiouyhàâéèêëîïôöûü]/i.test(t.commune_nom) ? 'd’' : 'de '}${t.commune_nom}` : ''}.</>} Les dates peuvent changer selon l’avancement du chantier.</p>
     </div>
   )
 }

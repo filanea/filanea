@@ -19,7 +19,7 @@ type Correction = { nom?: string; cat?: string; lat?: number; lon?: number; hora
 type Osm = { cle: string; nom: string; cat: string; type: string; lat: number; lon: number; horaires: string; tel: string; web: string; masque: boolean; correction?: Correction | null }
 type Travaux = { id?: string; titre: string; texte: string; gene: string; gene_label?: string; debut: string; fin: string; lat: number; lon: number; adresse: string; lien: string; modifie?: string }
 type Marche = { id?: string; nom: string; jours: number[]; heure_debut: string; heure_fin: string; mois_debut: number | null; mois_fin: number | null; lat: number; lon: number; adresse: string; produits: string; modifie?: string }
-type Importe = { id: string; titre?: string; nom?: string; debut?: string; fin?: string; lieu?: string; cat_label?: string; usage?: string; metres?: number; trace?: boolean; source: string; lien: string; choix: '' | 'masque' | 'avant' }
+type Importe = { id: string; titre?: string; nom?: string; debut?: string; fin?: string; lieu?: string; cat_label?: string; usage?: string; metres?: number; trace?: boolean; gene_label?: string; adresse?: string; source: string; lien: string; choix: '' | 'masque' | 'avant' }
 type Stats = { mois: string; jours: { jour: string; affichages: number }[]; historique: { mois: string; affichages: number; clics: number }[]; formats: [string, number][]; sites: [string, number][]; appareils: [string, number][] }
 
 const app = document.getElementById('m-app')!
@@ -224,40 +224,65 @@ async function vueDessin(vue: HTMLElement) {
 
 const kmImp = (m: number) => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1).replace('.', ',')} km`)
 
-/** Événements ou balades repris des offices de tourisme et d'OpenStreetMap, dans la commune : masquer, mettre en avant, signaler une erreur. */
-async function sectionImports(el: HTMLElement, type: 'evenement' | 'balade') {
+type TypeImporte = 'evenement' | 'balade' | 'travaux'
+const periodeImp = (x: Importe) => (x.debut === x.fin ? fmtDate(x.debut!) : `du ${fmtDate(x.debut!)} au ${fmtDate(x.fin!)}`)
+/** Textes de chaque type de contenu repris ; « avant » : la mairie peut le mettre en avant (les travaux, non : elle publie les siens). */
+const IMPORTS: Record<TypeImporte, { cle: 'evenements' | 'balades' | 'travaux'; h2: string; intro: (nom: string) => string; vide: [string, string]; exemple: string; avant: boolean; detail: (x: Importe) => string }> = {
+  evenement: {
+    cle: 'evenements', h2: 'Repris des offices de tourisme', avant: true,
+    intro: nom => `Ces événements à ${nom} sont repris chaque jour de l’agenda des offices de tourisme (DATAtourisme) et s’affichent dans l’application. Masquez ceux qui ne doivent pas apparaître. « Mettre en avant » en fait un événement de la mairie : il rejoint l’encart « Agenda » de votre site et le calendrier des habitants.`,
+    vide: ['agenda', 'Aucun événement à venir repris des offices de tourisme dans la commune.'],
+    exemple: 'Ex. : la date a changé, l’événement est annulé, le lieu est faux.',
+    detail: x => `${periodeImp(x)}${x.lieu ? ' · ' + x.lieu : ''}`,
+  },
+  balade: {
+    cle: 'balades', h2: 'Balades reprises des offices de tourisme et d’OpenStreetMap', avant: true,
+    intro: nom => `Ces balades, qui partent de ${nom}, viennent des offices de tourisme (DATAtourisme) et des itinéraires balisés d’OpenStreetMap. Masquez celles qui ne doivent pas apparaître. « Mettre en avant » les place avec vos parcours, présentées comme conseillées par la mairie.`,
+    vide: ['trace', 'Aucune balade reprise des offices de tourisme ou d’OpenStreetMap ne part de la commune.'],
+    exemple: 'Ex. : le chemin est fermé, le départ est ailleurs, le balisage a changé.',
+    detail: x => `${x.usage === 'velo' ? 'À vélo' : 'À pied'}${x.trace && x.metres ? ' · ' + kmImp(x.metres) : ' · point de départ seul, sans tracé'}`,
+  },
+  travaux: {
+    cle: 'travaux', h2: 'Repris des arrêtés de circulation', avant: false,
+    intro: nom => `Ces travaux à ${nom} viennent chaque jour des arrêtés de circulation publiés dans DiaLog (base nationale) et, pour les routes nationales, de Bison Futé. Ils s’affichent déjà dans l’application : inutile de les signaler à nouveau. Masquez ceux qui sont faux ou déjà terminés.`,
+    vide: ['chantier', 'Aucun arrêté de circulation en cours ou à venir dans la commune. Si la commune ou l’intercommunalité publie ses arrêtés temporaires dans DiaLog, ils apparaîtront ici sans nouvelle saisie.'],
+    exemple: 'Ex. : le chantier est terminé, les dates ont changé, la rue est fausse.',
+    detail: x => `${x.gene_label ? x.gene_label + ' · ' : ''}${periodeImp(x)}${x.adresse ? ' · ' + x.adresse : ''}`,
+  },
+}
+
+/** Contenus repris des sources publiques (offices de tourisme, OpenStreetMap, arrêtés de circulation), dans la commune :
+ * masquer, mettre en avant, signaler une erreur. */
+async function sectionImports(el: HTMLElement, type: TypeImporte) {
+  const cfg = IMPORTS[type]
   let liste: Importe[]
   try {
-    const d = await api<{ evenements: Importe[]; balades: Importe[] }>(`/communes/${commune.slug}/imports`)
-    liste = type === 'evenement' ? d.evenements : d.balades
+    const d = await api<Record<'evenements' | 'balades' | 'travaux', Importe[] | undefined>>(`/communes/${commune.slug}/imports`)
+    liste = d[cfg.cle] ?? []
   } catch { return }
   if (!el.isConnected) return
-  const evt = type === 'evenement'
-  const titre = (x: Importe) => (evt ? x.titre : x.nom) ?? ''
-  const origine = (x: Importe) => (x.source === 'OpenStreetMap' ? 'OpenStreetMap' : x.source)
-  const detail = (x: Importe) => evt
-    ? `${x.debut === x.fin ? fmtDate(x.debut!) : `du ${fmtDate(x.debut!)} au ${fmtDate(x.fin!)}`}${x.lieu ? ' · ' + x.lieu : ''}`
-    : `${x.usage === 'velo' ? 'À vélo' : 'À pied'}${x.trace && x.metres ? ' · ' + kmImp(x.metres) : ' · point de départ seul, sans tracé'}`
+  // rien de repris des arrêtés : une ligne discrète, pas un second « état vide » sous celui des travaux de la mairie
+  if (!liste.length && type === 'travaux') { el.innerHTML = `<p class="m-small m-muted">${esc(cfg.vide[1])}</p>`; return }
+  const titre = (x: Importe) => (x.titre ?? x.nom) ?? ''
+  const origine = (x: Importe) => x.source
   const etat = (x: Importe) => (x.choix === 'avant' ? '<span class="m-badge ok">Mis en avant</span>' : x.choix === 'masque' ? '<span class="m-badge off">Masqué</span>' : '')
   const sr = (x: Importe) => `<span class="m-sr"> « ${esc(titre(x))} »</span>`
   const boutons = (x: Importe) => x.choix === 'masque'
     ? `<button class="m-btn small" data-choix="" data-id="${esc(x.id)}">Afficher${sr(x)}</button>`
-    : `<button class="m-btn small" data-choix="${x.choix === 'avant' ? '' : 'avant'}" data-id="${esc(x.id)}">${x.choix === 'avant' ? 'Ne plus mettre en avant' : 'Mettre en avant'}${sr(x)}</button>
+    : `${cfg.avant ? `<button class="m-btn small" data-choix="${x.choix === 'avant' ? '' : 'avant'}" data-id="${esc(x.id)}">${x.choix === 'avant' ? 'Ne plus mettre en avant' : 'Mettre en avant'}${sr(x)}</button>` : ''}
        <button class="m-btn small" data-choix="masque" data-id="${esc(x.id)}">Masquer${sr(x)}</button>`
   el.innerHTML = `
-    <h2>${evt ? 'Repris des offices de tourisme' : 'Balades reprises des offices de tourisme et d’OpenStreetMap'} <span class="m-count">${liste.length}</span></h2>
-    <p class="m-intro">${evt
-      ? 'Ces événements à ' + esc(ctx.nom) + ' sont repris chaque jour de l’agenda des offices de tourisme (DATAtourisme) et s’affichent dans l’application. Masquez ceux qui ne doivent pas apparaître. « Mettre en avant » en fait un événement de la mairie : il rejoint l’encart « Agenda » de votre site et le calendrier des habitants.'
-      : 'Ces balades, qui partent de ' + esc(ctx.nom) + ', viennent des offices de tourisme (DATAtourisme) et des itinéraires balisés d’OpenStreetMap. Masquez celles qui ne doivent pas apparaître. « Mettre en avant » les place avec vos parcours, présentées comme conseillées par la mairie.'}</p>
+    <h2>${cfg.h2} <span class="m-count">${liste.length}</span></h2>
+    <p class="m-intro">${esc(cfg.intro(ctx.nom))}</p>
     ${liste.length ? `<ul class="m-list m-card">${liste.map(x => `<li class="m-item${x.choix === 'masque' ? ' off' : ''}"><div class="t">
         <span>${etat(x)}<span class="m-badge">${esc(origine(x))}</span></span><strong>${esc(titre(x))}</strong>
-        <span class="m-small m-muted">${esc(detail(x))}${x.lien ? ` · <a href="${esc(x.lien)}" target="_blank" rel="noopener">voir la source<span class="m-sr"> de « ${esc(titre(x))} » (nouvel onglet)</span></a>` : ''}</span>
+        <span class="m-small m-muted">${esc(cfg.detail(x))}${x.lien ? ` · <a href="${esc(x.lien)}" target="_blank" rel="noopener">${type === 'travaux' && x.source === 'DiaLog' ? 'voir l’arrêté' : 'voir la source'}<span class="m-sr"> de « ${esc(titre(x))} » (nouvel onglet)</span></a>` : ''}</span>
         <form class="m-sig" data-sig-form="${esc(x.id)}" hidden>
-          <label class="m-field"><span>Quelle erreur ? <small>(transmise à ${esc(origine(x))})</small></span><textarea name="texte" maxlength="1000" required placeholder="${evt ? 'Ex. : la date a changé, l’événement est annulé, le lieu est faux.' : 'Ex. : le chemin est fermé, le départ est ailleurs, le balisage a changé.'}"></textarea></label>
+          <label class="m-field"><span>Quelle erreur ? <small>(transmise à ${esc(origine(x))})</small></span><textarea name="texte" maxlength="1000" required placeholder="${cfg.exemple}"></textarea></label>
           <div class="m-actions"><button class="m-btn small primary" type="submit">Envoyer</button><button class="m-btn small" type="button" data-sig-annuler>Annuler</button></div>
         </form></div>
       <div class="m-actions">${boutons(x)}<button class="m-btn small" data-sig="${esc(x.id)}" aria-expanded="false">Signaler une erreur${sr(x)}</button></div></li>`).join('')}</ul>`
-      : vide(evt ? 'agenda' : 'trace', evt ? 'Aucun événement à venir repris des offices de tourisme dans la commune.' : 'Aucune balade reprise des offices de tourisme ou d’OpenStreetMap ne part de la commune.')}`
+      : vide(...cfg.vide)}`
   $$<HTMLButtonElement>('[data-choix]', el).forEach(b => (b.onclick = async () => {
     const x = liste.find(y => y.id === b.dataset.id)!
     const v = b.dataset.choix as Importe['choix']
@@ -606,8 +631,10 @@ async function vueCouches(vue: HTMLElement) {
     <p class="m-intro">Les travaux et les marchés apparaissent sur la carte de l'application, chacun avec sa fiche et l'itinéraire pour s'y rendre. Les travaux disparaissent d'eux-mêmes une fois terminés ; les marchés indiquent s'ils se tiennent en ce moment.</p>
     <div class="m-entete"><h2>Travaux <span class="m-count">${actifs.length}</span></h2><button class="m-btn primary" type="button" id="b-travaux">${ic('plus')}Signaler des travaux</button></div>
     ${actifs.length ? `<ul class="m-list m-card">${actifs.map(itemT).join('')}</ul>` : vide('chantier', 'Aucuns travaux en cours ni à venir. Une route barrée, une circulation alternée ? Signalez-les : ils s’afficheront sur la carte jusqu’à leur dernier jour.')}
+    <div id="m-imports-travaux"></div>
     <div class="m-entete"><h2>Marchés <span class="m-count">${marches.length}</span></h2><button class="m-btn primary" type="button" id="b-marche">${ic('plus')}Ajouter un marché</button></div>
     ${marches.length ? `<ul class="m-list m-card">${marches.map(itemM).join('')}</ul>` : vide('pin', 'Aucun marché pour l’instant. Indiquez ses jours et ses heures : l’application dira aux habitants s’il se tient en ce moment.')}`
+  sectionImports($('#m-imports-travaux', vue), 'travaux')
   $('#b-travaux', vue).onclick = () => formTravaux(vue)
   $('#b-marche', vue).onclick = () => formMarche(vue)
   $$('[data-edit-t]', vue).forEach(b => (b.onclick = () => formTravaux(vue, travaux.find(t => t.id === b.dataset.editT))))
