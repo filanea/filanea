@@ -6,8 +6,10 @@
 #   publier.sh --donnees    met à jour les horaires (téléchargement des flux, tracés, lieux, encarts)
 #   publier.sh --quotidien  tâche du matin : met à jour les données si un flux (hors trains, repris chaque
 #                           semaine) a publié une nouvelle version, si la dernière mise à jour date de 7 jours
-#                           ou si le pipeline a changé ; puis vérifie qu'aucun flux n'expire bientôt
-#                           (e-mail à la première alerte, puis rappels 7 jours et 1 jour avant l'échéance)
+#                           ou si le pipeline a changé ; sinon relit seulement les agendas (offices de tourisme,
+#                           sites des mairies) et les travaux (--contenus) ; puis vérifie qu'aucun flux n'expire
+#                           bientôt (e-mail à la première alerte, puis rappels 7 jours et 1 jour avant l'échéance)
+#   publier.sh --contenus   relit agendas et travaux sur les données en ligne, sans toucher aux horaires
 #   publier.sh --retour     revient aux données de la publication précédente
 #
 # Lancé par systemd (deploy/vps/*.service ; journal : journalctl -u maillage-publication -u maillage-donnees)
@@ -69,8 +71,9 @@ if [ "$MODE" = "--quotidien" ]; then
     log "Mise à jour des données : $raison"
     MODE=--donnees
   else
-    log "Données à jour, rien à publier"
-    MODE=aucun
+    # horaires inchangés : les agendas et les travaux, eux, bougent chaque jour
+    log "Horaires à jour : relecture des agendas et des travaux"
+    MODE=--contenus
   fi
 elif [ "$MODE" = "code" ] && [ "$(cat "$BASE/donnees.pipeline" 2>/dev/null)" != "$pipeline" ]; then
   log "Le pipeline a changé depuis la dernière mise à jour des données : mise à jour complète"
@@ -113,6 +116,15 @@ if [ "$MODE" != "aucun" ]; then
     python3 -I pipeline/build_encarts.py "$TRAVAIL/data"
     python3 -I pipeline/build_communes.py "$TRAVAIL/data" --cache .cache
     arreter_osrm
+  elif [ "$MODE" = "--contenus" ]; then
+    # sans moteur OSRM ni téléchargement des flux : seulement ce qui change d'un jour à l'autre
+    for cfg in pipeline/tenants/*.json; do
+      case "$cfg" in *-corrections.json|*.fares.json) continue ;; esac
+      t=$(basename "$cfg" .json)
+      [ -d "$TRAVAIL/data/$t" ] || continue
+      python3 -I pipeline/build_agenda.py "$TRAVAIL/data/$t" --cache .cache --contenus "$BASE/contenus" || log "Agenda (offices de tourisme, sites des mairies) non relu ($t)"
+      python3 -I pipeline/build_travaux.py "$TRAVAIL/data/$t" --cache .cache || log "Travaux des arrêtés de circulation non relus ($t)"
+    done
   fi
 
   log "Contrôle des données"
@@ -143,6 +155,12 @@ if [ "$MODE" != "aucun" ]; then
       printf '%s\n' "$pipeline" > "$BASE/donnees.pipeline"
       if [ -s "$TRAVAIL/changements.txt" ]; then cp "$TRAVAIL/changements.txt" "$BASE/a-signaler.txt"; fi
       log "Nouvelles données en ligne (précédentes gardées pour « publier.sh --retour »)" ;;
+    --contenus)
+      # même bascule que --donnees, sans changer la date de la dernière mise à jour des horaires ni envoyer d'e-mail
+      rm -rf "$BASE/donnees.prec"
+      [ -d "$BASE/donnees" ] && mv "$BASE/donnees" "$BASE/donnees.prec"
+      mv "$TRAVAIL/data" "$BASE/donnees"
+      log "Agendas et travaux relus et publiés" ;;
     --retour)
       mv "$BASE/donnees" "$BASE/donnees.annulees" && mv "$BASE/donnees.prec" "$BASE/donnees" && mv "$BASE/donnees.annulees" "$BASE/donnees.prec"
       log "Données précédentes remises en ligne" ;;
