@@ -32,13 +32,17 @@ Pour les habitants et les visiteurs :
 - des itinéraires d'une adresse à une autre, calculés dans le navigateur, correspondances et marche comprises ;
 - des fiches de ligne lisibles, à la place des fiches PDF ;
 - les départs en gare, avec le temps réel quand il est publié ;
-- les lieux utiles, les événements à venir et les balades à pied et à vélo ;
-- les messages de la mairie (travaux, arrêt déplacé) sur les arrêts concernés ;
+- les lieux utiles, ouverts ou fermés selon leurs horaires et les jours fériés, points de vente des titres de transport compris ;
+- l'agenda, filtré par période, jour, type ou mot-clé (la carte suit), et chaque événement à ajouter à l'agenda du téléphone ;
+- les balades à pied et à vélo ;
+- les travaux et les marchés sur la carte, y compris les arrêtés de circulation publics ;
+- les messages de la mairie (travaux, arrêt déplacé) sur les arrêts concernés, et ses alertes en tête de chaque rubrique ;
 - ses lieux habituels (domicile, travail, école), gardés sur son propre appareil.
 
 Pour la mairie :
 
-- un espace pour publier messages, événements et balades, et compléter les lieux ;
+- un espace pour publier messages et alertes, événements, balades, travaux et marchés, et compléter les lieux (badge « Nouveau » compris) ;
+- son identité dans l'application : nom, logo, couleur, carte proposée par défaut ;
 - des encarts à coller sur le site de la commune : prochains départs, « comment venir » à un lieu, agenda ;
 - un calendrier des événements auquel les habitants peuvent s'abonner ;
 - des lieux présents dès le départ, repris d'OpenStreetMap et des annuaires publics ;
