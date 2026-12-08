@@ -109,6 +109,8 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
   travaux: Travaux[]; onTravaux: (id: string) => void
 }) {
   const [showTrains, setShowTrains] = useState(false)
+  // alertes des mairies (vigilance, coupure d'eau…) : en tête de toutes les rubriques, le temps de leur publication
+  const alertes = useMessages().filter(m => m.gravite === 'alerte' && m.debut <= now.date)
   const [plusLieux, setPlusLieux] = useState(false)
   const [plusBalades, setPlusBalades] = useState(false)
   // une pastille par numéro de ligne (le GTFS SNCF a plusieurs « routes » pour un même numéro)
@@ -255,6 +257,7 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
         <Icon name="search" /> <span>Lieu, arrêt, événement, adresse…</span>
       </button>
       {pos.simulated && <p class="notice"><Icon name="locate" size={16} /> {pos.reason ?? 'Position simulée'} : départ affiché depuis {pos.at ?? 'le pôle principal du réseau'}.</p>}
+      <MairieMessages messages={alertes} />
       {outOfData && <p class="notice warn">Les données chargées ne couvrent pas la date du jour. Relancez le pipeline (<code>npm run data</code>).</p>}
       <div id="theme-panel">
         {panneau}

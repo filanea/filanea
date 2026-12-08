@@ -327,8 +327,11 @@ export function appliquerCorrection(poi: Poi, c: CorrectionLieu, cats: PoiCatego
 
 export interface MairieMessage {
   id: string; commune: string; commune_nom: string; titre: string; texte: string; debut: string; fin: string
-  gravite: 'info' | 'perturbation'; lignes: string[]; arrets: string[]; lien: string
+  /** alerte : vigilance météo, coupure d'eau, consigne de sécurité ; affichée en tête de l'accueil */
+  gravite: 'info' | 'perturbation' | 'alerte'; lignes: string[]; arrets: string[]; lien: string
 }
+/** Ordre d'urgence des messages : alerte, perturbation, information. */
+export const RANG_GRAVITE: Record<string, number> = { alerte: 0, perturbation: 1, info: 2 }
 /** Correction d'un lieu OpenStreetMap par une mairie : seuls les champs changés (ODbL, ADR-032). */
 export interface CorrectionLieu { commune: string; commune_nom?: string; cle: string; nom?: string; cat?: string; lat?: number; lon?: number
   horaires?: string; tel?: string; web?: string; description?: string; photo?: string; photo_credit?: string }

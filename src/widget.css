@@ -43,6 +43,7 @@ body { font: 16px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'He
 .w-msgs { display: grid; gap: 6px; margin: 0 0 10px; }
 .w-msg { border-left: 4px solid var(--accent, #3348d6); background: #f3f6f6; padding: 6px 10px; border-radius: 6px; font-size: 14px; display: flex; flex-direction: column; gap: 2px; }
 .w-msg.warn { border-left-color: #b45309; background: #fdf1e6; }
+.w-msg.danger { border-left-color: #b91c1c; background: #fdecec; color: #4a0d0d; }
 /* agenda de la commune */
 .w-evts { list-style: none; margin: 0; padding: 0; }
 .w-evt { display: grid; grid-template-columns: 52px 1fr; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }

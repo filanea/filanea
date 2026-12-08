@@ -221,16 +221,17 @@ new ResizeObserver(() => {
 // Messages et lieux publiés par la mairie (espace mairie) : contenus/<territoire>/messages.json, lieux.json
 interface WMessage { commune: string; titre: string; texte: string; debut: string; fin: string; gravite: string; arrets: string[]; lien: string }
 let messages: WMessage[] = []
+const RANG: Record<string, number> = { alerte: 0, perturbation: 1, info: 2 }
 const contenu = (f: string) => fetch(`./contenus/${reseau}/${f}`, { cache: 'no-cache' }).then(r => (r.ok ? r.json() : null)).catch(() => null)
 
 function bannerHtml(data: WData) {
   const today = parisNow().date
   const names = new Set(data.stops.map(s => s.name))
   const active = messages.filter(m => m.debut <= today && m.fin >= today && (m.commune === commune || m.arrets.some(a => names.has(a))))
-    .sort((a, b) => (a.gravite === b.gravite ? 0 : a.gravite === 'perturbation' ? -1 : 1))
+    .sort((a, b) => (RANG[a.gravite] ?? 2) - (RANG[b.gravite] ?? 2))
   if (!active.length) return ''
-  return `<div class="w-msgs" role="status">${active.map(m => `<div class="w-msg${m.gravite === 'perturbation' ? ' warn' : ''}">
-    <strong>${esc(m.titre)}</strong>${format !== 'compact' && m.texte ? `<span>${esc(m.texte)}</span>` : ''}${m.lien && format !== 'compact' ? ` <a class="w-link" href="${esc(m.lien)}" target="_blank" rel="noopener">En savoir plus ↗</a>` : ''}</div>`).join('')}</div>`
+  return `<div class="w-msgs" role="status">${active.map(m => `<div class="w-msg${m.gravite === 'alerte' ? ' danger' : m.gravite === 'perturbation' ? ' warn' : ''}">
+    <strong>${m.gravite === 'alerte' ? 'Alerte · ' : ''}${esc(m.titre)}</strong>${format !== 'compact' && m.texte ? `<span>${esc(m.texte)}</span>` : ''}${m.lien && format !== 'compact' ? ` <a class="w-link" href="${esc(m.lien)}" target="_blank" rel="noopener">En savoir plus ↗</a>` : ''}</div>`).join('')}</div>`
 }
 
 function draw(data: WData) {

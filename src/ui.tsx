@@ -2,7 +2,7 @@
 import { BRAND } from './brand'
 import { createContext, type ComponentChildren } from 'preact'
 import { useContext } from 'preact/hooks'
-import { Network, Route, fmtHM, fmtDay, addDays, parisNow, distance, walkSeconds, type MairieMessage } from './net'
+import { Network, Route, fmtHM, fmtDay, addDays, parisNow, RANG_GRAVITE, distance, walkSeconds, type MairieMessage } from './net'
 import type { BusStatus } from './busRealtime'
 
 const PATHS: Record<string, string> = {
@@ -207,17 +207,17 @@ export function MairieMessages({ messages, title }: { messages: MairieMessage[];
   if (!messages.length) return null
   const today = parisNow().date
   const fmt = (d: string) => new Date(d + 'T12:00:00Z').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'UTC' })
-  const sorted = [...messages].sort((a, b) => (a.debut > today ? 1 : 0) - (b.debut > today ? 1 : 0) || (a.gravite === b.gravite ? a.debut.localeCompare(b.debut) : a.gravite === 'perturbation' ? -1 : 1))
+  const sorted = [...messages].sort((a, b) => (a.debut > today ? 1 : 0) - (b.debut > today ? 1 : 0) || (RANG_GRAVITE[a.gravite] ?? 2) - (RANG_GRAVITE[b.gravite] ?? 2) || a.debut.localeCompare(b.debut))
   return (
     <section class="mairie-msgs" aria-label={title ?? 'Messages des mairies'}>
       {title && <h3 class="section-title">{title}</h3>}
       {sorted.map(m => {
         const upcoming = m.debut > today
         return (
-          <article key={m.id} class={`card static alert-card mairie-msg${m.gravite === 'perturbation' ? ' warn' : ''}`}>
-            <Icon name={m.gravite === 'perturbation' ? 'alert' : 'data'} />
+          <article key={m.id} class={`card static alert-card mairie-msg${m.gravite === 'alerte' ? ' danger' : m.gravite === 'perturbation' ? ' warn' : ''}`}>
+            <Icon name={m.gravite === 'info' ? 'data' : 'alert'} />
             <div>
-              <strong>{m.titre}</strong>
+              <strong>{m.gravite === 'alerte' && <span class="msg-type">Alerte · </span>}{m.titre}</strong>
               {m.texte && <div class="small">{m.texte}</div>}
               <div class="small muted">
                 {upcoming ? `À partir du ${fmt(m.debut)}` : `Jusqu'au ${fmt(m.fin)}`}{m.lignes.length ? ` · ligne${m.lignes.length > 1 ? 's' : ''} ${m.lignes.join(', ')}` : ''} · Mairie {/^[aeiouyhâéèêîôûAEIOUYHÉÈÊÎÔÛ]/.test(m.commune_nom) ? `d'${m.commune_nom}` : `de ${m.commune_nom}`}

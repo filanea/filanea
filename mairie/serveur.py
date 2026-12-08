@@ -392,8 +392,10 @@ def valider_message(d, ctx):
     if dt.date.fromisoformat(fin) > today() + dt.timedelta(days=200):
         raise Refus(400, "durée trop longue : 6 mois au plus (le message peut être prolongé ensuite)")
     gravite = d.get("gravite")
-    if gravite not in ("info", "perturbation"):
+    if gravite not in ("info", "perturbation", "alerte"):
         raise Refus(400, "gravité inconnue")
+    if gravite == "alerte" and dt.date.fromisoformat(fin) > dt.date.fromisoformat(debut) + dt.timedelta(days=30):
+        raise Refus(400, "une alerte dure 31 jours au plus : pour une information durable, choisissez « Information »")
     lignes = [x for x in d.get("lignes", []) if isinstance(x, str)][:20]
     arrets = [x for x in d.get("arrets", []) if isinstance(x, str)][:20]
     if any(x not in ctx["lignes_codes"] for x in lignes):
