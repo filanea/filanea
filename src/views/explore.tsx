@@ -127,11 +127,14 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
   // lieux signalés « nouveaux » par la mairie : en tête de la rubrique, quelle que soit la distance
   const nouveaux = useMemo(() => (pois?.pois ?? []).filter(x => estNouveau(x, now.date) && !poiHidden.includes(x.cat))
     .map(x => ({ x, d: distance(pos.lat, pos.lon, x.lat, x.lon) })).sort((a, b) => a.d - b.d), [pois, poiHidden, pos.lat, pos.lon, now.date])
-  // résumé : une seule fois par catégorie d'abord, pour varier
+  // résumé : une seule fois par catégorie d'abord, pour varier (sans les couches pratiques : parkings, toilettes…)
   const lieuxResume = useMemo(() => {
-    const vus = new Set<string>(), un = procheLieux.filter(l => (vus.has(l.x.type) ? false : (vus.add(l.x.type), true)))
-    return [...un, ...procheLieux.filter(l => !un.includes(l))].slice(0, 3).sort((a, b) => a.d - b.d)
+    const vus = new Set<string>(), sorties = procheLieux.filter(l => !l.x.pratique)
+    const un = sorties.filter(l => (vus.has(l.x.type) ? false : (vus.add(l.x.type), true)))
+    return [...un, ...sorties.filter(l => !un.includes(l))].slice(0, 3).sort((a, b) => a.d - b.d)
   }, [procheLieux])
+  // catégories retirées par l'habitant (les couches pratiques, masquées tant qu'il ne les a pas activées, ne comptent pas)
+  const nbMasquees = poiHidden.filter(c => !pois?.categories.find(k => k.id === c)?.pratique).length
   const balades = useMemo(() => parcours.map(p => ({ p, d: Math.min(...p.coords.map(([lon, lat]) => distance(pos.lat, pos.lon, lat, lon))) })).sort((a, b) => a.d - b.d).map(x => x.p), [parcours, pos.lat, pos.lon])
   const dist = (m: number) => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1).replace('.', ',')} km`)
   const fallback = useMemo(() => (near.length ? [] : nearestPlaces(net, pos.lat, pos.lon, 2, 30000)), [near, pos.lat, pos.lon])
@@ -162,7 +165,7 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
   const jour = new Date(`${now.date}T12:00:00`).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })
   const tete = actif === 'accueil' ? <RubriqueTete icon="locate" titre="Près d’ici" surtitre={jour.charAt(0).toUpperCase() + jour.slice(1)} sous="Départs, sorties et lieux autour de vous" />
     : actif === 'transports' ? <RubriqueTete icon="bus" titre="Transports" sous={`Départs, lignes et gares · ${net.tenant.name}`} />
-    : actif === 'lieux' ? <RubriqueTete icon="pin" titre="Lieux" sous={`${procheLieux.length} lieu${procheLieux.length > 1 ? 'x' : ''} à moins de 1,5 km${poiHidden.length ? ` · ${pluriel(poiHidden.length, 'catégorie')} masquée${poiHidden.length > 1 ? 's' : ''}` : ''}`} />
+    : actif === 'lieux' ? <RubriqueTete icon="pin" titre="Lieux" sous={`${procheLieux.length} lieu${procheLieux.length > 1 ? 'x' : ''} à moins de 1,5 km${nbMasquees ? ` · ${pluriel(nbMasquees, 'catégorie')} masquée${nbMasquees > 1 ? 's' : ''}` : ''}`} />
     : actif === 'agenda' ? <RubriqueTete icon="calendar" titre="Agenda" sous={`${pluriel(evtsTous.length, 'événement')} à venir`} />
     : <RubriqueTete icon="walk" titre="Balades" sous={`${pluriel(balades.length, 'balade')} à pied et à vélo, des plus proches aux plus lointaines`} />
 
@@ -234,11 +237,12 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
         {nouveaux.map(lieuRow)}
       </Bloc>
     )}
-    <Bloc id="lieux-title" icon="pin" titre="Lieux utiles" discret={!nouveaux.length} sous={`À moins de 1,5 km, du plus proche au plus loin${poiHidden.length ? ` · ${poiHidden.length} catégorie${poiHidden.length > 1 ? 's' : ''} masquée${poiHidden.length > 1 ? 's' : ''}` : ''}`}
+    <Bloc id="lieux-title" icon="pin" titre="Lieux utiles" discret={!nouveaux.length} sous={`À moins de 1,5 km, du plus proche au plus loin${nbMasquees ? ` · ${nbMasquees} catégorie${nbMasquees > 1 ? 's' : ''} masquée${nbMasquees > 1 ? 's' : ''}` : ''}`}
       action={<button class="link voir-tout" onClick={onCategories}>Catégories</button>}>
       {(plusLieux ? procheLieux : procheLieux.slice(0, 15)).map(lieuRow)}
       {!procheLieux.length && <p class="muted">Aucun lieu utile à moins de 1,5 km. Cherchez-en un par son nom avec la recherche.</p>}
       {procheLieux.length > 15 && <button class="link evt-plus" onClick={() => setPlusLieux(v => !v)} aria-expanded={plusLieux}>{plusLieux ? 'Voir moins' : `Voir les ${procheLieux.length} lieux`}</button>}
+      {pois?.pois.some(x => x.pratique) && <p class="muted small lieux-pratiques">Défibrillateurs, toilettes, parkings, bornes de recharge… <button class="link" onClick={onCategories}>Choisir les couches pratiques</button></p>}
     </Bloc>
     </>
   )

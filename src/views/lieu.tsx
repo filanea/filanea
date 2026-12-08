@@ -17,9 +17,9 @@ export function evenementIci(e: Evenement, p: Poi) {
   return d <= 80 || (d <= 1000 && p.name.length > 4 && normalize(e.lieu).includes(normalize(p.name)))
 }
 
-/** Lieu de la carte qui correspond au lieu d'un événement, s'il y en a un. */
+/** Lieu de la carte qui correspond au lieu d'un événement, s'il y en a un (jamais un parking ni un défibrillateur voisin). */
 export function lieuDeLEvenement(e: Evenement, pois: Pois | null): Poi | undefined {
-  return (pois?.pois ?? []).filter(p => evenementIci(e, p)).sort((a, b) => distance(e.lat, e.lon, a.lat, a.lon) - distance(e.lat, e.lon, b.lat, b.lon))[0]
+  return (pois?.pois ?? []).filter(p => !p.pratique && evenementIci(e, p)).sort((a, b) => distance(e.lat, e.lon, a.lat, a.lon) - distance(e.lat, e.lon, b.lat, b.lon))[0]
 }
 
 export function LieuView({ net, poi, pois, evenements, parcours, now, pos, onBack, onGo, onPlace, onEvenement, onParcours }: {
@@ -27,7 +27,7 @@ export function LieuView({ net, poi, pois, evenements, parcours, now, pos, onBac
   onBack: () => void; onGo: (p: Poi) => void; onPlace: (i: number) => void; onEvenement: (id: string) => void; onParcours: (id: string) => void
 }) {
   const cat = pois.categories.find(c => c.id === poi.cat)
-  const ici = useMemo(() => evenements.filter(e => evenementIci(e, poi)).slice(0, 5), [evenements, poi])
+  const ici = useMemo(() => (poi.pratique ? [] : evenements.filter(e => evenementIci(e, poi)).slice(0, 5)), [evenements, poi])
   const balades = useMemo(() => parcours.map(p => ({ p, d: auTrace(p, poi).d })).filter(x => x.d <= 150).sort((a, b) => a.d - b.d).slice(0, 3), [parcours, poi])
   const arrets = useMemo(() => net.places.map(p => ({ i: p.i, d: distance(p.lat, p.lon, poi.lat, poi.lon) })).filter(s => s.d <= 500).sort((a, b) => a.d - b.d).slice(0, 3), [net, poi])
   const heures = poi.hours ? hoursLabel(poi.hours) : []
@@ -42,6 +42,7 @@ export function LieuView({ net, poi, pois, evenements, parcours, now, pos, onBac
         {estNouveau(poi, now.date) && <span class="badge nouveau">Nouveau</span>}
       </div>
       {etat && <p class={`lieu-etat ${etat.ouvert ? 'ouvert' : 'ferme'}`}><Icon name="clock" size={18} /><span><strong>{etat.ouvert ? 'Ouvert' : 'Fermé'}</strong>{etat.suite && ` · ${etat.suite}`}</span></p>}
+      {poi.cat === 'defibrillateurs' && <p class="lieu-urgence" role="note"><Icon name="phone" size={18} /><span><strong>Urgence : appelez le <a href="tel:112">112</a>.</strong> Le défibrillateur guide lui-même son utilisation, à voix haute.</span></p>}
       <DistanceVous pos={pos} lat={poi.lat} lon={poi.lon} />
       {poi.desc && <p class="lieu-desc">{poi.desc}</p>}
       <div class="lieu-actions">
@@ -49,10 +50,11 @@ export function LieuView({ net, poi, pois, evenements, parcours, now, pos, onBac
         {poi.phone && <a class="btn" href={`tel:${poi.phone.replace(/[^+\d]/g, '')}`}><Icon name="phone" size={18} /> Appeler</a>}
         {poi.web && <a class="btn" href={poi.web} target="_blank" rel="noopener noreferrer"><Icon name="external" size={18} /> Site<span class="sr-only"> (nouvel onglet)</span></a>}
       </div>
-      {(heures.length > 0 || poi.access) && (
+      {(heures.length > 0 || poi.access || poi.details?.length) && (
         <section aria-labelledby="lieu-infos">
           <h3 class="section-title" id="lieu-infos"><Icon name="clock" size={16} /> Infos pratiques</h3>
           {heures.length > 0 && <ul class="lieu-heures">{heures.map((l, k) => <li key={k}>{l}</li>)}</ul>}
+          {poi.details?.length ? <ul class="lieu-details">{poi.details.map((l, k) => <li key={k}>{l}</li>)}</ul> : null}
           {poi.access === 'yes' && <p class="lieu-acces">Accessible en fauteuil roulant</p>}
           {poi.access === 'limited' && <p class="lieu-acces">Accès en fauteuil limité</p>}
           {poi.access === 'no' && <p class="lieu-acces">Non accessible en fauteuil roulant</p>}

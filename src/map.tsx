@@ -106,6 +106,8 @@ const RASTER_BASEMAPS: Record<Exclude<Basemap, 'plan'>, { tiles: string[]; tileS
 }
 
 const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
+/** Zoom à partir duquel s'affichent les couches pratiques (défibrillateurs, parkings…) : l'échelle d'une rue. */
+const ZOOM_PRATIQUE = 15
 
 /**
  * Chevron « > » blanc cerné de sombre, orienté vers +x : la couche le fait suivre le sens du tracé.
@@ -485,17 +487,19 @@ export function MapView(props: MapProps) {
     })
   }, [props.pois, cleStyleIcones()])
 
-  // catégories de lieux masquées depuis la légende
+  // catégories de lieux masquées depuis la légende ; couches pratiques (parkings, toilettes…) seulement de près et sans nom
+  // affiché (le pictogramme suffit) ; le lieu dont la fiche est ouverte reste toujours visible
+  const pratiques = props.pois?.categories.filter(c => c.pratique).map(c => c.id) ?? []
   useEffect(() => {
     whenReady(() => {
-      const f: any = props.poiHidden.length ? ['!', ['in', ['get', 'cat'], ['literal', props.poiHidden]]] : null
-      map.current!.setFilter('pois', f)
-      map.current!.setFilter('pois-label', f)
+      const visible: any = ['!', ['in', ['get', 'cat'], ['literal', props.poiHidden]]]
+      const pratique: any = ['in', ['get', 'cat'], ['literal', pratiques]]
+      const choisi: any = ['==', ['get', 'i'], props.poiId ?? -1]
+      map.current!.setFilter('pois', ['any', choisi, ['all', visible, ['any', ['!', pratique], ['>=', ['zoom'], ZOOM_PRATIQUE]]]])
+      map.current!.setFilter('pois-label', ['any', choisi, ['all', visible, ['!', pratique]]])
+      map.current!.setFilter('poi-sel', choisi)
     })
-  }, [props.poiHidden.join(',')])
-  useEffect(() => {
-    whenReady(() => map.current!.setFilter('poi-sel', ['==', ['get', 'i'], props.poiId ?? -1]))
-  }, [props.poiId])
+  }, [props.poiHidden.join(','), pratiques.join(','), props.poiId])
 
   // lignes survolées mises en évidence
   useEffect(() => {
