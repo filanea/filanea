@@ -266,7 +266,8 @@ export async function loadFares(): Promise<Fares | null> {
 
 // ------------------------------------------------------------------ lieux utiles (OpenStreetMap, pipeline/build_pois.py)
 
-export interface PoiCategory { id: string; label: string; color: string }
+/** pratique : couche pratique (défibrillateurs, toilettes, parkings…), masquée par défaut et visible seulement de près */
+export interface PoiCategory { id: string; label: string; color: string; pratique?: boolean }
 export interface Poi {
   i: number; name: string; cat: string; type: string; commune: string; lat: number; lon: number
   hours?: string; phone?: string; web?: string; access?: 'yes' | 'limited' | 'no'
@@ -278,6 +279,8 @@ export interface Poi {
   ajout?: boolean
   /** signalé « nouveau » par la mairie jusqu'à cette date incluse (commerce, association, service ouvert récemment) */
   nouveau?: string
+  /** couche pratique (catégorie marquée « pratique ») et ses renseignements OpenStreetMap (places, prises, emplacement…) */
+  pratique?: boolean; details?: string[]
 }
 /** Lieu encore « nouveau » ce jour-là. */
 export const estNouveau = (p: Poi, today: string) => !!p.nouveau && p.nouveau >= today
@@ -299,7 +302,7 @@ export async function loadPois(): Promise<Pois | null> {
     const corr = new Map(extra.corrections.map(c => [c.cle, c]))
     const pois: Poi[] = osm.map((p: any[], i: number) => {
       const [name, cat, type, commune, lat, lon, x] = p
-      const poi: Poi = { i, name, cat, type, commune, lat, lon, hours: x?.h, phone: x?.t, web: x?.w, access: x?.a, src: x?.s }
+      const poi: Poi = { i, name, cat, type, commune, lat, lon, hours: x?.h, phone: x?.t, web: x?.w, access: x?.a, src: x?.s, details: Array.isArray(x?.d) ? x.d : undefined }
       const c = corr.get(cle(p))
       return c ? appliquerCorrection(poi, c, cats) : poi
     })
@@ -309,6 +312,8 @@ export async function loadPois(): Promise<Pois | null> {
         ajout: true, mairie: a.commune_nom || a.commune, desc: a.description || undefined,
         photo: a.photo ? contenusUrl(`photos/${a.photo}`) : undefined, photoCredit: a.photo ? a.photo_credit : undefined, nouveau: a.nouveau_jusqu || undefined })
     }
+    const pratiques = new Set(cats.filter(c => c.pratique).map(c => c.id))
+    for (const p of pois) if (pratiques.has(p.cat)) p.pratique = true
     return { source: d.source, categories: cats, pois }
   } catch { return null }
 }

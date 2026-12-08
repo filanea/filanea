@@ -3,9 +3,12 @@
 complétés par les annuaires publics (pipeline/lieux_publics.py : Service-Public.fr, éducation, FINESS).
 
 Lit <datadir>/network.json (emprise du réseau, arrêts), interroge l'API Overpass et écrit <datadir>/pois.json :
-  {"version": 1, "generated_at", "source", "categories": [{id, label, color}],
-   "pois": [[nom, catégorie, type, commune, lat, lon, {h: horaires, t: tél, w: site, a: fauteuil, s: source publique}], …]}
+  {"version": 1, "generated_at", "source", "categories": [{id, label, color, pratique?}],
+   "pois": [[nom, catégorie, type, commune, lat, lon, {h: horaires, t: tél, w: site, a: fauteuil, s: source publique,
+             d: renseignements des couches pratiques}], …]}
 Ne garde que les lieux à moins de RADIUS_M d'un arrêt du réseau : ce sont des destinations atteignables.
+Couches pratiques (défibrillateurs, toilettes, parkings, vélos, recharge, aires de jeux, points d'apport) : dans un rayon
+plus large (RAYON_PRATIQUE_M), marquées « pratique » ; l'application les masque par défaut.
 
 Usage : python3 -I pipeline/build_pois.py public/data/paysdegex --cache .cache
 Données © contributeurs OpenStreetMap, ODbL ; annuaires publics sous Licence Ouverte.
@@ -44,7 +47,25 @@ CATEGORIES = {
     "dechets": ("Déchetteries", "#6b7280"),
     "transport": ("Aéroports", "#1e3a8a"),
     "titres": ("Titres de transport", "#0e7490"),
+    # couches pratiques : masquées par défaut sur la carte (activées dans la légende), visibles de plus près
+    "defibrillateurs": ("Défibrillateurs", "#15803d"),
+    "toilettes": ("Toilettes publiques", "#4338ca"),
+    "parkings": ("Parkings", "#1d4ed8"),
+    "velos": ("Stationnement vélo", "#4d7c0f"),
+    "recharge": ("Bornes de recharge", "#0f766e"),
+    "jeux": ("Aires de jeux", "#c2410c"),
+    "apport": ("Points d'apport (verre, textile…)", "#854d0e"),
 }
+PRATIQUES = {"defibrillateurs", "toilettes", "parkings", "velos", "recharge", "jeux", "apport"}
+# couches pratiques : gardées dans un rayon plus large (un défibrillateur, des toilettes servent aussi loin d'un arrêt)
+RAYON_PRATIQUE_M = 2500
+# accès qui ne sont pas publics ; « customers » (clientèle) écarté aussi pour les toilettes, parkings et aires de jeux
+ACCES_PRIVES = {"private", "no", "permit", "delivery", "residents", "employees", "staff", "agricultural", "forestry"}
+SANS_CLIENTELE = {"toilettes", "parkings", "jeux"}
+# rayon des doublons (même nom, même catégorie) ; 150 m pour les autres lieux
+DOUBLON_M = {"defibrillateurs": 15, "toilettes": 25, "parkings": 60, "velos": 30, "recharge": 25, "jeux": 30, "apport": 15}
+# stationnement le long de la voie, garages et boxes : trop nombreux et sans intérêt pour s'orienter
+PARKING_EXCLUS = {"street_side", "lane", "on_kerb", "half_on_kerb", "layby", "garage_boxes", "carports", "garages", "sheds"}
 
 # (clé, valeur) OSM → (catégorie, type affiché, nom par défaut si le lieu n'en a pas ; None = nom obligatoire)
 TYPES = {
@@ -77,7 +98,113 @@ TYPES = {
     ("vending", "public_transport_tickets"): ("titres", "Distributeur de titres", "Distributeur de titres"),
     ("shop", "ticket"): ("titres", "Agence, point de vente de titres", None),
     ("tickets:public_transport", "yes"): ("titres", "Vente de titres (commerce)", None),
+    # couches pratiques (le point d'apport est un amenity=recycling sans recycling_type=centre, voir plus bas)
+    ("emergency", "defibrillator"): ("defibrillateurs", "Défibrillateur", "Défibrillateur"),
+    ("amenity", "toilets"): ("toilettes", "Toilettes publiques", "Toilettes publiques"),
+    ("amenity", "parking"): ("parkings", "Parking", "Parking"),
+    ("amenity", "bicycle_parking"): ("velos", "Stationnement vélo", "Stationnement vélo"),
+    ("amenity", "charging_station"): ("recharge", "Borne de recharge", "Borne de recharge"),
+    ("leisure", "playground"): ("jeux", "Aire de jeux", "Aire de jeux"),
 }
+# ce que reçoit un point d'apport (recycling:<clé>=yes) : libellés courts, dans cet ordre
+APPORTS = [("glass_bottles", "verre"), ("glass", "verre"), ("clothes", "textile"), ("shoes", "textile"), ("paper", "papier"),
+           ("cardboard", "papier"), ("plastic_packaging", "emballages"), ("plastic", "emballages"), ("cans", "emballages"),
+           ("batteries", "piles"), ("organic", "biodéchets"), ("food_waste", "biodéchets"), ("green_waste", "déchets verts"),
+           ("cooking_oil", "huile de cuisine"), ("books", "livres")]
+# prises des bornes de recharge (socket:<clé>)
+PRISES = [("type2_combo", "Combo CCS"), ("chademo", "CHAdeMO"), ("type2", "Type 2"), ("type2_cable", "Type 2 (câble attaché)"),
+          ("type3c", "Type 3c"), ("typee", "domestique (E)"), ("schuko", "domestique (Schuko)"), ("type1", "Type 1")]
+VELO_TYPES = {"stands": "Arceaux", "wall_loops": "Pince-roues", "rack": "Râtelier", "shed": "Abri", "building": "Local vélos",
+              "lockers": "Consignes individuelles", "two-tier": "Râtelier à deux niveaux", "bollard": "Potelets"}
+
+
+def nombre(v):
+    """Nombre entier d'une valeur OSM (« 12 », « 12;4 » → 12), sinon None."""
+    m = re.match(r"\s*(\d{1,5})\s*$", v or "")
+    return int(m.group(1)) if m else None
+
+
+def payant(tags):
+    return {"yes": "Payant", "no": "Gratuit"}.get(tags.get("fee", ""))
+
+
+def details(cat, tags):
+    """Renseignements utiles d'un élément des couches pratiques, tels que donnés par OpenStreetMap (rien n'est déduit)."""
+    d = []
+    if cat == "defibrillateurs":
+        ou = tags.get("defibrillator:location:fr") or tags.get("defibrillator:location")
+        if ou:
+            d.append(f"Emplacement : {ou[:1].upper()}{ou[1:160]}")
+        if tags.get("indoor") == "yes":
+            d.append("À l'intérieur du bâtiment : accessible aux heures d'ouverture")
+        elif tags.get("indoor") == "no":
+            d.append("À l'extérieur")
+        if tags.get("access") == "customers":
+            d.append("Dans un établissement : accessible pendant ses heures d'ouverture")
+    elif cat == "toilettes":
+        d += [x for x in (payant(tags),) if x]
+        if tags.get("changing_table") == "yes":
+            d.append("Table à langer")
+        if tags.get("drinking_water") == "yes":
+            d.append("Point d'eau potable")
+    elif cat == "parkings":
+        if tags.get("park_ride") not in (None, "no") or tags.get("parking") == "park_and_ride":
+            d.append("Parking relais : se garer et continuer en transports en commun")
+        genre = {"multi-storey": "Parking à étages", "underground": "Parking souterrain", "rooftop": "Parking sur le toit"}.get(tags.get("parking", ""))
+        if genre:
+            d.append(genre)
+        n, h = nombre(tags.get("capacity")), tags.get("capacity:disabled", "")
+        if n:
+            d.append(f"{n} place{'s' if n > 1 else ''}")
+        if nombre(h):
+            d.append(f"{nombre(h)} place{'s' if nombre(h) > 1 else ''} pour personnes handicapées")
+        elif h == "yes":
+            d.append("Places pour personnes handicapées")
+        d += [x for x in (payant(tags),) if x]
+        if tags.get("access") == "customers":
+            d.append("Réservé à la clientèle")
+    elif cat == "velos":
+        if VELO_TYPES.get(tags.get("bicycle_parking", "")):
+            d.append(VELO_TYPES[tags["bicycle_parking"]])
+        n = nombre(tags.get("capacity"))
+        if n:
+            d.append(f"{n} place{'s' if n > 1 else ''}")
+        if tags.get("covered") == "yes":
+            d.append("Abrité")
+        d += [x for x in (payant(tags),) if x]
+    elif cat == "recharge":
+        prises = [(lib, tags.get(f"socket:{k}")) for k, lib in PRISES if tags.get(f"socket:{k}") not in (None, "no", "0")]
+        if prises:
+            d.append("Prises : " + ", ".join(f"{lib} ({nombre(v)})" if nombre(v) else lib for lib, v in prises))
+        n = nombre(tags.get("capacity"))
+        if n:
+            d.append(f"{n} point{'s' if n > 1 else ''} de charge")
+        if tags.get("network") or tags.get("operator"):
+            d.append(f"Réseau : {(tags.get('network') or tags.get('operator'))[:60]}")
+        d += [x for x in (payant(tags),) if x]
+        if tags.get("access") == "customers":
+            d.append("Réservé à la clientèle")
+    elif cat == "jeux":
+        a, b = nombre(tags.get("min_age")), nombre(tags.get("max_age"))
+        if a is not None and b:
+            d.append(f"De {a} à {b} ans")
+        elif b:
+            d.append(f"Jusqu'à {b} ans")
+        elif a:
+            d.append(f"À partir de {a} ans")
+    elif cat == "apport":
+        recu = apports(tags)
+        if recu:
+            d.append("Reçoit : " + ", ".join(recu))
+    return d
+
+
+def apports(tags):
+    out = []
+    for k, lib in APPORTS:
+        if tags.get(f"recycling:{k}") == "yes" and lib not in out:
+            out.append(lib)
+    return out
 # un shop=ticket vend aussi des places de spectacle : gardé s'il vend des titres de transport
 AGENCE_TRANSPORT = re.compile(r"(?i)agence|boutique|mobilit|bus|tram|car\b|gare|sncf|ter\b|tpg|transport|réseau|reseau")
 
@@ -182,6 +309,46 @@ def osm_communes(points, bbox, cache_dir, tenant):
     return out
 
 
+def lieu_osm(tags, la, lo, cat, label, default, skipped):
+    """Nom, catégorie et type affichés d'un objet OSM, ou None s'il n'a pas sa place sur la carte."""
+    acces = tags.get("access", "")
+    if acces in ACCES_PRIVES or (acces == "customers" and cat in SANS_CLIENTELE) or "disused" in tags.get("lifecycle", ""):
+        skipped["privé"] += 1
+        return None
+    if cat == "dechets" and tags.get("recycling_type") != "centre":
+        # conteneurs : couche des points d'apport ; leur nom dit ce qu'ils reçoivent
+        recu = apports(tags)
+        cat, label, default = "apport", "Point d'apport", "Point d'apport" + (f" : {', '.join(recu)}" if recu else "")
+    if cat == "transport" and not tags.get("iata"):
+        return None
+    if cat == "parkings" and (tags.get("parking") in PARKING_EXCLUS or tags.get("parking_space")):
+        skipped["stationnement en voirie"] += 1
+        return None
+    if cat == "parkings" and (tags.get("park_ride") not in (None, "no") or tags.get("parking") == "park_and_ride"):
+        label = default = "Parking relais"
+    if (tags.get("shop") == "ticket" and tags.get("tickets:public_transport") != "yes" and tags.get("tickets:railway") != "yes"
+            and not AGENCE_TRANSPORT.search(" ".join(tags.get(k, "") for k in ("name", "operator", "network", "brand")))):
+        return None
+    if cat == "titres" and tags.get("vending") == "public_transport_tickets":
+        # distributeur : nom de l'exploitant ou du réseau quand il est connu (« Distributeur de titres TPG »)
+        qui = tags.get("network") or tags.get("operator") or ""
+        default = f"{default} {qui}".strip()[:90]
+    name = tags.get("name:fr") or tags.get("name") or default
+    if cat == "defibrillateurs":
+        # « DAE salle des fêtes », ou le nom du bâtiment qui le porte : « Défibrillateur, salle des fêtes »
+        ou = re.sub(r"(?i)^\s*(dae|aed|d[ée]fibrillateur)\b[\s:–-]*", "", tags.get("name:fr") or tags.get("name") or "").strip()
+        name = f"Défibrillateur, {ou[:70]}" if ou else default
+    if not name:
+        skipped["sans nom"] += 1
+        return None
+    if name == default and cat == "services" and tags.get("addr:city"):
+        name = f"{default} de {tags['addr:city']}"
+    # centre de formation saisi comme école (« CFA de la Lombardière ») : c'est une formation
+    if label == "École, collège, lycée" and re.search(r"\b(CFA|formation)\b", name, re.I):
+        label = "Formation"
+    return name, cat, label
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("datadir")
@@ -226,8 +393,8 @@ def main():
                         best, bd = i, d
         return best, bd
 
-    out, seen = [], []
-    skipped = {"sans nom": 0, "loin du réseau": 0, "privé": 0, "doublon": 0}
+    out, seen = [], {}
+    skipped = {"sans nom": 0, "loin du réseau": 0, "privé": 0, "doublon": 0, "stationnement en voirie": 0}
     for el in data["elements"]:
         tags = el.get("tags", {})
         la = el.get("lat", el.get("center", {}).get("lat"))
@@ -237,52 +404,45 @@ def main():
         typ = next((TYPES[(k, tags[k])] for k in keys if (k, tags.get(k)) in TYPES), None)
         if not typ:
             continue
-        cat, label, default = typ
-        if tags.get("access") in ("private", "no") or "disused" in tags.get("lifecycle", ""):
-            skipped["privé"] += 1
-            continue
-        if cat == "dechets" and tags.get("recycling_type") != "centre":
-            continue
-        if cat == "transport" and not tags.get("iata"):
-            continue
-        if (tags.get("shop") == "ticket" and tags.get("tickets:public_transport") != "yes" and tags.get("tickets:railway") != "yes"
-                and not AGENCE_TRANSPORT.search(" ".join(tags.get(k, "") for k in ("name", "operator", "network", "brand")))):
-            continue
-        if cat == "titres" and tags.get("vending") == "public_transport_tickets":
-            # distributeur : nom de l'exploitant ou du réseau quand il est connu (« Distributeur de titres TPG »)
-            qui = tags.get("network") or tags.get("operator") or ""
-            default = f"{default} {qui}".strip()[:90]
-        name = tags.get("name:fr") or tags.get("name") or default
-        if not name:
-            skipped["sans nom"] += 1
-            continue
-        if name == default and cat == "services" and tags.get("addr:city"):
-            name = f"{default} de {tags['addr:city']}"
-        pi, d = nearest(la, lo)
-        if pi is None or d > RADIUS_M:
-            skipped["loin du réseau"] += 1
-            continue
-        # même nom, même catégorie, à moins de 150 m : un seul lieu (point et bâtiment saisis tous les deux)
-        if any(s[0] == name and s[1] == cat and haversine(la, lo, s[2], s[3]) < 150 for s in seen):
-            skipped["doublon"] += 1
-            continue
-        seen.append((name, cat, la, lo))
-        stop_name = places[pi][0]
-        commune = stop_name.split(",")[0].strip() if "," in stop_name else (tags.get("addr:city") or "")
-        extra = {}
-        if tags.get("opening_hours"):
-            extra["h"] = tags["opening_hours"][:200]
-        if tags.get("phone") or tags.get("contact:phone"):
-            extra["t"] = (tags.get("phone") or tags.get("contact:phone"))[:40]
-        web = tags.get("website") or tags.get("contact:website")
-        if web and web.startswith(("http://", "https://")):
-            extra["w"] = web[:200]
-        # centre de formation saisi comme école (« CFA de la Lombardière ») : c'est une formation
-        if label == "École, collège, lycée" and re.search(r"\b(CFA|formation)\b", name, re.I):
-            label = "Formation"
-        if tags.get("wheelchair") in ("yes", "limited", "no"):
-            extra["a"] = tags["wheelchair"]
-        out.append([name, cat, label, commune, round(la, 6), round(lo, 6), extra])
+        types = [typ]
+        # défibrillateur décrit sur le bâtiment qui l'abrite (mairie, pharmacie) : le lieu, et aussi le défibrillateur
+        if tags.get("emergency") == "defibrillator" and typ[0] != "defibrillateurs":
+            types.append(TYPES[("emergency", "defibrillator")])
+        for cat, label, default in types:
+            ligne = lieu_osm(tags, la, lo, cat, label, default, skipped)
+            if not ligne:
+                continue
+            name, cat, label = ligne
+            pi, d = nearest(la, lo)
+            if pi is None or d > (RAYON_PRATIQUE_M if cat in PRATIQUES else RADIUS_M):
+                skipped["loin du réseau"] += 1
+                continue
+            # même nom, même catégorie, tout près : un seul lieu (point et bâtiment saisis tous les deux). Couches pratiques :
+            # quelques dizaines de mètres seulement (deux défibrillateurs voisins sont deux défibrillateurs)
+            r = DOUBLON_M.get(cat, 150)
+            gi, gj = int(la / 0.002), int(lo / 0.002)
+            proches = [q for di in (-1, 0, 1) for dj in (-1, 0, 1) for q in seen.get((name, cat, gi + di, gj + dj), ())]
+            if any(haversine(la, lo, q[0], q[1]) < r for q in proches):
+                skipped["doublon"] += 1
+                continue
+            seen.setdefault((name, cat, gi, gj), []).append((la, lo))
+            stop_name = places[pi][0]
+            commune = stop_name.split(",")[0].strip() if "," in stop_name else (tags.get("addr:city") or "")
+            extra = {}
+            if tags.get("opening_hours"):
+                extra["h"] = tags["opening_hours"][:200]
+            if cat != "defibrillateurs" and (tags.get("phone") or tags.get("contact:phone")):
+                extra["t"] = (tags.get("phone") or tags.get("contact:phone"))[:40]
+            web = tags.get("website") or tags.get("contact:website")
+            if web and web.startswith(("http://", "https://")) and cat != "defibrillateurs":
+                extra["w"] = web[:200]
+            if tags.get("wheelchair") in ("yes", "limited", "no"):
+                extra["a"] = tags["wheelchair"]
+            if cat in PRATIQUES:
+                d = details(cat, tags)
+                if d:
+                    extra["d"] = d
+            out.append([name, cat, label, commune, round(la, 6), round(lo, 6), extra])
 
     # annuaires publics : un lieu déjà présent dans OSM (même type, tout près) garde son nom et sa position
     # (clés de masquage des mairies, lieux nommés dans les encarts) et reçoit les horaires, le téléphone et le site
@@ -380,6 +540,8 @@ def main():
     precises = 0
     for p in out:
         generique = " ".join(re.findall(r"[a-z0-9]+", sans_accent(p[0]))) in GENERIQUE
+        if p[1] in PRATIQUES:
+            continue  # « Parking », « Toilettes publiques » : le type et la commune s'affichent déjà sous le nom
         if p[3] and (generique or (p[1] != "commerces" and len(communes_par_nom[p[0]]) > 1)) and sans_accent(p[3]) not in sans_accent(p[0]):
             p[6]["n"] = p[0]  # nom d'origine : clé des lieux masqués par les mairies
             p[0] = f"{p[0]}, {p[3]}"
@@ -393,7 +555,8 @@ def main():
         "source": " · ".join(["© contributeurs OpenStreetMap (ODbL)"] + [SOURCES[s] for s in sorted(sources_vues)]),
         # toutes les catégories : la mairie peut ajouter un lieu d'une catégorie encore vide (tabac qui vend des titres) ;
         # l'application n'affiche dans sa légende que celles qui ont des lieux
-        "categories": [{"id": k, "label": v[0], "color": v[1]} for k, v in CATEGORIES.items()],
+        # couches pratiques marquées : l'application les masque par défaut et ne les montre que de près
+        "categories": [{"id": k, "label": v[0], "color": v[1], **({"pratique": True} if k in PRATIQUES else {})} for k, v in CATEGORIES.items()],
         "pois": out,
     }
     path = os.path.join(args.datadir, "pois.json")

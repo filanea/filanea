@@ -166,7 +166,7 @@ export function ParcoursView({ net, p, pois, onPoi, now, pos, onBack, onPlace, e
     const { d, at } = auTrace(p, pl)
     return { i: pl.i, d, at, e: Math.min(distance(pl.lat, pl.lon, lat0, lon0), distance(pl.lat, pl.lon, lat1, lon1)) }
   }).filter(s => s.d <= (sansTrace ? 600 : 250)).sort((s, t) => s.e - t.e).slice(0, 4).sort((s, t) => s.at - t.at), [net, p])
-  const lieux = useMemo(() => (pois?.pois ?? []).map(x => ({ x, ...auTrace(p, x) })).filter(l => l.d <= 90).sort((a, b) => a.at - b.at), [pois, p])
+  const lieux = useMemo(() => (pois?.pois ?? []).filter(x => !x.pratique).map(x => ({ x, ...auTrace(p, x) })).filter(l => l.d <= 90).sort((a, b) => a.at - b.at), [pois, p])
   // à voir : loisirs, culture, sport ; le reste (commerces, services, santé…) est seulement utile, et limité
   const aVoir = lieux.filter(l => l.x.cat === 'loisirs').slice(0, 10)
   const utiles = lieux.filter(l => l.x.cat !== 'loisirs' && l.x.cat !== 'dechets').slice(0, 5)

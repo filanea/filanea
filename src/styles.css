@@ -277,6 +277,10 @@ input:focus, select:focus { border-color: var(--brand); outline: none; backgroun
 .lieu-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
 .lieu-heures { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; font-variant-numeric: tabular-nums; }
 .lieu-acces { margin: 4px 0 0; }
+.lieu-details { margin: 0 0 8px; padding-left: 1.2em; display: grid; gap: 4px; }
+.lieu-urgence { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 10px 12px; border-radius: 10px; background: #fef2f2; color: #7f1d1d; font-size: 14.5px; line-height: 1.4; }
+.lieu-urgence > svg { flex: none; margin-top: 1px; }
+.lieu-urgence a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 .evt-lieu-lien { font: inherit; text-align: left; }
 .map-chip .swatch-tad { border-radius: 2px; }
 .shell.desktop .map-filters { left: var(--pg); right: auto; top: 14px; }
@@ -506,6 +510,12 @@ table.quality td { padding: 5px 4px; border-bottom: 1px solid var(--line); }
 .poi-legend-label { flex: 1; font-size: 14px; }
 .poi-legend-n { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .poi-legend-check { width: 16px; color: var(--brand); display: inline-flex; }
+/* légende longue (couches pratiques) : défile dans la hauteur de l'écran, au-dessus de la feuille et de la barre d'onglets */
+.poi-legend { max-height: calc(100dvh - max(12px, env(safe-area-inset-top)) - 100px - 96px); overflow-y: auto; overscroll-behavior: contain; }
+.shell.desktop .poi-legend { max-height: calc(100dvh - 62px - 16px); }
+.poi-legend-groupe { margin: 10px 6px 4px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 13px; font-weight: 700; }
+.poi-legend-groupe span { display: block; font-weight: 400; font-size: 12px; color: var(--muted); }
+.lieux-pratiques { margin: 10px 0 0; }
 /* schéma de ligne (fiche ligne) */
 .scheme { margin: 4px 0 12px; }
 .scheme summary { flex-wrap: wrap; padding: 8px 0; }

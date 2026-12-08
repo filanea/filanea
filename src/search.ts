@@ -69,7 +69,9 @@ export function searchPois(pois: Pois | null, q: string, near?: { lat: number; l
     const n = canon(p.name), autres = ` ${canon(`${p.type} ${p.commune}`)}`
     if (!words.every(w => n.includes(w) || autres.includes(` ${w}`))) continue
     const d = near ? distance(near.lat, near.lon, p.lat, p.lon) : 0
-    const score = (n.startsWith(nq) ? 0 : words.every(w => n.includes(w)) ? 0.5 : 1) + d / 10000
+    // couches pratiques (« Parking de la mairie ») après les lieux, sauf si on les cherche (« parking », « toilettes »)
+    const pratique = p.pratique && !words.some(w => ` ${canon(p.type)}`.includes(` ${w}`)) ? 1 : 0
+    const score = (n.startsWith(nq) ? 0 : words.every(w => n.includes(w)) ? 0.5 : 1) + pratique + d / 10000
     out.push({ kind: 'poi', label: p.name, detail: `${p.type} · ${p.commune}`, lat: p.lat, lon: p.lon, id: p.i, color: color.get(p.cat), cat: p.cat, score })
   }
   return out.sort((a, b) => a.score - b.score).slice(0, limit)

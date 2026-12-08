@@ -1,7 +1,7 @@
 import { BRAND } from './brand'
 import type { ComponentChildren } from 'preact'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
-import { Fares, Kind, Network, Pois, type Poi, Trip, loadFares, loadNetwork, parisNow, distance, usePois, useParcours, useEvenements, useIdentite, useTravaux, inWindow, type Evenement } from './net'
+import { Fares, Kind, Network, Pois, type Poi, type PoiCategory, Trip, loadFares, loadNetwork, parisNow, distance, usePois, useParcours, useEvenements, useIdentite, useTravaux, inWindow, type Evenement } from './net'
 import type { Journey } from './router'
 import { MapView, type Basemap } from './map'
 import { Icon, RoutePreview } from './ui'
@@ -239,6 +239,19 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
     try { const v = JSON.parse(localStorage.getItem(POI_HIDDEN_KEY) || '[]'); return Array.isArray(v) ? v : [] } catch { return [] }
   })
   const setPoiHidden = (v: string[]) => { setPoiHiddenState(v); try { localStorage.setItem(POI_HIDDEN_KEY, JSON.stringify(v)) } catch { /* stockage indisponible */ } }
+  // couches pratiques (défibrillateurs, toilettes, parkings…) : masquées tant que l'habitant ne les a pas activées
+  const POI_PRATIQUES_KEY = storageKey('poi-pratiques')
+  const [pratiquesOn, setPratiquesOnState] = useState<string[]>(() => {
+    try { const v = JSON.parse(localStorage.getItem(POI_PRATIQUES_KEY) || '[]'); return Array.isArray(v) ? v : [] } catch { return [] }
+  })
+  const setPratiquesOn = (v: string[]) => { setPratiquesOnState(v); try { localStorage.setItem(POI_PRATIQUES_KEY, JSON.stringify(v)) } catch { /* stockage indisponible */ } }
+  /** Catégories absentes de la carte et des listes : retirées par l'habitant, ou couches pratiques non activées. */
+  const poiMasquees = useMemo(() => (pois?.categories ?? []).filter(c => (c.pratique ? !pratiquesOn.includes(c.id) : poiHidden.includes(c.id))).map(c => c.id),
+    [pois, poiHidden.join(','), pratiquesOn.join(',')])
+  const basculerCategorie = (c: PoiCategory) => {
+    if (c.pratique) setPratiquesOn(pratiquesOn.includes(c.id) ? pratiquesOn.filter(x => x !== c.id) : [...pratiquesOn, c.id])
+    else setPoiHidden(poiHidden.includes(c.id) ? poiHidden.filter(x => x !== c.id) : [...poiHidden, c.id])
+  }
   // fond de carte : le choix fait sur l'appareil, sinon celui que propose la commune
   const [basemapChoix, setBasemapState] = useState<Basemap | null>(() => {
     try { const v = localStorage.getItem('maillage:basemap'); if (v === 'plan' || v === 'satellite' || v === 'velo') return v } catch { /* stockage indisponible */ }
@@ -418,7 +431,7 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
     else if (recherche != null) content = <Recherche net={net} pois={pois} evenements={evenements} parcours={parcours} today={now.date} near={pos} q={recherche} setQ={setRecherche}
       onClose={() => { setRecherche(null); setSnap('half'); requestAnimationFrame(() => document.querySelector<HTMLElement>('.search-pill')?.focus()) }} onPlace={openPlace} onRoute={openRoute} onPoi={openPoi} onEvenement={openEvenement} onParcours={openParcours} onAdresse={goLocation} />
     else content = <Explore net={net} now={now} pos={pos} fav={fav} onPlace={openPlace} onRoute={openRoute} onSearch={() => { setRecherche(''); setSnap('full') }}
-      onGoLocation={goLocation} onManageLocations={manageLocations} parcours={parcours} onParcours={openParcours} evenements={evtsPeriode} evtsTous={evenements} filtre={filtreAgenda} setFiltre={setFiltreAgenda} onEvenement={openEvenement} pois={pois} poiHidden={poiHidden} onPoi={openPoi}
+      onGoLocation={goLocation} onManageLocations={manageLocations} parcours={parcours} onParcours={openParcours} evenements={evtsPeriode} evtsTous={evenements} filtre={filtreAgenda} setFiltre={setFiltreAgenda} onEvenement={openEvenement} pois={pois} poiHidden={poiMasquees} onPoi={openPoi}
       onCategories={() => { setMenu('lieux'); setBasemapOpen(false) }} theme={theme} setTheme={setTheme} usageBalade={usageBalade} setUsageBalade={setUsageBalade} travaux={travaux} onTravaux={openTravaux} />
   } else if (tab === 'trip') content = <TripView net={net} now={now} pos={pos} state={trip} setState={setTrip} fares={fares} saved={fav.locations} onManageLocations={manageLocations} />
   else if (tab === 'alerts') content = <AlertsView net={net} />
@@ -452,7 +465,7 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
       <MapView net={net} start={commune ? [commune.lon, commune.lat] : undefined} basemap={basemap} ambiance={ambiance} couleur={couleur} onReady={() => setMapReady(true)} user={pos} highlightRoute={highlightRoute} previewRoute={previewRoute} journey={journey} focus={focus} padding={padding} onPlace={openPlace} onRoute={openRoute} kinds={kinds}
         parcours={themeOn && theme === 'balades' && usageBalade !== 'tout' ? parcours.filter(p => p.usage === usageBalade || p.usage === 'mixte' || (detail?.kind === 'parcours' && p.id === detail.id)) : parcours} parcoursId={tab === 'explore' && detail?.kind === 'parcours' ? detail.id : null} onParcours={openParcours}
         salles={salleSel && !sallesPeriode.some(x => x.cle === salleSel) ? [...sallesPeriode, ...toutesSalles.filter(x => x.cle === salleSel)] : sallesPeriode} salleSel={salleSel} onSalle={openSalle}
-        pois={pois} poiHidden={poiHidden} onPoi={openPoi} poiId={tab === 'explore' && detail?.kind === 'poi' ? detail.id : null}
+        pois={pois} poiHidden={poiMasquees} onPoi={openPoi} poiId={tab === 'explore' && detail?.kind === 'poi' ? detail.id : null}
         travaux={travaux} travauxId={tab === 'explore' && detail?.kind === 'travaux' ? detail.id : null} onTravaux={openTravaux} />
       {previewRoute != null && previewRoute !== highlightRoute && <RoutePreviewCard net={net} route={previewRoute} now={now} />}
       <header class="top-zone">
@@ -460,7 +473,7 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
         menu={menu} onMenu={m => { setMenu(m); setBasemapOpen(false) }} />
       {menu === 'lieux' && pois && (
         <PoiLegend pois={pois} shown={kinds.includes('lieux')} onShown={() => toggleKind('lieux')}
-          hidden={poiHidden} setHidden={setPoiHidden} onClose={() => setMenu(null)} />
+          masquees={poiMasquees} basculer={basculerCategorie} onClose={() => setMenu(null)} />
       )}
       {menu === 'transports' && <TransportLegend net={net} kinds={kinds} toggle={toggleKind} setGroup={setKindGroup} onClose={() => setMenu(null)} />}
       <div class="topbar">
@@ -505,9 +518,10 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
   )
 }
 
-/** Légende des lieux utiles : pictogramme et couleur de chaque catégorie, avec choix des catégories affichées. */
-function PoiLegend({ pois, shown, onShown, hidden, setHidden, onClose }: {
-  pois: Pois; shown: boolean; onShown: () => void; hidden: string[]; setHidden: (v: string[]) => void; onClose: () => void
+/** Légende des lieux utiles : pictogramme et couleur de chaque catégorie, avec choix des catégories affichées.
+ * Les couches pratiques (défibrillateurs, toilettes, parkings…) forment un second groupe, masqué tant qu'on ne l'active pas. */
+function PoiLegend({ pois, shown, onShown, masquees, basculer, onClose }: {
+  pois: Pois; shown: boolean; onShown: () => void; masquees: string[]; basculer: (c: PoiCategory) => void; onClose: () => void
 }) {
   const count = useMemo(() => { const c: Record<string, number> = {}; for (const p of pois.pois) c[p.cat] = (c[p.cat] ?? 0) + 1; return c }, [pois])
   const ref = useRef<HTMLDivElement>(null)
@@ -517,28 +531,33 @@ function PoiLegend({ pois, shown, onShown, hidden, setHidden, onClose }: {
     window.addEventListener('keydown', esc)
     return () => window.removeEventListener('keydown', esc)
   }, [])
+  // catégories sans lieu écartées, sauf une catégorie ordinaire que l'habitant avait retirée (pour pouvoir la rétablir)
+  const cats = pois.categories.filter(c => count[c.id] || (!c.pratique && masquees.includes(c.id)))
+  const ligne = (c: PoiCategory) => {
+    const on = !masquees.includes(c.id)
+    return (
+      <li key={c.id}>
+        <button role="checkbox" aria-checked={on} disabled={!shown} class={on ? '' : 'hidden-cat'} onClick={() => basculer(c)}>
+          <PoiBadge cat={c.id} color={c.color} size={24} />
+          <span class="poi-legend-label">{c.label}</span>
+          <span class="poi-legend-n">{count[c.id] ?? 0}</span>
+          <span class="poi-legend-check" aria-hidden="true">{on ? <Icon name="check" size={16} /> : null}</span>
+        </button>
+      </li>
+    )
+  }
+  const pratiques = cats.filter(c => c.pratique)
   return (
     <div class="poi-legend" role="dialog" aria-label="Lieux sur la carte" ref={ref}>
       <div class="poi-legend-head">
         <label class="toggle"><input type="checkbox" checked={shown} onChange={onShown} /> <strong>Lieux sur la carte</strong></label>
         <button class="tip-close" onClick={onClose} aria-label="Fermer la légende"><Icon name="close" size={16} /></button>
       </div>
-      <ul class={`poi-legend-list${shown ? '' : ' off'}`}>
-        {pois.categories.filter(c => count[c.id] || hidden.includes(c.id)).map(c => {
-          const on = !hidden.includes(c.id)
-          return (
-            <li key={c.id}>
-              <button role="checkbox" aria-checked={on} disabled={!shown} class={on ? '' : 'hidden-cat'}
-                onClick={() => setHidden(on ? [...hidden, c.id] : hidden.filter(x => x !== c.id))}>
-                <PoiBadge cat={c.id} color={c.color} size={24} />
-                <span class="poi-legend-label">{c.label}</span>
-                <span class="poi-legend-n">{count[c.id] ?? 0}</span>
-                <span class="poi-legend-check" aria-hidden="true">{on ? <Icon name="check" size={16} /> : null}</span>
-              </button>
-            </li>
-          )
-        })}
-      </ul>
+      <ul class={`poi-legend-list${shown ? '' : ' off'}`}>{cats.filter(c => !c.pratique).map(ligne)}</ul>
+      {pratiques.length > 0 && <>
+        <h3 class="poi-legend-groupe" id="legende-pratiques">Couches pratiques <span>à activer, visibles en zoomant sur une rue</span></h3>
+        <ul class={`poi-legend-list${shown ? '' : ' off'}`} aria-labelledby="legende-pratiques">{pratiques.map(ligne)}</ul>
+      </>}
       <p class="tip-src">Visibles en zoomant sur un quartier. Touchez un lieu pour ses horaires et l’itinéraire. Données OpenStreetMap.</p>
     </div>
   )
