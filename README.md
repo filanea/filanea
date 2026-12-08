@@ -47,6 +47,7 @@ Pour la mairie :
 - un calendrier des événements auquel les habitants peuvent s'abonner ;
 - des lieux présents dès le départ, repris d'OpenStreetMap et des annuaires publics ;
 - des événements présents dès le départ, repris des offices de tourisme (DATAtourisme), à côté de ceux des mairies ;
+- l'agenda du site de la commune repris sans ressaisie : la mairie indique son adresse iCal (WordPress avec The Events Calendar, Events Manager, Modern Events Calendar, Google Agenda) ou l'API de The Events Calendar, puis trie les événements repris ;
 - des balades présentes dès le départ : celles des offices de tourisme (DATAtourisme) et les itinéraires balisés d'OpenStreetMap, avec leur tracé quand il est connu ;
 - des statistiques d'affichage, sans suivi des visiteurs.
 
@@ -75,7 +76,8 @@ mise en place, l'éditeur de tracés et le reste de l'exploitation sont décrits
 Pour installer Filanea chez vous, sur votre territoire : [INSTALLER.md](INSTALLER.md).
 
 Autres commandes utiles : `npm run test:router` (vérifie le calcul d'itinéraires sur les vraies données),
-`npm run check:data` (prévient avant que des horaires expirent), `npm run build` (version statique dans `dist/`).
+`npm run check:data` (prévient avant que des horaires expirent), `npm run test:mairie` et `npm run test:pipeline`
+(espace mairie, reprise des agendas des sites), `npm run build` (version statique dans `dist/`).
 
 ## Comment ça marche
 
