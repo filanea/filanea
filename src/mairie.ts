@@ -30,6 +30,17 @@ const $ = <T extends HTMLElement = HTMLElement>(sel: string, root: ParentNode = 
 const $$ = <T extends HTMLElement = HTMLElement>(sel: string, root: ParentNode = app) => [...root.querySelectorAll(sel)] as T[]
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const auj = () => iso(new Date())
+
+// image tout juste envoyée (logo, photo) : le serveur de développement met un instant à la servir et renvoie une page
+// à la place ; l'aperçu réessaie quelques fois au lieu de rester cassé (les événements d'erreur ne remontent qu'en capture)
+document.addEventListener('error', e => {
+  const img = e.target
+  if (!(img instanceof HTMLImageElement) || !img.src.includes('/contenus/')) return
+  const n = Number(img.dataset.reprise ?? 0)
+  if (n >= 4) return
+  img.dataset.reprise = String(n + 1)
+  setTimeout(() => { const u = new URL(img.src); u.searchParams.set('r', String(n + 1)); img.src = u.href }, 300 * (n + 1))
+}, true)
 const fmtDate = (s: string) => new Date(s + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'long' })
 const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre']
 const fmtMois = (m: string) => { const [y, k] = m.split('-').map(Number); return `${MOIS[k - 1]} ${y}` }
@@ -890,7 +901,9 @@ function blocPhoto() {
   const de = /^[aeiouyhàâéèêëîïôöûü]/i.test(ctx.nom) ? 'd’' : 'de '
   return `<fieldset><legend>Photo <small>(facultatif)</small></legend>
           <div id="c-photo-vue" class="c-photo-vue"></div>
-          <label class="m-field"><span>Choisir une photo <small>(JPEG, PNG ou HEIC ; réduite avant l’envoi, position GPS retirée)</small></span><input type="file" id="c-photo" accept="image/*" /></label>
+          <div class="m-fichier"><input type="file" id="c-photo" class="m-fichier-input" accept="image/*" aria-describedby="c-photo-aide" />
+            <label for="c-photo" class="m-btn" id="c-photo-btn">Choisir une photo</label></div>
+          <p class="m-small m-muted" id="c-photo-aide">JPEG, PNG ou HEIC ; réduite avant l’envoi, position GPS retirée.</p>
           <label class="m-field"><span>Crédit affiché</span><input type="text" name="photo_credit" maxlength="80" placeholder="Mairie ${esc(de + ctx.nom)}" /></label>
           <label class="m-check"><input type="checkbox" id="c-droits" /> La mairie a le droit de publier cette photo : elle a été prise par ses services, ou avec l’accord écrit de son auteur, et aucune personne n’y est reconnaissable sans son accord.</label>
         </fieldset>`
@@ -902,6 +915,7 @@ function brancherPhoto(vue: HTMLElement, initiale: string, nom: string) {
   const vuePhoto = () => {
     $('#c-photo-vue', vue).innerHTML = photo ? `<img src="./contenus/${esc(ctx.territoire)}/photos/${esc(photo)}" alt="Photo actuelle de « ${esc(nom)} »" /><button class="m-btn small" type="button" id="c-sans-photo">Retirer la photo</button>` : ''
     const b = $('#c-sans-photo', vue); if (b) b.onclick = () => { photo = ''; vuePhoto() }
+    $('#c-photo-btn', vue).textContent = photo ? 'Remplacer la photo' : 'Choisir une photo'
   }
   vuePhoto()
   $<HTMLInputElement>('#c-photo', vue).onchange = async ev => {
@@ -1094,7 +1108,9 @@ async function vueIdentite(vue: HTMLElement) {
         <h2 id="t-logo">${ic('palette')}Logo</h2>
         <div class="m-id-logo"><div class="m-id-tuile" id="id-logo-vue"></div>
           <div class="m-id-logo-txt">
-            <label class="m-field"><span>Choisir le logo <small>(PNG ou SVG de préférence, fond transparent ; JPEG accepté)</small></span><input type="file" id="id-logo" accept="image/png,image/svg+xml,image/jpeg,image/webp" /></label>
+            <div class="m-fichier"><input type="file" id="id-logo" class="m-fichier-input" accept="image/png,image/svg+xml,image/jpeg,image/webp" aria-describedby="id-logo-aide" />
+              <label for="id-logo" class="m-btn" id="id-logo-btn">${logo ? 'Remplacer le logo' : 'Choisir un logo'}</label></div>
+            <p class="m-small m-muted" id="id-logo-aide">PNG ou SVG de préférence, sur fond transparent ; JPEG accepté.</p>
             <button class="m-btn small" type="button" id="id-sans-logo">Retirer le logo</button>
           </div></div>
       </section>
@@ -1187,6 +1203,7 @@ async function vueIdentite(vue: HTMLElement) {
     const c = el('couleur').value, lisible = couleurLisible(c), nom = el('nom').value.trim() || ctx.nom
     $('#id-logo-vue', vue).innerHTML = logo ? `<img src="${esc(logoUrl(logo))}" alt="Logo actuel" />` : `<span class="m-muted m-small">Aucun logo</span>`
     $('#id-sans-logo', vue).hidden = !logo
+    $('#id-logo-btn', vue).textContent = logo ? 'Remplacer le logo' : 'Choisir un logo'
     const r = contrasteBlanc(c)
     $('#id-contraste', vue).innerHTML = r >= 4.5
       ? `${ic('check')} Lisible : contraste de ${r.toFixed(1).replace('.', ',')}:1 avec le blanc.`
