@@ -1,7 +1,7 @@
 import { BRAND } from './brand'
 import type { ComponentChildren } from 'preact'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
-import { Fares, Kind, Network, Pois, type Poi, Trip, loadFares, loadNetwork, parisNow, distance, usePois, useParcours, useEvenements, useIdentite, inWindow, type Evenement } from './net'
+import { Fares, Kind, Network, Pois, type Poi, Trip, loadFares, loadNetwork, parisNow, distance, usePois, useParcours, useEvenements, useIdentite, useTravaux, inWindow, type Evenement } from './net'
 import type { Journey } from './router'
 import { MapView, type Basemap } from './map'
 import { Icon, RoutePreview } from './ui'
@@ -10,6 +10,7 @@ import { useFavorites } from './store'
 import { Explore, PlaceView, RouteView, THEMES, type Theme, type UsageBalade } from './views/explore'
 import { ParcoursView } from './views/parcours'
 import { EvenementView, SalleView } from './views/evenements'
+import { TravauxView } from './views/travaux'
 import { dansPeriode, salles as grouperSalles, type Periode } from './agenda'
 import { LieuView } from './views/lieu'
 import { Recherche } from './views/recherche'
@@ -21,7 +22,7 @@ import { PoiBadge, definirStyleIcones } from './poiIcons'
 import { couleurLisible, couleurValide, type Ambiance } from './couleurCommune'
 
 type Tab = 'explore' | 'trip' | 'alerts' | 'me'
-type Detail = { kind: 'place'; id: number } | { kind: 'route'; id: number; from?: number; dir?: number } | { kind: 'sources' } | { kind: 'fares' } | { kind: 'parcours'; id: string } | { kind: 'evenement'; id: string } | { kind: 'poi'; id: number } | { kind: 'salle'; cle: string }
+type Detail = { kind: 'place'; id: number } | { kind: 'route'; id: number; from?: number; dir?: number } | { kind: 'sources' } | { kind: 'fares' } | { kind: 'parcours'; id: string } | { kind: 'evenement'; id: string } | { kind: 'poi'; id: number } | { kind: 'salle'; cle: string } | { kind: 'travaux'; id: string }
 type Snap = 'peek' | 'half' | 'full'
 type Pos = { lat: number; lon: number; simulated: boolean; reason?: string; at?: string }
 
@@ -31,14 +32,15 @@ const SOUS_TRANSPORTS: [Tab, string][] = [['explore', 'Départs'], ['trip', 'Iti
 
 const isDesktop = () => window.matchMedia('(min-width: 900px)').matches
 
-type MapKey = Kind | 'gares' | 'lieux' | 'parcours' | 'evenements'
-const ALL_KINDS: MapKey[] = ['urbain', 'tad', 'scolaire', 'region', 'gares', 'lieux', 'parcours', 'evenements']
+type MapKey = Kind | 'gares' | 'lieux' | 'parcours' | 'evenements' | 'travaux'
+const ALL_KINDS: MapKey[] = ['urbain', 'tad', 'scolaire', 'region', 'gares', 'lieux', 'parcours', 'evenements', 'travaux']
 // v3 : ajout des lieux utiles, affichés par défaut (une préférence v2 les aurait masqués)
 // v5 : ajout des événements, affichés par défaut
 // v6 : carte allégée par défaut (réseau urbain et lieux) ; le reste s'active par les puces
 // v7 : carte de la commune d'abord : lieux, agenda et balades affichés avec le réseau urbain
-const KINDS_KEY = storageKey('map-kinds:v7')
-const DEFAULT_KINDS: MapKey[] = ['urbain', 'lieux', 'parcours', 'evenements']
+// v8 : ajout des travaux publiés par les mairies, affichés par défaut
+const KINDS_KEY = storageKey('map-kinds:v8')
+const DEFAULT_KINDS: MapKey[] = ['urbain', 'lieux', 'parcours', 'evenements', 'travaux']
 const TRANSPORTS: MapKey[] = ['urbain', 'tad', 'scolaire', 'region', 'gares']
 
 /** Types de lignes affichés sur la carte : le choix fait sur l'appareil, sinon ceux que propose la commune, sinon le défaut.
@@ -70,8 +72,8 @@ function couchesDuTheme(t: Theme, base: MapKey[]): MapKey[] | null {
 const RUBRIQUE_COUCHE: Partial<Record<MapKey, Theme>> = { evenements: 'agenda', parcours: 'balades', lieux: 'lieux' }
 
 /** Couches de la carte, par thème : lieux, agenda, balades, transports (ces deux-là ouvrent leur détail). */
-function MapFilters({ net, pois, parcours, evenements, kinds, toggle, menu, onMenu }: {
-  net: Network; pois: Pois | null; parcours: boolean; evenements: boolean; kinds: MapKey[]; toggle: (k: MapKey) => void
+function MapFilters({ net, pois, parcours, evenements, travaux, kinds, toggle, menu, onMenu }: {
+  net: Network; pois: Pois | null; parcours: boolean; evenements: boolean; travaux: boolean; kinds: MapKey[]; toggle: (k: MapKey) => void
   menu: Menu; onMenu: (m: Menu) => void
 }) {
   const transportsOn = TRANSPORTS.some(k => kinds.includes(k))
@@ -91,6 +93,7 @@ function MapFilters({ net, pois, parcours, evenements, kinds, toggle, menu, onMe
         {pois && deroulant('lieux', kinds.includes('lieux'), 'Lieux', 'Lieux utiles : légende et choix des catégories')}
         {evenements && bascule('evenements', 'Agenda', 'Événements à venir')}
         {parcours && bascule('parcours', 'Balades', 'Balades à pied et à vélo')}
+        {travaux && bascule('travaux', 'Travaux', 'Travaux en cours et à venir')}
         {deroulant('transports', transportsOn, 'Transports', `Lignes et gares : choix des réseaux (${net.tenant.name})`)}
       </div>
     </div>
@@ -224,6 +227,7 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
   }) } : poisBruts), [poisBruts, cleIcones])
   const parcours = useParcours()
   const evenements = useEvenements()
+  const travaux = useTravaux()
   const [menu, setMenu] = useState<Menu>(null)
   // agenda : période choisie (liste et carte) et événements regroupés par lieu
   const [periode, setPeriode] = useState<Periode>('tout')
@@ -296,6 +300,12 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
     if (e) setFocus({ lat: e.lat, lon: e.lon, zoom: 16, key: Date.now() })
     if (snap === 'peek') setSnap('half')
   }
+  const openTravaux = (id: string) => {
+    const t = travaux.find(x => x.id === id)
+    push({ kind: 'travaux', id })
+    if (t) setFocus({ lat: t.lat, lon: t.lon, zoom: 16, key: Date.now() })
+    if (snap === 'peek') setSnap('half')
+  }
   const goTo = (i: number) => {
     const p = net.places[i]
     setTrip(s => ({ ...s, to: { lat: p.lat, lon: p.lon, label: p.name } }))
@@ -362,7 +372,7 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
   // couches affichées : celles du thème (plus celle de la fiche ouverte), sinon les préférences de l'appareil
   const themeOn = tab === 'explore' && themeKinds != null
   const ficheKind: MapKey | null = detail?.kind === 'evenement' || detail?.kind === 'salle' ? 'evenements' : detail?.kind === 'poi' ? 'lieux'
-    : detail?.kind === 'parcours' ? 'parcours' : detail?.kind === 'place' || detail?.kind === 'route' ? 'urbain' : null
+    : detail?.kind === 'parcours' ? 'parcours' : detail?.kind === 'travaux' ? 'travaux' : detail?.kind === 'place' || detail?.kind === 'route' ? 'urbain' : null
   const kinds = !themeOn ? mapKinds.kinds : ficheKind && !themeKinds.includes(ficheKind) && !(ficheKind === 'urbain' && themeKinds.some(k => TRANSPORTS.includes(k)))
     ? ALL_KINDS.filter(k => k === ficheKind || themeKinds.includes(k)) : themeKinds
   const toggleKind = (k: MapKey) => (themeOn ? setThemeKinds(basculer(kinds, k)) : mapKinds.toggle(k))
@@ -384,7 +394,7 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
   const viewTitle = tab === 'explore'
     ? detail?.kind === 'place' ? net.places[detail.id]?.name ?? 'Arrêt'
       : detail?.kind === 'route' ? `Ligne ${net.routes[detail.id]?.short ?? ''} ${net.routes[detail.id]?.long ?? ''}`.trim()
-      : detail?.kind === 'sources' ? 'Sources et qualité des données' : detail?.kind === 'fares' ? 'Tarifs' : detail?.kind === 'parcours' ? parcours.find(p => p.id === detail.id)?.nom ?? 'Parcours' : detail?.kind === 'evenement' ? evenements.find(e => e.id === detail.id)?.titre ?? 'Événement' : detail?.kind === 'poi' ? pois?.pois[detail.id]?.name ?? 'Lieu' : detail?.kind === 'salle' ? toutesSalles.find(x => x.cle === detail.cle)?.nom ?? 'Lieu' : recherche != null ? 'Recherche' : THEMES.find(([t]) => t === section)?.[1] ?? 'Explorer'
+      : detail?.kind === 'sources' ? 'Sources et qualité des données' : detail?.kind === 'fares' ? 'Tarifs' : detail?.kind === 'parcours' ? parcours.find(p => p.id === detail.id)?.nom ?? 'Parcours' : detail?.kind === 'evenement' ? evenements.find(e => e.id === detail.id)?.titre ?? 'Événement' : detail?.kind === 'poi' ? pois?.pois[detail.id]?.name ?? 'Lieu' : detail?.kind === 'salle' ? toutesSalles.find(x => x.cle === detail.cle)?.nom ?? 'Lieu' : detail?.kind === 'travaux' ? travaux.find(x => x.id === detail.id)?.titre ?? 'Travaux' : recherche != null ? 'Recherche' : THEMES.find(([t]) => t === section)?.[1] ?? 'Explorer'
     : tab === 'trip' ? (trip.to?.label ? `Itinéraire vers ${trip.to.label}` : 'Itinéraire') : tab === 'alerts' ? 'Info trafic' : 'Mes trajets'
   useEffect(() => { document.title = `${viewTitle} · ${identite?.nom || commune?.nom || net.tenant.name} · ${BRAND.name}` }, [viewTitle, identite?.nom])
 
@@ -402,13 +412,14 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
     else if (detail?.kind === 'evenement' && evenements.some(e => e.id === detail.id)) content = <EvenementView key={detail.id} net={net} e={evenements.find(e => e.id === detail.id)!} now={now} pos={pos} onBack={back} onPlace={openPlace} onGo={goEvenement} pois={pois} onPoi={openPoi} />
     else if (detail?.kind === 'salle' && toutesSalles.some(x => x.cle === detail.cle)) content = <SalleView key={detail.cle} net={net} salle={toutesSalles.find(x => x.cle === detail.cle)!} now={now} pos={pos} onBack={back} onPlace={openPlace} onEvenement={openEvenement} onGo={goLocation} />
     else if (detail?.kind === 'poi' && pois?.pois[detail.id]) content = <LieuView key={detail.id} net={net} poi={pois.pois[detail.id]} pois={pois} evenements={evenements} parcours={parcours} now={now} pos={pos} onBack={back} onGo={goPoi} onPlace={openPlace} onEvenement={openEvenement} onParcours={openParcours} />
+    else if (detail?.kind === 'travaux' && travaux.some(t => t.id === detail.id)) content = <TravauxView key={detail.id} net={net} t={travaux.find(t => t.id === detail.id)!} now={now} pos={pos} onBack={back} onPlace={openPlace} onGo={goLocation} />
     else if (detail?.kind === 'sources') content = <SourcesView net={net} onBack={back} />
     else if (detail?.kind === 'fares' && fares) content = <FaresView net={net} fares={fares} onBack={back} />
     else if (recherche != null) content = <Recherche net={net} pois={pois} evenements={evenements} parcours={parcours} today={now.date} near={pos} q={recherche} setQ={setRecherche}
       onClose={() => { setRecherche(null); setSnap('half'); requestAnimationFrame(() => document.querySelector<HTMLElement>('.search-pill')?.focus()) }} onPlace={openPlace} onRoute={openRoute} onPoi={openPoi} onEvenement={openEvenement} onParcours={openParcours} onAdresse={goLocation} />
     else content = <Explore net={net} now={now} pos={pos} fav={fav} onPlace={openPlace} onRoute={openRoute} onSearch={() => { setRecherche(''); setSnap('full') }}
       onGoLocation={goLocation} onManageLocations={manageLocations} parcours={parcours} onParcours={openParcours} evenements={evtsPeriode} evtsTous={evenements.length} periode={periode} setPeriode={setPeriode} onEvenement={openEvenement} pois={pois} poiHidden={poiHidden} onPoi={openPoi}
-      onCategories={() => { setMenu('lieux'); setBasemapOpen(false) }} theme={theme} setTheme={setTheme} usageBalade={usageBalade} setUsageBalade={setUsageBalade} />
+      onCategories={() => { setMenu('lieux'); setBasemapOpen(false) }} theme={theme} setTheme={setTheme} usageBalade={usageBalade} setUsageBalade={setUsageBalade} travaux={travaux} onTravaux={openTravaux} />
   } else if (tab === 'trip') content = <TripView net={net} now={now} pos={pos} state={trip} setState={setTrip} fares={fares} saved={fav.locations} onManageLocations={manageLocations} />
   else if (tab === 'alerts') content = <AlertsView net={net} />
   else content = <MeView net={net} fav={fav} near={pos} saveLocation={saveLocation} removeLocation={removeLocation} onPlace={i => { setTheme('transports'); openPlace(i) }} onRoute={i => { setTheme('transports'); openRoute(i) }} onSources={() => { setTheme('transports'); push({ kind: 'sources' }) }} onFares={() => { setTheme('transports'); push({ kind: 'fares' }) }} hasFares={!!fares} />
@@ -441,10 +452,11 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
       <MapView net={net} start={commune ? [commune.lon, commune.lat] : undefined} basemap={basemap} ambiance={ambiance} couleur={couleur} onReady={() => setMapReady(true)} user={pos} highlightRoute={highlightRoute} previewRoute={previewRoute} journey={journey} focus={focus} padding={padding} onPlace={openPlace} onRoute={openRoute} kinds={kinds}
         parcours={themeOn && theme === 'balades' && usageBalade !== 'tout' ? parcours.filter(p => p.usage === usageBalade || p.usage === 'mixte' || (detail?.kind === 'parcours' && p.id === detail.id)) : parcours} parcoursId={tab === 'explore' && detail?.kind === 'parcours' ? detail.id : null} onParcours={openParcours}
         salles={salleSel && !sallesPeriode.some(x => x.cle === salleSel) ? [...sallesPeriode, ...toutesSalles.filter(x => x.cle === salleSel)] : sallesPeriode} salleSel={salleSel} onSalle={openSalle}
-        pois={pois} poiHidden={poiHidden} onPoi={openPoi} poiId={tab === 'explore' && detail?.kind === 'poi' ? detail.id : null} />
+        pois={pois} poiHidden={poiHidden} onPoi={openPoi} poiId={tab === 'explore' && detail?.kind === 'poi' ? detail.id : null}
+        travaux={travaux} travauxId={tab === 'explore' && detail?.kind === 'travaux' ? detail.id : null} onTravaux={openTravaux} />
       {previewRoute != null && previewRoute !== highlightRoute && <RoutePreviewCard net={net} route={previewRoute} now={now} />}
       <header class="top-zone">
-      <MapFilters net={net} pois={pois} parcours={parcours.length > 0} evenements={evenements.length > 0} kinds={kinds} toggle={toggleKind}
+      <MapFilters net={net} pois={pois} parcours={parcours.length > 0} evenements={evenements.length > 0} travaux={travaux.length > 0} kinds={kinds} toggle={toggleKind}
         menu={menu} onMenu={m => { setMenu(m); setBasemapOpen(false) }} />
       {menu === 'lieux' && pois && (
         <PoiLegend pois={pois} shown={kinds.includes('lieux')} onShown={() => toggleKind('lieux')}

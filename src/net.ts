@@ -300,7 +300,7 @@ export async function loadPois(): Promise<Pois | null> {
       return c ? appliquerCorrection(poi, c, cats) : poi
     })
     for (const a of extra.ajouts) {
-      pois.push({ i: pois.length, name: a.nom, cat: a.cat, type: cats.find(c => c.id === a.cat)?.label ?? a.cat, commune: a.commune_nom ?? '',
+      pois.push({ i: pois.length, name: a.nom, cat: a.cat, type: a.type || (cats.find(c => c.id === a.cat)?.label ?? a.cat), commune: a.commune_nom ?? '',
         lat: a.lat, lon: a.lon, hours: a.horaires || undefined, phone: a.tel || undefined, web: a.web || undefined,
         ajout: true, mairie: a.commune_nom || a.commune, desc: a.description || undefined,
         photo: a.photo ? contenusUrl(`photos/${a.photo}`) : undefined, photoCredit: a.photo ? a.photo_credit : undefined })
@@ -332,7 +332,7 @@ export interface MairieMessage {
 /** Correction d'un lieu OpenStreetMap par une mairie : seuls les champs changés (ODbL, ADR-032). */
 export interface CorrectionLieu { commune: string; commune_nom?: string; cle: string; nom?: string; cat?: string; lat?: number; lon?: number
   horaires?: string; tel?: string; web?: string; description?: string; photo?: string; photo_credit?: string }
-interface LieuxMairie { ajouts: { nom: string; cat: string; lat: number; lon: number; horaires: string; tel: string; web: string; commune: string; commune_nom?: string
+interface LieuxMairie { ajouts: { nom: string; cat: string; type?: string; lat: number; lon: number; horaires: string; tel: string; web: string; commune: string; commune_nom?: string
     description?: string; photo?: string; photo_credit?: string }[]
   masques: { commune: string; cle: string }[]; corrections: CorrectionLieu[] }
 
@@ -359,6 +359,21 @@ export function useIdentite(nomCommune: string | undefined): IdentiteCommune | n
   }, [nomCommune])
   if (!nomCommune) return null
   return l.find(x => normeNom(x.commune_nom ?? '') === normeNom(nomCommune)) ?? null
+}
+
+/** Travaux publiés par les mairies (contenus/<territoire>/travaux.json) : gêne, période et emplacement. */
+export interface Travaux { id: string; commune: string; commune_nom?: string; titre: string; texte: string; gene: 'barree' | 'alternee' | 'genee' | 'pietons'; gene_label: string
+  debut: string; fin: string; lat: number; lon: number; adresse: string; lien: string }
+let travauxOnce: Promise<Travaux[]> | null = null
+/** Travaux en cours ou à venir (fin non dépassée), chargés une fois. */
+export function useTravaux(): Travaux[] {
+  const [t, setT] = useState<Travaux[]>([])
+  useEffect(() => {
+    (travauxOnce ??= fetch(contenusUrl('travaux.json'), { cache: 'no-cache' })
+      .then(r => (r.ok ? r.json() : { travaux: [] })).then(d => (Array.isArray(d.travaux) ? d.travaux : [])).catch(() => [])).then(setT)
+  }, [])
+  const today = parisNow().date
+  return t.filter(x => x.fin >= today)
 }
 
 let messagesOnce: Promise<MairieMessage[]> | null = null
@@ -462,7 +477,7 @@ export function hoursLabel(h: string): string[] {
     .filter(r => { const ans = [...r.matchAll(/\b(\d{4}) (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/g)].map(x => Number(x[1])); return !ans.length || Math.max(...ans) >= an })
     .map(r => r.replace(/\b(\d{4}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (\d{1,2})\b/g, (_, y, m, d) => `${Number(d)} ${mois[m]} ${y}`)
       .replace(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/g, m => mois[m]).replace(/\b(Mo|Tu|We|Th|Fr|Sa|Su|PH)\b/g, d => days[d])
-      .replace(/\b(off|closed)\b/g, 'fermé').replace(/24\/7/, '24 h/24, 7 j/7').replace(/,(?=\d)/g, ', ').replace(/(\S)-(\d{1,2} \S+ \d{4})/g, '$1 au $2'))
+      .replace(/\b(off|closed)\b/g, 'fermé').replace(/24\/7/, '24 h/24, 7 j/7').replace(/,(?=\d)/g, ', ').replace(/\.,(?=\S)/g, '., ').replace(/(\S)-(\d{1,2} \S+ \d{4})/g, '$1 au $2'))
 }
 
 // ouvert ou fermé maintenant, d'après les horaires OSM, dans leurs formes courantes : jours et plages (« Mo-Fr 08:30-12:00,14:00-18:00 ;
