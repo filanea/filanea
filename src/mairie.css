@@ -348,6 +348,11 @@ pre.m-code { background: var(--nuit); color: #e3e7fb; padding: var(--s-3); borde
 .m-id-apercu { border-radius: 14px; border: 1px solid var(--line); min-height: 11rem; padding: var(--s-3); background: #f2f3f0; transition: background .3s var(--courbe); }
 .m-id-carte { display: grid; gap: var(--s-3); justify-items: start; }
 .m-id-pill { display: inline-flex; align-items: center; gap: .55rem; padding: .4rem .9rem .4rem .45rem; background: #fff; border-radius: 999px; box-shadow: 0 2px 10px rgba(21, 27, 61, .14); max-width: 100%; }
+/* message d'accueil dans l'aperçu : même allure que dans l'application */
+.m-id-accueil { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .6rem; width: min(100%, 26rem); padding: .55rem 2.2rem .55rem .75rem; position: relative; background: color-mix(in srgb, var(--c) 7%, #fff); border-left: 4px solid var(--c); border-radius: 10px; font-size: var(--t-s); color: #1d2340; box-shadow: 0 1px 4px rgba(21, 27, 61, .1); }
+.m-id-accueil-lien { color: color-mix(in srgb, var(--c) 78%, #000); font-weight: 650; text-decoration: underline; }
+.m-id-accueil-x { position: absolute; top: .45rem; right: .6rem; color: #5d6377; }
+.m-compteur { margin: -.6rem 0 var(--s-3); }
 .m-id-pill img { width: 2rem; height: 2rem; object-fit: contain; }
 .m-id-pill strong { font-size: var(--t-l); letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .m-id-pill em { font-style: normal; font-size: var(--t-xs); color: var(--muted); white-space: nowrap; }
