@@ -1,10 +1,15 @@
-// Agenda : période choisie (aujourd'hui, ce week-end) et regroupement des événements par lieu.
+// Agenda : filtres (période, jour, type, mot-clé) et regroupement des événements par lieu.
 import { addDays, distance, type Evenement, type Pois } from './net'
 import { normalize } from './search'
 import { lieuDeLEvenement } from './views/lieu'
 
-export type Periode = 'tout' | 'auj' | 'weekend'
-export const PERIODES: [Periode, string][] = [['tout', 'Tout'], ['auj', 'Aujourd’hui'], ['weekend', 'Ce week-end']]
+export type Periode = 'tout' | 'auj' | 'weekend' | 'semaine'
+export const PERIODES: [Periode, string][] = [['tout', 'Tout'], ['auj', 'Aujourd’hui'], ['weekend', 'Week-end'], ['semaine', '7 jours']]
+
+/** Filtres de l'agenda, partagés par la liste et la carte. Un jour choisi (date) remplace la période. */
+export interface FiltreAgenda { periode: Periode; date: string; cat: string; q: string }
+export const FILTRE_VIDE: FiltreAgenda = { periode: 'tout', date: '', cat: '', q: '' }
+export const filtreActif = (f: FiltreAgenda) => f.periode !== 'tout' || !!f.date || !!f.cat || !!f.q.trim()
 
 /** Samedi et dimanche de ce week-end (le week-end en cours si l'on y est déjà). */
 export function weekend(today: string): [string, string] {
@@ -16,8 +21,18 @@ export function weekend(today: string): [string, string] {
 /** L'événement a lieu (au moins un jour) dans la période. */
 export function dansPeriode(e: Evenement, p: Periode, today: string) {
   if (p === 'tout') return true
-  const [a, b] = p === 'auj' ? [today, today] : weekend(today)
+  const [a, b] = p === 'auj' ? [today, today] : p === 'semaine' ? [today, addDays(today, 6)] : weekend(today)
   return e.debut <= b && e.fin >= a
+}
+
+/** L'événement passe tous les filtres : jour choisi (sinon période), type, mots (titre, lieu, adresse, commune, texte). */
+export function filtrerEvenement(e: Evenement, f: FiltreAgenda, today: string) {
+  if (f.date ? !(e.debut <= f.date && e.fin >= f.date) : !dansPeriode(e, f.periode, today)) return false
+  if (f.cat && e.cat !== f.cat) return false
+  const mots = normalize(f.q).split(/\s+/).filter(Boolean)
+  if (!mots.length) return true
+  const texte = normalize([e.titre, e.lieu, e.adresse, e.commune_nom ?? '', e.cat_label, e.texte].join(' '))
+  return mots.every(m => texte.includes(m))
 }
 
 /** Lieu où ont lieu des événements : un lieu de la carte quand on le reconnaît, sinon le lieu saisi par la mairie. */

@@ -11,7 +11,7 @@ import { Explore, PlaceView, RouteView, THEMES, type Theme, type UsageBalade } f
 import { ParcoursView } from './views/parcours'
 import { EvenementView, SalleView } from './views/evenements'
 import { TravauxView } from './views/travaux'
-import { dansPeriode, salles as grouperSalles, type Periode } from './agenda'
+import { FILTRE_VIDE, filtrerEvenement, salles as grouperSalles, type FiltreAgenda } from './agenda'
 import { LieuView } from './views/lieu'
 import { Recherche } from './views/recherche'
 import { TripView, TripState, initialTrip } from './views/trip'
@@ -229,9 +229,9 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
   const evenements = useEvenements()
   const travaux = useTravaux()
   const [menu, setMenu] = useState<Menu>(null)
-  // agenda : période choisie (liste et carte) et événements regroupés par lieu
-  const [periode, setPeriode] = useState<Periode>('tout')
-  const evtsPeriode = useMemo(() => evenements.filter(e => dansPeriode(e, periode, now.date)), [evenements, periode, now.date])
+  // agenda : filtres choisis (période ou jour, type, mot-clé ; liste et carte) et événements regroupés par lieu
+  const [filtreAgenda, setFiltreAgenda] = useState<FiltreAgenda>(FILTRE_VIDE)
+  const evtsPeriode = useMemo(() => evenements.filter(e => filtrerEvenement(e, filtreAgenda, now.date)), [evenements, filtreAgenda, now.date])
   const toutesSalles = useMemo(() => grouperSalles(evenements, pois), [evenements, pois])
   const sallesPeriode = useMemo(() => grouperSalles(evtsPeriode, pois), [evtsPeriode, pois])
   const POI_HIDDEN_KEY = storageKey('poi-hidden')
@@ -418,7 +418,7 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
     else if (recherche != null) content = <Recherche net={net} pois={pois} evenements={evenements} parcours={parcours} today={now.date} near={pos} q={recherche} setQ={setRecherche}
       onClose={() => { setRecherche(null); setSnap('half'); requestAnimationFrame(() => document.querySelector<HTMLElement>('.search-pill')?.focus()) }} onPlace={openPlace} onRoute={openRoute} onPoi={openPoi} onEvenement={openEvenement} onParcours={openParcours} onAdresse={goLocation} />
     else content = <Explore net={net} now={now} pos={pos} fav={fav} onPlace={openPlace} onRoute={openRoute} onSearch={() => { setRecherche(''); setSnap('full') }}
-      onGoLocation={goLocation} onManageLocations={manageLocations} parcours={parcours} onParcours={openParcours} evenements={evtsPeriode} evtsTous={evenements.length} periode={periode} setPeriode={setPeriode} onEvenement={openEvenement} pois={pois} poiHidden={poiHidden} onPoi={openPoi}
+      onGoLocation={goLocation} onManageLocations={manageLocations} parcours={parcours} onParcours={openParcours} evenements={evtsPeriode} evtsTous={evenements} filtre={filtreAgenda} setFiltre={setFiltreAgenda} onEvenement={openEvenement} pois={pois} poiHidden={poiHidden} onPoi={openPoi}
       onCategories={() => { setMenu('lieux'); setBasemapOpen(false) }} theme={theme} setTheme={setTheme} usageBalade={usageBalade} setUsageBalade={setUsageBalade} travaux={travaux} onTravaux={openTravaux} />
   } else if (tab === 'trip') content = <TripView net={net} now={now} pos={pos} state={trip} setState={setTrip} fares={fares} saved={fav.locations} onManageLocations={manageLocations} />
   else if (tab === 'alerts') content = <AlertsView net={net} />

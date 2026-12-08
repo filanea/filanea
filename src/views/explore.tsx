@@ -16,7 +16,7 @@ import { EvenementsList, EvtRow } from './evenements'
 import { TravauxProches } from './travaux'
 import type { Evenement, Parcours, Pois, Travaux } from '../net'
 import { PoiBadge } from '../poiIcons'
-import type { Periode } from '../agenda'
+import type { FiltreAgenda } from '../agenda'
 
 type Now = { date: string; sec: number }
 type Pos = { lat: number; lon: number; simulated: boolean; reason?: string; at?: string }
@@ -99,10 +99,10 @@ function VoirTout({ label, onClick }: { label: string; onClick: () => void }) {
   return <button class="link voir-tout" onClick={onClick}>{label} <span aria-hidden="true">›</span></button>
 }
 
-export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLocation, onManageLocations, parcours, onParcours, evenements, evtsTous, periode, setPeriode, onEvenement, pois, poiHidden, onPoi, onCategories, theme, setTheme, usageBalade, setUsageBalade, travaux, onTravaux }: {
+export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLocation, onManageLocations, parcours, onParcours, evenements, evtsTous, filtre, setFiltre, onEvenement, pois, poiHidden, onPoi, onCategories, theme, setTheme, usageBalade, setUsageBalade, travaux, onTravaux }: {
   net: Network; now: Now; pos: Pos; fav: Favorites; onPlace: (i: number) => void; onRoute: (i: number) => void; onSearch: () => void
   onGoLocation: (l: SavedLocation) => void; onManageLocations: () => void; parcours: Parcours[]; onParcours: (id: string) => void
-  evenements: Evenement[]; evtsTous: number; periode: Periode; setPeriode: (p: Periode) => void; onEvenement: (id: string) => void
+  evenements: Evenement[]; evtsTous: Evenement[]; filtre: FiltreAgenda; setFiltre: (f: FiltreAgenda) => void; onEvenement: (id: string) => void
   pois: Pois | null; poiHidden: string[]; onPoi: (i: number) => void; onCategories: () => void
   theme: Theme; setTheme: (t: Theme) => void
   usageBalade: UsageBalade; setUsageBalade: (u: UsageBalade) => void
@@ -135,7 +135,7 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
   const fallback = useMemo(() => (near.length ? [] : nearestPlaces(net, pos.lat, pos.lon, 2, 30000)), [near, pos.lat, pos.lon])
   const favPlaces = net.places.filter(p => fav.places.includes(p.name)).slice(0, 4)
   const outOfData = !inWindow(net, now.date)
-  const themes = THEMES.filter(([t]) => (t === 'lieux' ? !!pois?.pois.length : t === 'agenda' ? evtsTous > 0 : t === 'balades' ? parcours.length > 0 : true))
+  const themes = THEMES.filter(([t]) => (t === 'lieux' ? !!pois?.pois.length : t === 'agenda' ? evtsTous.length > 0 : t === 'balades' ? parcours.length > 0 : true))
   const actif = themes.some(([t]) => t === theme) ? theme : 'accueil'
 
   const lieuRow = ({ x, d }: { x: Pois['pois'][number]; d: number }) => (
@@ -161,7 +161,7 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
   const tete = actif === 'accueil' ? <RubriqueTete icon="locate" titre="Près d’ici" surtitre={jour.charAt(0).toUpperCase() + jour.slice(1)} sous="Départs, sorties et lieux autour de vous" />
     : actif === 'transports' ? <RubriqueTete icon="bus" titre="Transports" sous={`Départs, lignes et gares · ${net.tenant.name}`} />
     : actif === 'lieux' ? <RubriqueTete icon="pin" titre="Lieux" sous={`${procheLieux.length} lieu${procheLieux.length > 1 ? 'x' : ''} à moins de 1,5 km${poiHidden.length ? ` · ${pluriel(poiHidden.length, 'catégorie')} masquée${poiHidden.length > 1 ? 's' : ''}` : ''}`} />
-    : actif === 'agenda' ? <RubriqueTete icon="calendar" titre="Agenda" sous={`${pluriel(evtsTous, 'événement')} à venir`} />
+    : actif === 'agenda' ? <RubriqueTete icon="calendar" titre="Agenda" sous={`${pluriel(evtsTous.length, 'événement')} à venir`} />
     : <RubriqueTete icon="walk" titre="Balades" sous={`${pluriel(balades.length, 'balade')} à pied et à vélo, des plus proches aux plus lointaines`} />
 
   let panneau
@@ -176,9 +176,9 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
         {departs(2)}
       </Bloc>
       <TravauxProches travaux={travaux} today={now.date} pos={pos} onOpen={onTravaux} />
-      {evenements.length > 0 && (
-        <Bloc id="evts-resume" icon="calendar" titre="À venir" action={<VoirTout label={`Agenda (${evtsTous})`} onClick={() => setTheme('agenda')} />}>
-          {evenements.slice(0, 2).map(e => <EvtRow key={e.id} e={e} today={now.date} onOpen={onEvenement} />)}
+      {evtsTous.length > 0 && (
+        <Bloc id="evts-resume" icon="calendar" titre="À venir" action={<VoirTout label={`Agenda (${evtsTous.length})`} onClick={() => setTheme('agenda')} />}>
+          {evtsTous.slice(0, 2).map(e => <EvtRow key={e.id} e={e} today={now.date} onOpen={onEvenement} />)}
         </Bloc>
       )}
       {lieuxResume.length > 0 && (
@@ -240,7 +240,7 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
     </Bloc>
     </>
   )
-  else if (actif === 'agenda') panneau = <EvenementsList evts={evenements} tous={evtsTous} today={now.date} onOpen={onEvenement} periode={periode} setPeriode={setPeriode} discret />
+  else if (actif === 'agenda') panneau = <EvenementsList evts={evenements} tous={evtsTous} today={now.date} onOpen={onEvenement} filtre={filtre} setFiltre={setFiltre} discret />
   else {
     const filtrees = balades.filter(p => usageBalade === 'tout' || p.usage === usageBalade || p.usage === 'mixte')
     const aVelo = balades.some(p => p.usage !== 'pied'), aPied = balades.some(p => p.usage !== 'velo')
