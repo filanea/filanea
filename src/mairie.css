@@ -386,3 +386,21 @@ pre.m-code { background: var(--nuit); color: #e3e7fb; padding: var(--s-3); borde
 /* bouton qui se lit comme un lien, dans une phrase (renvoi vers une autre rubrique) */
 .m-lien { background: none; border: 0; padding: 0; font: inherit; color: var(--brand); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .m-lien:hover { color: var(--text); }
+
+/* rubriques à deux volets : la liste, et le formulaire (ajout, modification) dans un panneau */
+.m-volets { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); align-items: start; }
+.m-volet-liste > :first-child, .m-panneau-corps > .m-card:first-child { margin-top: 0; }
+.m-panneau-tete { display: none; }
+.m-panneau h2[tabindex="-1"]:focus:not(:focus-visible) { outline: none; }
+/* écran étroit : le panneau ouvert remplace la liste */
+@container vue (max-width: 55.99rem) {
+  .m-volets:not(.ouvert) > .m-panneau { display: none; }
+  .m-volets.ouvert > .m-volet-liste { display: none; }
+  .m-panneau-tete { display: flex; margin-bottom: var(--s-2); }
+}
+/* grand écran : côte à côte, le panneau reste visible pendant qu'on parcourt la liste */
+@container vue (min-width: 56rem) {
+  .m-volets { grid-template-columns: minmax(0, 1fr) minmax(22rem, 30rem); }
+  .m-panneau { position: sticky; top: calc(var(--entete) + var(--s-3)); max-height: calc(100dvh - var(--entete) - 2 * var(--s-3));
+    overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; border-radius: var(--radius); }
+}
