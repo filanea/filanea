@@ -19,7 +19,7 @@ type Correction = { nom?: string; cat?: string; lat?: number; lon?: number; hora
 type Osm = { cle: string; nom: string; cat: string; type: string; lat: number; lon: number; horaires: string; tel: string; web: string; masque: boolean; correction?: Correction | null }
 type Travaux = { id?: string; titre: string; texte: string; gene: string; gene_label?: string; debut: string; fin: string; lat: number; lon: number; adresse: string; lien: string; modifie?: string }
 type Marche = { id?: string; nom: string; jours: number[]; heure_debut: string; heure_fin: string; mois_debut: number | null; mois_fin: number | null; lat: number; lon: number; adresse: string; produits: string; modifie?: string }
-type Importe = { id: string; titre?: string; nom?: string; debut?: string; fin?: string; lieu?: string; cat_label?: string; usage?: string; metres?: number; trace?: boolean; gene_label?: string; adresse?: string; source: string; lien: string; choix: '' | 'masque' | 'avant' }
+type Importe = { id: string; origine?: 'site' | 'datatourisme'; position?: string; titre?: string; nom?: string; debut?: string; fin?: string; lieu?: string; cat_label?: string; usage?: string; metres?: number; trace?: boolean; gene_label?: string; adresse?: string; source: string; lien: string; choix: '' | 'masque' | 'avant' }
 type Stats = { mois: string; jours: { jour: string; affichages: number }[]; historique: { mois: string; affichages: number; clics: number }[]; formats: [string, number][]; sites: [string, number][]; appareils: [string, number][] }
 
 const app = document.getElementById('m-app')!
@@ -240,11 +240,11 @@ const periodeImp = (x: Importe) => (x.debut === x.fin ? fmtDate(x.debut!) : `du 
 /** Textes de chaque type de contenu repris ; « avant » : la mairie peut le mettre en avant (les travaux, non : elle publie les siens). */
 const IMPORTS: Record<TypeImporte, { cle: 'evenements' | 'balades' | 'travaux'; h2: string; intro: (nom: string) => string; vide: [string, string]; exemple: string; avant: boolean; detail: (x: Importe) => string }> = {
   evenement: {
-    cle: 'evenements', h2: 'Repris des offices de tourisme', avant: true,
-    intro: nom => `Ces événements à ${nom} sont repris chaque jour de l’agenda des offices de tourisme (DATAtourisme) et s’affichent dans l’application. Masquez ceux qui ne doivent pas apparaître. « Mettre en avant » en fait un événement de la mairie : il rejoint l’encart « Agenda » de votre site et le calendrier des habitants.`,
-    vide: ['agenda', 'Aucun événement à venir repris des offices de tourisme dans la commune.'],
+    cle: 'evenements', h2: 'Repris de votre site et des offices de tourisme', avant: true,
+    intro: nom => `Ces événements à ${nom} sont repris de l’agenda de votre site internet et de celui des offices de tourisme (DATAtourisme), et s’affichent dans l’application. Masquez ceux qui ne doivent pas apparaître. « Mettre en avant » en fait un événement de la mairie : il rejoint l’encart « Agenda » de votre site et le calendrier des habitants.`,
+    vide: ['agenda', 'Aucun événement à venir repris de votre site ou des offices de tourisme dans la commune.'],
     exemple: 'Ex. : la date a changé, l’événement est annulé, le lieu est faux.',
-    detail: x => `${periodeImp(x)}${x.lieu ? ' · ' + x.lieu : ''}`,
+    detail: x => `${periodeImp(x)}${x.lieu ? ' · ' + x.lieu : ''}${x.position === 'commune' ? ' (lieu précis non indiqué)' : ''}`,
   },
   balade: {
     cle: 'balades', h2: 'Balades reprises des offices de tourisme et d’OpenStreetMap', avant: true,
@@ -289,7 +289,7 @@ async function sectionImports(el: HTMLElement, type: TypeImporte) {
         <span>${etat(x)}<span class="m-badge">${esc(origine(x))}</span></span><strong>${esc(titre(x))}</strong>
         <span class="m-small m-muted">${esc(cfg.detail(x))}${x.lien ? ` · <a href="${esc(x.lien)}" target="_blank" rel="noopener">${type === 'travaux' && x.source === 'DiaLog' ? 'voir l’arrêté' : 'voir la source'}<span class="m-sr"> de « ${esc(titre(x))} » (nouvel onglet)</span></a>` : ''}</span>
         <form class="m-sig" data-sig-form="${esc(x.id)}" hidden>
-          <label class="m-field"><span>Quelle erreur ? <small>(transmise à ${esc(origine(x))})</small></span><textarea name="texte" maxlength="1000" required placeholder="${cfg.exemple}"></textarea></label>
+          <label class="m-field"><span>Quelle erreur ? <small>(${x.origine === 'site' ? 'transmise à l’équipe Filanea ; une erreur de votre site se corrige sur votre site' : `transmise à ${esc(origine(x))}`})</small></span><textarea name="texte" maxlength="1000" required placeholder="${cfg.exemple}"></textarea></label>
           <div class="m-actions"><button class="m-btn small primary" type="submit">Envoyer</button><button class="m-btn small" type="button" data-sig-annuler>Annuler</button></div>
         </form></div>
       <div class="m-actions">${boutons(x)}<button class="m-btn small" data-sig="${esc(x.id)}" aria-expanded="false">Signaler une erreur${sr(x)}</button></div></li>`).join('')}</ul>`
@@ -322,6 +322,69 @@ async function sectionImports(el: HTMLElement, type: TypeImporte) {
       } catch (err) { statut((err as Error).message) }
     }
   })
+}
+
+// ------------------------------------------------------------------ agenda du site de la commune
+
+type EtatAgendaSite = { url: string; modifie: string; etat: null | { url?: string; statut: 'ok' | 'cache' | 'erreur'; lu_le?: string; evenements?: number; message?: string; recurrences_non_gerees?: number } }
+const fmtLecture = (s: string) => new Date(s).toLocaleString('fr-FR', { weekday: 'short', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })
+
+/** Adresse de l'agenda du site de la commune (iCal, ou API de The Events Calendar) : lue à chaque mise à jour des données,
+ * ses événements rejoignent les contenus repris (masquer, mettre en avant, signaler). */
+async function sectionAgendaSite(el: HTMLElement, rafraichir: () => void) {
+  let d: EtatAgendaSite
+  try { d = await api<EtatAgendaSite>(`/communes/${commune.slug}/agenda-site`) } catch { return }
+  if (!el.isConnected) return
+  const e = d.etat && d.etat.url === d.url ? d.etat : null
+  const n = (k: number) => `${k} événement${k > 1 ? 's' : ''} à venir repris`
+  const etat = !d.url ? '<span class="m-badge off">Non relié</span> Aucun agenda relié pour l’instant.'
+    : !e ? `<span class="m-badge">Enregistré</span> Adresse enregistrée${d.modifie ? ` le ${esc(fmtLecture(d.modifie))}` : ''}. Elle sera lue à la prochaine mise à jour des données de l’application.`
+    : e.statut === 'ok' ? `<span class="m-badge ok">Relié</span> Lu le ${esc(fmtLecture(e.lu_le!))} : ${n(e.evenements ?? 0)}.${e.recurrences_non_gerees ? ' Certains événements répétés selon une règle complexe ne sont repris qu’à leur première date.' : ''}`
+    : e.statut === 'cache' ? `<span class="m-badge warn">À vérifier</span> Dernière lecture le ${esc(fmtLecture(e.lu_le!))} (${n(e.evenements ?? 0)}). Le site n’a pas pu être relu : ${esc(e.message)}. Les événements de la dernière lecture restent affichés.`
+    : `<span class="m-badge danger">Illisible</span> Lecture impossible : ${esc(e.message)}. Vérifiez l’adresse (voir « Où trouver cette adresse ? »).`
+  el.innerHTML = `
+    <h2 id="t-site">${ic('agenda')}Agenda de votre site internet</h2>
+    <p class="m-intro">Les événements publiés sur le site de la commune sont repris dans l’application à chaque mise à jour, sans ressaisie. Ils s’ajoutent à la liste « Repris » ci-dessous, où vous pouvez les masquer ou les mettre en avant.</p>
+    <form id="f-site" novalidate>
+      <label class="m-field"><span>Adresse de l’agenda de votre site <small>(commence par https://)</small></span>
+        <input type="url" name="url" inputmode="url" autocomplete="url" maxlength="500" spellcheck="false" placeholder="https://www.ma-commune.fr/agenda/?ical=1" aria-describedby="site-etat" value="${esc(d.url)}" /></label>
+      <p id="site-etat" class="m-small m-site-etat">${etat}</p>
+      <details class="m-pli-carte m-aide"><summary>Où trouver cette adresse ?</summary>
+        <ul>
+          <li><strong>WordPress avec The Events Calendar</strong> : l’adresse de la page de l’agenda suivie de <code>?ical=1</code>, par exemple <code>https://www.ma-commune.fr/agenda/?ical=1</code>. L’adresse de l’API (<code>…/wp-json/tribe/events/v1/events</code>) convient aussi.</li>
+          <li><strong>Events Manager, Modern Events Calendar</strong> : clic droit sur le lien « iCal » ou « S’abonner » de l’agenda, puis « Copier l’adresse du lien ».</li>
+          <li><strong>Google Agenda</strong> (agenda rendu public) : Paramètres de l’agenda › Intégrer l’agenda › « Adresse publique au format iCal ».</li>
+          <li>Une adresse qui commence par <code>webcal://</code> convient aussi.</li>
+        </ul>
+        <p>Sont repris les événements publics des 90 prochains jours, avec les heures de votre site. Sans adresse précise, un événement est rattaché à la commune, et sa fiche le dit. Votre site n’est lu qu’une fois par mise à jour : il n’est pas ralenti.</p>
+      </details>
+      <div class="m-actions"><button class="m-btn primary" type="submit">${ic('check')}Enregistrer</button>${d.url ? '<button class="m-btn" type="button" id="b-site-retirer">Ne plus reprendre cet agenda</button>' : ''}</div>
+    </form>`
+  const f = $<HTMLFormElement>('#f-site', el), inp = f.elements.namedItem('url') as HTMLInputElement
+  const enregistrer = async (url: string) => {
+    try {
+      await api(`/communes/${commune.slug}/agenda-site`, { method: 'PUT', body: { url } })
+      statut(url ? 'Adresse de l’agenda enregistrée : ses événements arriveront à la prochaine mise à jour.' : 'L’agenda de votre site n’est plus repris.')
+      await sectionAgendaSite(el, rafraichir)
+      rafraichir()
+      $<HTMLInputElement>('input[name=url]', el)?.focus()
+    } catch (err) {
+      // refus affiché sous le champ (lu avec lui : aria-describedby), en plus de la notification
+      inp.setAttribute('aria-invalid', 'true')
+      $('#site-etat', el).innerHTML = `<span class="m-badge danger">Refusée</span> ${esc((err as Error).message)}`
+      statut((err as Error).message)
+      inp.focus()
+    }
+  }
+  inp.oninput = () => inp.removeAttribute('aria-invalid')
+  f.onsubmit = ev => {
+    ev.preventDefault()
+    const url = inp.value.trim()
+    if (!url) { statut('Indiquez l’adresse de l’agenda, ou choisissez « Ne plus reprendre cet agenda ».'); inp.focus(); return }
+    enregistrer(url)
+  }
+  const retirer = $('#b-site-retirer', el)
+  if (retirer) retirer.onclick = () => enregistrer('')
 }
 
 // ------------------------------------------------------------------ messages
@@ -530,7 +593,8 @@ async function vueEvenements(vue: HTMLElement, edition?: Evenement) {
       <div class="m-actions"><button class="m-btn small" data-edit="${e.id}">Modifier<span class="m-sr"> « ${esc(e.titre)} »</span></button>${e.fin < auj() ? `<button class="m-btn small" data-copie="${e.id}">Reprendre<span class="m-sr"> « ${esc(e.titre)} »</span></button>` : ''}<button class="m-btn small danger" data-del="${e.id}">Supprimer<span class="m-sr"> « ${esc(e.titre)} »</span></button></div></li>`
   }
   vue.innerHTML = `
-    <p class="m-intro">Les événements apparaissent sur la carte de l'application et dans sa liste « À venir », avec l'itinéraire pour s'y rendre en bus, à pied ou à vélo. Ils disparaissent d'eux-mêmes une fois terminés.</p>
+    <p class="m-intro">Les événements apparaissent sur la carte de l'application et dans sa liste « À venir », avec l'itinéraire pour s'y rendre en bus, à pied ou à vélo. Ils disparaissent d'eux-mêmes une fois terminés.
+      Votre site internet a déjà un agenda ? <a href="#t-site">Reliez-le</a> : ses événements arrivent ici sans ressaisie.</p>
     <section class="m-card" aria-labelledby="t-evt">
       <h2 id="t-evt">${edition?.id ? 'Modifier l’événement' : 'Nouvel événement'}</h2>
       <form id="f-evt">
@@ -568,7 +632,9 @@ async function vueEvenements(vue: HTMLElement, edition?: Evenement) {
     <h2>À venir <span class="m-count">${avenir.length}</span></h2>
     ${avenir.length ? `<ul class="m-list m-card">${avenir.map(item).join('')}</ul>` : vide('agenda', 'Aucun événement à venir. Fête, marché, concert, réunion publique ? Ajoutez-le ci-dessus : il apparaîtra sur la carte avec l’itinéraire pour s’y rendre.')}
     ${passes.length ? `<h2>Passés <span class="m-count">${passes.length}</span></h2><ul class="m-list m-card">${passes.map(item).join('')}</ul>` : ''}
+    <section class="m-card" id="m-agenda-site" aria-labelledby="t-site"></section>
     <div id="m-imports"></div>`
+  sectionAgendaSite($('#m-agenda-site', vue), () => sectionImports($('#m-imports', vue), 'evenement'))
   sectionImports($('#m-imports', vue), 'evenement')
   const f = $<HTMLFormElement>('#f-evt', vue)
   const el = (n: string) => f.elements.namedItem(n) as HTMLInputElement

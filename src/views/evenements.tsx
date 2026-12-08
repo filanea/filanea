@@ -1,6 +1,6 @@
 // Événements publiés par les mairies : liste « À venir », fiche, arrêts proches et itinéraire pour s'y rendre.
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
-import { addDays, distance, fmtHM, inWindow, type Evenement, type Network, type Pois } from '../net'
+import { addDays, distance, fmtHM, inWindow, lieuPrecis, type Evenement, type Network, type Pois } from '../net'
 import { lieuDeLEvenement } from './lieu'
 import { normalize } from '../search'
 import { FILTRE_VIDE, PERIODES, filtreActif, type FiltreAgenda, type Salle } from '../agenda'
@@ -24,7 +24,8 @@ export function quand(e: Evenement, today: string) {
   return `${jour(e.debut, today)}${e.heure_debut ? `, ${heure(e.heure_debut)}${e.heure_fin ? ` – ${heure(e.heure_fin)}` : ''}` : ''}`
 }
 
-const mairie = (nom?: string) => (nom ? `la mairie ${/^[aeiouyhàâéèêëîïôöûü]/i.test(nom) ? 'd’' : 'de '}${nom}` : 'la mairie')
+const de = (nom: string) => `${/^[aeiouyhàâéèêëîïôöûü]/i.test(nom) ? 'd’' : 'de '}${nom}`
+const mairie = (nom?: string) => (nom ? `la mairie ${de(nom)}` : 'la mairie')
 
 /** Ligne d'un événement : date en pastille, titre, quand et (si utile) où. */
 export function EvtRow({ e, today, onOpen, lieu = true }: { e: Evenement; today: string; onOpen: (id: string) => void; lieu?: boolean }) {
@@ -132,9 +133,11 @@ export function SalleView({ net, salle, now, pos, onBack, onPlace, onEvenement, 
 }
 
 export function EvenementView({ net, e, now, pos, onBack, onPlace, onGo, pois, onPoi }: { net: Network; e: Evenement; now: { date: string; sec: number }; pos: { lat: number; lon: number; simulated: boolean }; onBack: () => void; onPlace: (i: number) => void; onGo: (e: Evenement) => void; pois: Pois | null; onPoi: (i: number) => void }) {
-  const lieu = useMemo(() => lieuDeLEvenement(e, pois), [e, pois])
+  const precis = lieuPrecis(e)
+  const lieu = useMemo(() => (precis ? lieuDeLEvenement(e, pois) : undefined), [e, pois, precis])
   const ics = useMemo(() => `data:text/calendar;charset=utf-8,${encodeURIComponent(icsEvenement(e))}`, [e])
-  const stops = useMemo(() => net.places.map(p => ({ i: p.i, d: distance(p.lat, p.lon, e.lat, e.lon) })).filter(s => s.d <= 500).sort((a, b) => a.d - b.d).slice(0, 3), [net, e])
+  const stops = useMemo(() => (precis ? net.places.map(p => ({ i: p.i, d: distance(p.lat, p.lon, e.lat, e.lon) })).filter(s => s.d <= 500).sort((a, b) => a.d - b.d).slice(0, 3) : []), [net, e, precis])
+  const site = e.origine === 'site' ? /\(([^)]+)\)$/.exec(e.source ?? '')?.[1] : undefined
   // départs affichés : ceux du jour de l'événement, une heure avant son début (sinon, ceux d'aujourd'hui)
   const debutSec = e.heure_debut ? Number(e.heure_debut.slice(0, 2)) * 3600 + Number(e.heure_debut.slice(3)) * 60 : 9 * 3600
   const jourEvt = e.debut > now.date && inWindow(net, e.debut) ? { date: e.debut, sec: Math.max(0, debutSec - 3600) } : null
@@ -146,20 +149,23 @@ export function EvenementView({ net, e, now, pos, onBack, onPlace, onGo, pois, o
         : lieu?.photo && <figure class="lieu-photo"><img src={lieu.photo} alt="" loading="lazy" /><figcaption>Le lieu : {lieu.name}{lieu.photoCredit ? ` · photo : ${lieu.photoCredit}` : ''}</figcaption></figure>}
       <p class="evt-quand"><Icon name="calendar" size={18} /><strong>{quand(e, now.date)}</strong></p>
       <p class="evt-lieu"><Icon name="pin" size={18} /><span>{lieu ? <button class="link evt-lieu-lien" onClick={() => onPoi(lieu.i)}><strong>{e.lieu}</strong></button> : <strong>{e.lieu}</strong>}{e.adresse && normalize(e.adresse) !== normalize(e.lieu) && <span class="muted"> · {e.adresse}</span>}</span></p>
+      {!precis && <p class="muted small evt-sans-lieu">Lieu précis non indiqué par le site de la mairie : l’événement est rattaché à la commune{e.commune_nom ? ` ${de(e.commune_nom)}` : ''}. Renseignez-vous auprès des organisateurs.</p>}
       {e.prix && <p class="evt-lieu"><Icon name="ticket" size={18} /><span>{e.prix}</span></p>}
-      <DistanceVous pos={pos} lat={e.lat} lon={e.lon} />
+      {precis && <DistanceVous pos={pos} lat={e.lat} lon={e.lon} />}
       <div class="evt-actions">
-        <button class="btn primary" onClick={() => onGo(e)}><Icon name="route" size={18} /> Comment y aller</button>
+        <button class="btn primary" onClick={() => onGo(e)}><Icon name="route" size={18} /> {precis || !e.commune_nom ? 'Comment y aller' : `Aller à ${e.commune_nom}`}</button>
         <a class="btn ghost" href={ics} download={nomIcs(e)}><Icon name="calendar" size={18} /> Ajouter à mon agenda</a>
       </div>
       {e.texte && <p class="evt-texte">{e.texte}</p>}
       {e.lien && <p><a href={e.lien} target="_blank" rel="noopener" class="link">Plus d’informations <Icon name="external" size={14} /><span class="sr-only"> (nouvel onglet)</span></a></p>}
-      <section>
+      {precis && <section>
         <h3 class="section-title"><Icon name="bus" size={16} /> Arrêts à proximité</h3>
         {jourEvt && stops.length > 0 && <p class="muted small">Départs du {jour(jourEvt.date, now.date).replace(/^./, c => c.toLowerCase())} à partir de {heure(fmtHM(jourEvt.sec))}.</p>}
         {stops.length ? stops.map(s => <PlaceCard key={s.i} net={net} place={s.i} now={jourEvt ?? now} dist={s.d} onOpen={onPlace} autreJour={!!jourEvt} />) : <p class="muted">Aucun arrêt à moins de 500 m : « Comment y aller » propose aussi la marche.</p>}
-      </section>
-      <p class="muted small">{e.source
+      </section>}
+      <p class="muted small">{e.origine === 'site'
+        ? <>{e.avant && <>Événement mis en avant par {mairie(e.commune_nom)}. </>}Repris de l’agenda du site de {mairie(e.commune_nom)}{site ? ` (${site})` : ''}.{e.heure_debut ? '' : ' Les horaires ne sont pas indiqués : vérifiez-les auprès des organisateurs.'}</>
+        : e.source
         ? <>{e.avant && <>Événement mis en avant par {mairie(e.commune_nom)}. </>}Source : {e.source}, via DATAtourisme. Les horaires ne sont pas fournis : vérifiez-les auprès des organisateurs.</>
         : <>Événement proposé par {mairie(e.commune_nom)}. Vérifiez auprès des organisateurs en cas de météo défavorable.</>}</p>
     </div>

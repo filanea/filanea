@@ -1,5 +1,5 @@
 // Agenda : filtres (période, jour, type, mot-clé) et regroupement des événements par lieu.
-import { addDays, distance, type Evenement, type Pois } from './net'
+import { addDays, distance, lieuPrecis, type Evenement, type Pois } from './net'
 import { normalize } from './search'
 import { lieuDeLEvenement } from './views/lieu'
 
@@ -42,7 +42,8 @@ export interface Salle { cle: string; nom: string; adresse: string; lat: number;
 
 export function salles(evts: Evenement[], pois: Pois | null): Salle[] {
   const res: Salle[] = []
-  for (const e of evts) {
+  // sans lieu précis (rattaché à la commune), un événement n'a pas d'épingle sur la carte
+  for (const e of evts.filter(lieuPrecis)) {
     const p = lieuDeLEvenement(e, pois)
     const cle = p ? `poi:${p.i}` : `evt:${normalize(e.lieu)}`
     // même nom de lieu saisi, à moins de 150 m : même salle

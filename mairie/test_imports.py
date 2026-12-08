@@ -60,17 +60,24 @@ class Imports(unittest.TestCase):
         # nom écrit autrement (accents, tirets, majuscules) : même commune
         autre_graphie = NOM.upper().replace("-", " ")
         ecrire("agenda.json", {"evenements": [evt("dt-a", NOM, J(3)), evt("dt-b", autre_graphie, J(5)), evt("dt-passe", NOM, J(-5)),
-                                              evt("dt-ailleurs", "Gex", J(3))]})
+                                              evt("dt-ailleurs", "Gex", J(3)),
+                                              # agenda du site de la mairie : rattaché par la commune de la source, même si le lieu est ailleurs
+                                              dict(evt("site-1", "Gex", J(4)), commune=SLUG, origine="site", source="Site de la mairie (exemple.test)", position="commune"),
+                                              dict(evt("site-2", NOM, J(4)), commune="autre", origine="site", source="Site de la mairie (autre.test)")],
+                               "sites": [{"commune": SLUG, "url": "https://exemple.test/agenda/?ical=1", "statut": "ok", "lu_le": "2026-12-08T05:00", "evenements": 1}]})
         ecrire("balades.json", {"parcours": [balade("osm-1", NOM), balade("dt-c", NOM, "Office de tourisme"), balade("osm-2", "Gex")]})
         ecrire("travaux.json", {"travaux": [chantier("dl-1", NOM, J(10)), chantier("dl-fini", NOM, J(-1)), chantier("dl-ailleurs", "Gex", J(10))]})
 
     def ctx(self):
-        return {"territoire": T, "commune_ban": NOM, "nom": ENCART["nom"]}
+        return {"slug": SLUG, "territoire": T, "commune_ban": NOM, "nom": ENCART["nom"]}
 
     def test_seulement_la_commune(self):
         e, b, w = S.importes_commune(self.ctx(), {})
         self.assertEqual([x["id"] for x in w], ["dl-1"])  # ni le chantier terminé, ni celui d'une autre commune
-        self.assertEqual([x["id"] for x in e], ["dt-a", "dt-b"])  # ni l'événement passé, ni celui d'une autre commune
+        self.assertEqual([x["id"] for x in e], ["dt-a", "site-1", "dt-b"])  # ni l'événement passé, ni celui d'une autre commune
+        site = next(x for x in e if x["id"] == "site-1")
+        self.assertEqual((site["origine"], site["position"], site["source"]), ("site", "commune", "Site de la mairie (exemple.test)"))
+        self.assertEqual(next(x for x in e if x["id"] == "dt-a")["origine"], "datatourisme")
         self.assertEqual({x["id"] for x in b}, {"osm-1", "dt-c"})
         osm = next(x for x in b if x["id"] == "osm-1")
         self.assertEqual(osm["lien"], "https://www.openstreetmap.org/relation/1")  # d'où vient le contenu
@@ -94,6 +101,31 @@ class Imports(unittest.TestCase):
         self.assertEqual([(x["id"], x["commune"], x["commune_nom"]) for x in pa], [("osm-1", SLUG, ENCART["nom"])])
         with open(os.path.join(os.environ["CONTENUS_DIR"], T, f"agenda-{SLUG}.ics"), encoding="utf-8") as fh:
             self.assertIn("Événement dt-b", fh.read())
+
+
+    def test_adresse_de_l_agenda_du_site(self):
+        v = S.valider_adresse_agenda
+        self.assertEqual(v("  webcal://www.exemple.test/agenda/?ical=1#haut "), "https://www.exemple.test/agenda/?ical=1")
+        self.assertEqual(v(""), "")
+        for url in ("http://www.exemple.test/a.ics", "https://localhost/a.ics", "https://10.1.2.3/a", "https://[::1]/a", "https://serveur.local/a",
+                    "https://www.exemple.test:8080/a", "https://moi:secret@www.exemple.test/a", "ftp://www.exemple.test/a", "javascript:alert(1)",
+                    "https://intranet/a", "https://www.exemple.test/" + "a" * 600, "https://www.exemple.test/<script>"):
+            with self.assertRaises(S.Refus, msg=url):
+                v(url)
+
+    def test_sources_publiees_pour_le_pipeline(self):
+        with S.db() as c:
+            c.execute("DELETE FROM sources_agenda")
+            c.execute("INSERT INTO sources_agenda VALUES (?,?,?,?)", (SLUG, "https://www.exemple.test/agenda/?ical=1", "", "t@x"))
+        S.publier(T)
+        self.assertEqual(publie("sources-agenda.json")["sources"],
+                         [{"commune": SLUG, "commune_nom": ENCART["nom"], "commune_ban": NOM, "url": "https://www.exemple.test/agenda/?ical=1"}])
+        self.assertEqual(S.etat_agenda_site(T, SLUG)["statut"], "ok")  # dernière lecture par le pipeline, montrée à la mairie
+        self.assertIsNone(S.etat_agenda_site(T, "inconnue"))
+        with S.db() as c:
+            c.execute("DELETE FROM sources_agenda")
+        S.publier(T)
+        self.assertEqual(publie("sources-agenda.json")["sources"], [])
 
 
 if __name__ == "__main__":

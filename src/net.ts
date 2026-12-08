@@ -447,8 +447,12 @@ export function useParcours(): Parcours[] {
 export interface Evenement {
   id: string; titre: string; texte: string; cat: string; cat_label: string; debut: string; fin: string; heure_debut: string; heure_fin: string
   lieu: string; adresse: string; lat: number; lon: number; prix: string; lien: string; commune_nom?: string
-  /** événement repris d'un office de tourisme (DATAtourisme) : son auteur ; absent pour ceux des mairies */
+  /** événement repris d'une source publique : son auteur (office de tourisme, « Site de la mairie (domaine) ») ; absent pour ceux saisis par les mairies */
   source?: string
+  /** « site » : repris de l'agenda du site de la mairie ; absent : DATAtourisme (ou saisi par la mairie, sans source) */
+  origine?: 'site'
+  /** « commune » : le site ne donne pas de lieu précis, l'événement est rattaché à la commune (position = centre de la commune) */
+  position?: 'commune'
   /** événement repris que la mairie met en avant (publié avec ses événements) */
   avant?: boolean
   /** photo publiée par la mairie (contenus/<territoire>/photos/) et son crédit */
@@ -456,12 +460,14 @@ export interface Evenement {
 }
 const lireEvenements = (url: string): Promise<Evenement[]> => fetch(url, { cache: 'no-cache' })
   .then(r => (r.ok ? r.json() : { evenements: [] })).then(d => (Array.isArray(d.evenements) ? d.evenements : [])).catch(() => [])
+/** L'événement a une position précise (pas seulement le centre de sa commune) : il se place sur la carte et près des lieux. */
+export const lieuPrecis = (e: Evenement) => e.position !== 'commune'
 const motsTitre = (s: string) => new Set(s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[^a-z0-9]+/).filter(w => w.length >= 5))
-/** Un événement d'office de tourisme déjà publié par la mairie (mis en avant, ou même jour, au même endroit ou de même titre)
+/** Un événement repris (office de tourisme, site de la mairie) déjà publié par la mairie (mis en avant, ou même jour, au même endroit ou de même titre)
  * n'est pas répété ; ceux que la mairie a masqués sont retirés. */
 export function fusionAgenda(mairie: Evenement[], tourisme: Evenement[], masques = new Set<string>()): Evenement[] {
   const ids = new Set(mairie.map(m => m.id))
-  const doublon = (t: Evenement) => ids.has(t.id) || mairie.some(m => m.debut === t.debut && (distance(m.lat, m.lon, t.lat, t.lon) < 300
+  const doublon = (t: Evenement) => ids.has(t.id) || mairie.some(m => m.debut === t.debut && ((lieuPrecis(t) && distance(m.lat, m.lon, t.lat, t.lon) < 300)
     || [...motsTitre(t.titre)].some(w => motsTitre(m.titre).has(w))))
   return [...mairie, ...tourisme.filter(t => !masques.has(`evenement:${t.id}`) && !doublon(t))]
 }

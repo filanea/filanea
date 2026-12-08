@@ -371,3 +371,9 @@ pre.m-code { background: var(--nuit); color: #e3e7fb; padding: var(--s-3); borde
 .m-jours .m-check:last-child { border-radius: 999px; align-items: center; padding: .4rem .8rem; }
 .m-jours .m-check:last-child input { margin-top: 0; }
 .m-saison { margin-bottom: var(--s-2); }
+
+/* agenda du site de la commune : aide pliée, adresses longues coupées */
+.m-site-etat { margin: 0 0 var(--s-2); }
+.m-aide ul { margin: 0 0 var(--s-2); padding-left: 1.2rem; display: grid; gap: var(--s-1); }
+.m-aide p { margin: 0 0 var(--s-2); color: var(--muted); }
+.m-aide code { font-size: var(--t-xs); background: var(--surface-2); padding: .05rem .3rem; border-radius: 4px; overflow-wrap: anywhere; }
