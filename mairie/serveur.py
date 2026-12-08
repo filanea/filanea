@@ -65,7 +65,7 @@ JETON_MIN = 15
 SESSION_JOURS = 30
 COOKIE = "maillage_mairie"
 MAX_CORPS = 64 * 1024
-CATEGORIES = {"services", "education", "sante", "commerces", "loisirs", "dechets", "transport"}
+CATEGORIES = {"services", "education", "sante", "commerces", "loisirs", "dechets", "transport", "titres"}
 LOCK = threading.Lock()
 
 

@@ -24,13 +24,14 @@ export const PICTOS: Record<string, { nom: string; d: string }> = {
   couverts: { nom: 'Restauration', d: 'M7 3v8a2 2 0 0 0 2 2v8M5 3v5a2 2 0 0 0 2 2M9 3v5a2 2 0 0 1-2 2M17 21V3c-2 1-3 4-3 8h3' },
   benne: { nom: 'Déchetterie', d: 'M7 19h10M8 19l-2-9h12l-2 9M9 10V7h6v3M4 10h16' },
   poubelle: { nom: 'Poubelle', d: 'M4 7h16M10 7V4h4v3M6 7l1 13h10l1-13M10 11v6M14 11v6' },
+  ticket: { nom: 'Titre de transport', d: 'M3 8V6a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v2a2 2 0 0 0 0 4v2a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-2a2 2 0 0 0 0-4Zm10-3v14' },
   avion: { nom: 'Avion', d: 'M3 13l8-2V5a1 1 0 0 1 2 0v6l8 2v2l-8-1v4l2 2H9l2-2v-4l-8 1v-2Z' },
   info: { nom: 'Information', d: 'M12 11v8M12 6v.5M9 19h6' },
 }
 
 /** Pictogramme d'origine de chaque catégorie de lieux (pipeline/build_pois.py). */
 export const PICTO_CATEGORIE: Record<string, string> = {
-  services: 'fronton', education: 'toque', sante: 'croix', loisirs: 'ballon', commerces: 'panier', dechets: 'benne', transport: 'avion',
+  services: 'fronton', education: 'toque', sante: 'croix', loisirs: 'ballon', commerces: 'panier', dechets: 'benne', transport: 'avion', titres: 'ticket',
 }
 
 const PLUS = 'M12 8v8M8 12h8'
