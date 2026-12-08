@@ -36,16 +36,17 @@ export function EvtRow({ e, today, onOpen, lieu = true }: { e: Evenement; today:
 }
 
 /** « À venir » : choix de la période (la carte suit le même choix) et liste des événements. */
-export function EvenementsList({ evts, tous, today, onOpen, periode, setPeriode }: {
+export function EvenementsList({ evts, tous, today, onOpen, periode, setPeriode, discret = false }: {
   /** événements de la période choisie */ evts: Evenement[]
   /** nombre d'événements à venir, toutes périodes */ tous: number
   today: string; onOpen: (id: string) => void; periode: Periode; setPeriode: (p: Periode) => void
+  /** l'en-tête de la rubrique Agenda tient lieu de titre */ discret?: boolean
 }) {
   const [tout, setTout] = useState(false)
   if (!tous) return null
   const vus = tout ? evts : evts.slice(0, 4)
   return (
-    <Bloc id="evts-title" icon="calendar" titre="Agenda" sous={`${tous} événement${tous > 1 ? 's' : ''} à venir`}>
+    <Bloc id="evts-title" icon="calendar" titre="Agenda" sous={`${tous} événement${tous > 1 ? 's' : ''} à venir`} discret={discret}>
       <div class="segmented small-seg evt-periodes" role="group" aria-label="Période (la carte suit le même choix)">
         {PERIODES.map(([p, label]) => <button key={p} class={periode === p ? 'on' : ''} aria-pressed={periode === p} onClick={() => setPeriode(p)}>{label}</button>)}
       </div>

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'preact/hooks'
 import {
   Network, Kind, KIND_LABEL, useMessages, stationLabel, departures, nearestPlaces, tripsOfRoute, referenceTrip, fmtHM, fmtDay, addDays, distance, inWindow, fmtDuration, routeKey, type Route, type Trip
 } from '../net'
-import { Bloc, BusWhen, Empty, Header, Icon, MairieMessages, Pill, ReportLink, TheoNotice, usePreview } from '../ui'
+import { Bloc, BusWhen, Empty, Header, Icon, MairieMessages, Pill, ReportLink, RubriqueTete, TheoNotice, usePreview } from '../ui'
 import { busStatus, useBusRealtime } from '../busRealtime'
 import { TrainBoard } from '../trains'
 import { plan, type Journey } from '../router'
@@ -148,6 +148,15 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
     </>
   )
 
+  // en-tête de la rubrique : son nom et ce qu'elle contient (le détail des blocs suit)
+  const pluriel = (n: number, mot: string) => `${n} ${mot}${n > 1 ? 's' : ''}`
+  const jour = new Date(`${now.date}T12:00:00`).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })
+  const tete = actif === 'accueil' ? <RubriqueTete icon="locate" titre="Près d’ici" surtitre={jour.charAt(0).toUpperCase() + jour.slice(1)} sous="Départs, sorties et lieux autour de vous" />
+    : actif === 'transports' ? <RubriqueTete icon="bus" titre="Transports" sous={`Départs, lignes et gares · ${net.tenant.name}`} />
+    : actif === 'lieux' ? <RubriqueTete icon="pin" titre="Lieux" sous={`${procheLieux.length} lieu${procheLieux.length > 1 ? 'x' : ''} à moins de 1,5 km${poiHidden.length ? ` · ${pluriel(poiHidden.length, 'catégorie')} masquée${poiHidden.length > 1 ? 's' : ''}` : ''}`} />
+    : actif === 'agenda' ? <RubriqueTete icon="calendar" titre="Agenda" sous={`${pluriel(evtsTous, 'événement')} à venir`} />
+    : <RubriqueTete icon="walk" titre="Balades" sous={`${pluriel(balades.length, 'balade')} à pied et à vélo, des plus proches aux plus lointaines`} />
+
   let panneau
   if (actif === 'accueil') panneau = (
     <>
@@ -209,19 +218,19 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
     </>
   )
   else if (actif === 'lieux') panneau = (
-    <Bloc id="lieux-title" icon="pin" titre="Lieux utiles" sous={`À moins de 1,5 km, du plus proche au plus loin${poiHidden.length ? ` · ${poiHidden.length} catégorie${poiHidden.length > 1 ? 's' : ''} masquée${poiHidden.length > 1 ? 's' : ''}` : ''}`}
+    <Bloc id="lieux-title" icon="pin" titre="Lieux utiles" discret sous={`À moins de 1,5 km, du plus proche au plus loin${poiHidden.length ? ` · ${poiHidden.length} catégorie${poiHidden.length > 1 ? 's' : ''} masquée${poiHidden.length > 1 ? 's' : ''}` : ''}`}
       action={<button class="link voir-tout" onClick={onCategories}>Catégories</button>}>
       {(plusLieux ? procheLieux : procheLieux.slice(0, 15)).map(lieuRow)}
       {!procheLieux.length && <p class="muted">Aucun lieu utile à moins de 1,5 km. Cherchez-en un par son nom avec la recherche.</p>}
       {procheLieux.length > 15 && <button class="link evt-plus" onClick={() => setPlusLieux(v => !v)} aria-expanded={plusLieux}>{plusLieux ? 'Voir moins' : `Voir les ${procheLieux.length} lieux`}</button>}
     </Bloc>
   )
-  else if (actif === 'agenda') panneau = <EvenementsList evts={evenements} tous={evtsTous} today={now.date} onOpen={onEvenement} periode={periode} setPeriode={setPeriode} />
+  else if (actif === 'agenda') panneau = <EvenementsList evts={evenements} tous={evtsTous} today={now.date} onOpen={onEvenement} periode={periode} setPeriode={setPeriode} discret />
   else {
     const filtrees = balades.filter(p => usageBalade === 'tout' || p.usage === usageBalade || p.usage === 'mixte')
     const aVelo = balades.some(p => p.usage !== 'pied'), aPied = balades.some(p => p.usage !== 'velo')
     panneau = (
-      <Bloc id="balades-title" icon="walk" titre="Balades à pied et à vélo" sous="Des plus proches aux plus lointaines">
+      <Bloc id="balades-title" icon="walk" titre="Balades à pied et à vélo" discret>
         {aVelo && aPied && (
           <div class="segmented small-seg evt-periodes" role="group" aria-label="Type de balade (la carte suit le même choix)">
             {([['tout', 'Toutes'], ['pied', 'À pied'], ['velo', 'À vélo']] as const).map(([u, label]) => (
@@ -238,8 +247,7 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
 
   return (
     <div class="sheet-body">
-      {/* la rubrique est choisie dans la navigation principale ; son nom reste lisible par les lecteurs d'écran */}
-      <h2 class="sr-only">{themes.find(([t]) => t === actif)?.[1]}</h2>
+      {tete}
       <button class="search-pill" onClick={onSearch} aria-label="Rechercher dans la commune : lieu, arrêt, événement, adresse">
         <Icon name="search" /> <span>Lieu, arrêt, événement, adresse…</span>
       </button>
