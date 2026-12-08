@@ -317,10 +317,11 @@ def publier(territoire):
 
 
 def importes(territoire):
-    """Événements (agenda.json) et balades (balades.json) repris des sources publiques pour le territoire."""
+    """Événements (agenda.json), balades (balades.json) et travaux (travaux.json) repris des sources publiques pour le territoire."""
     a = lire_json(os.path.join(DONNEES_DIR, territoire, "agenda.json"), {}).get("evenements", [])
     b = lire_json(os.path.join(DONNEES_DIR, territoire, "balades.json"), {}).get("parcours", [])
-    return [e for e in a if e.get("id")], [p for p in b if p.get("id") and p.get("source")]
+    w = lire_json(os.path.join(DONNEES_DIR, territoire, "travaux.json"), {}).get("travaux", [])
+    return [e for e in a if e.get("id")], [p for p in b if p.get("id") and p.get("source")], [x for x in w if x.get("id") and x.get("source")]
 
 
 def sans_accent(s):
@@ -328,9 +329,9 @@ def sans_accent(s):
 
 
 def importes_commune(ctx, choix):
-    """Ce que la mairie peut trier : événements à venir et balades dont le lieu ou le départ est dans la commune."""
+    """Ce que la mairie peut trier : événements à venir, balades et travaux en cours ou à venir situés dans la commune."""
     ici = sans_accent(ctx["commune_ban"])
-    evts, balades = importes(ctx["territoire"])
+    evts, balades, travaux = importes(ctx["territoire"])
     jour = today().isoformat()
     ch = lambda t, i: choix.get((t, i), "")  # noqa: E731
     e = [{"id": x["id"], "titre": x.get("titre", ""), "debut": x.get("debut", ""), "fin": x.get("fin", ""), "lieu": x.get("lieu", ""),
@@ -340,7 +341,11 @@ def importes_commune(ctx, choix):
           "source": x.get("source", ""), "lien": x.get("lien", "") or (f"https://www.openstreetmap.org/relation/{x['id'][4:]}" if x["id"].startswith("osm-") else ""),
           "choix": ch("balade", x["id"])}
          for x in balades if sans_accent(x.get("commune_nom")) == ici]
-    return sorted(e, key=lambda x: (x["debut"], x["titre"])), sorted(b, key=lambda x: x["nom"].lower())
+    w = [{"id": x["id"], "titre": x.get("titre", ""), "debut": x.get("debut", ""), "fin": x.get("fin", ""), "adresse": x.get("adresse", ""),
+          "gene_label": x.get("gene_label", ""), "source": x.get("source", ""), "lien": x.get("lien", ""), "choix": ch("travaux", x["id"])}
+         for x in travaux if sans_accent(x.get("commune_nom")) == ici and x.get("fin", "") >= jour]
+    return (sorted(e, key=lambda x: (x["debut"], x["titre"])), sorted(b, key=lambda x: x["nom"].lower()),
+            sorted(w, key=lambda x: (x["debut"], x["titre"])))
 
 
 def publier_tout():
@@ -1073,7 +1078,7 @@ def envoyer_signalement(commune_nom, email, typ, x, texte_):
     titre_ = x.get("titre") or x.get("nom")
     msg["Subject"] = f"Erreur signalée par {commune_nom} : {titre_}"[:180]
     msg.set_content(
-        f"{email} ({commune_nom}) signale une erreur sur {'un événement' if typ == 'evenement' else 'une balade'} repris d'une source publique.\n\n"
+        f"{email} ({commune_nom}) signale une erreur sur { {'evenement': 'un événement', 'balade': 'une balade'}.get(typ, 'des travaux')} repris d'une source publique.\n\n"
         f"Contenu : {titre_}\nSource : {x['source']}\nIdentifiant : {x['id']}\nLien : {x.get('lien') or '-'}\n\n"
         f"Message :\n{texte_}\n\nÀ transmettre à la source : la correction sera reprise à la mise à jour suivante.\n\n{nom_service}\n")
     try:
@@ -1366,15 +1371,17 @@ class Handler(BaseHTTPRequestHandler):
         if quoi == "imports":
             with db() as c:
                 choix = {(r["type"], r["id"]): r["choix"] for r in c.execute("SELECT type, id, choix FROM choix_imports WHERE commune=?", (slug,))}
-            evts, balades = importes_commune(ctx, choix)
+            evts, balades, travaux = importes_commune(ctx, choix)
+            par_type = {"evenement": evts, "balade": balades, "travaux": travaux}
             if methode == "GET":
-                return self.envoyer(200, {"evenements": evts, "balades": balades})
+                return self.envoyer(200, {"evenements": evts, "balades": balades, "travaux": travaux})
             if methode == "POST":
                 d = self.corps()
                 typ, ident_, v = d.get("type"), d.get("id"), d.get("choix") or ""
-                if typ not in ("evenement", "balade") or v not in ("", "masque", "avant"):
+                # des travaux repris ne se « mettent pas en avant » : la mairie les masque, ou publie les siens
+                if typ not in par_type or v not in (("", "masque") if typ == "travaux" else ("", "masque", "avant")):
                     raise Refus(400, "choix invalide")
-                if ident_ not in {x["id"] for x in (evts if typ == "evenement" else balades)}:
+                if ident_ not in {x["id"] for x in par_type[typ]}:
                     raise Refus(400, "contenu inconnu dans cette commune")
                 with LOCK, db() as c:
                     if v:
@@ -1391,8 +1398,8 @@ class Handler(BaseHTTPRequestHandler):
             msg_ = texte(d, "texte", 1000)
             with db() as c:
                 choix = {(r["type"], r["id"]): r["choix"] for r in c.execute("SELECT type, id, choix FROM choix_imports WHERE commune=?", (slug,))}
-            evts, balades = importes_commune(ctx, choix)
-            x = next((x for x in (evts if typ == "evenement" else balades if typ == "balade" else []) if x["id"] == ident_), None)
+            evts, balades, travaux = importes_commune(ctx, choix)
+            x = next((x for x in {"evenement": evts, "balade": balades, "travaux": travaux}.get(typ, []) if x["id"] == ident_), None)
             if not x:
                 raise Refus(400, "contenu inconnu dans cette commune")
             titre_ = x.get("titre") or x.get("nom")

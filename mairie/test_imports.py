@@ -37,6 +37,11 @@ def balade(i, commune, source="OpenStreetMap"):
             "coords": [[6.1, 46.27], [6.11, 46.28]], "commune_nom": commune, "source": source}
 
 
+def chantier(i, commune, fin):
+    return {"id": i, "titre": f"Route barrée · Rue {i}", "texte": "", "gene": "barree", "gene_label": "Route barrée", "debut": J(-2), "fin": fin,
+            "lat": 46.27, "lon": 6.1, "adresse": f"Rue {i}", "lien": "", "commune_nom": commune, "source": "DiaLog"}
+
+
 def ecrire(nom, doc):
     os.makedirs(os.path.join(DONNEES, T), exist_ok=True)
     with open(os.path.join(DONNEES, T, nom), "w", encoding="utf-8") as fh:
@@ -57,12 +62,14 @@ class Imports(unittest.TestCase):
         ecrire("agenda.json", {"evenements": [evt("dt-a", NOM, J(3)), evt("dt-b", autre_graphie, J(5)), evt("dt-passe", NOM, J(-5)),
                                               evt("dt-ailleurs", "Gex", J(3))]})
         ecrire("balades.json", {"parcours": [balade("osm-1", NOM), balade("dt-c", NOM, "Office de tourisme"), balade("osm-2", "Gex")]})
+        ecrire("travaux.json", {"travaux": [chantier("dl-1", NOM, J(10)), chantier("dl-fini", NOM, J(-1)), chantier("dl-ailleurs", "Gex", J(10))]})
 
     def ctx(self):
         return {"territoire": T, "commune_ban": NOM, "nom": ENCART["nom"]}
 
     def test_seulement_la_commune(self):
-        e, b = S.importes_commune(self.ctx(), {})
+        e, b, w = S.importes_commune(self.ctx(), {})
+        self.assertEqual([x["id"] for x in w], ["dl-1"])  # ni le chantier terminé, ni celui d'une autre commune
         self.assertEqual([x["id"] for x in e], ["dt-a", "dt-b"])  # ni l'événement passé, ni celui d'une autre commune
         self.assertEqual({x["id"] for x in b}, {"osm-1", "dt-c"})
         osm = next(x for x in b if x["id"] == "osm-1")
@@ -73,10 +80,12 @@ class Imports(unittest.TestCase):
             c.execute("DELETE FROM choix_imports")
             c.executemany("INSERT INTO choix_imports VALUES (?,?,?,?,?,?)", [
                 (SLUG, "evenement", "dt-a", "masque", "", "t@x"), (SLUG, "evenement", "dt-b", "avant", "", "t@x"),
-                (SLUG, "balade", "osm-1", "avant", "", "t@x"), (SLUG, "balade", "dt-c", "masque", "", "t@x")])
+                (SLUG, "balade", "osm-1", "avant", "", "t@x"), (SLUG, "balade", "dt-c", "masque", "", "t@x"),
+                (SLUG, "travaux", "dl-1", "masque", "", "t@x")])
         S.publier(T)
         m = publie("imports.json")["masques"]
-        self.assertEqual({(x["type"], x["id"]) for x in m}, {("evenement", "dt-a"), ("balade", "dt-c")})
+        self.assertEqual({(x["type"], x["id"]) for x in m}, {("evenement", "dt-a"), ("balade", "dt-c"), ("travaux", "dl-1")})
+        self.assertEqual(publie("travaux.json")["travaux"], [])  # masquer ne copie rien dans les travaux de la mairie
         # mis en avant : rejoint les listes de la mairie (application, encart, calendrier)
         ev = [x for x in publie("evenements.json")["evenements"] if x.get("avant")]
         self.assertEqual([(x["id"], x["commune"], x["source"]) for x in ev], [("dt-b", SLUG, "Office de tourisme")])

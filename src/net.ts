@@ -363,14 +363,24 @@ export function useIdentite(nomCommune: string | undefined): IdentiteCommune | n
 
 /** Travaux publiés par les mairies (contenus/<territoire>/travaux.json) : gêne, période et emplacement. */
 export interface Travaux { id: string; commune: string; commune_nom?: string; titre: string; texte: string; gene: 'barree' | 'alternee' | 'genee' | 'pietons'; gene_label: string
-  debut: string; fin: string; lat: number; lon: number; adresse: string; lien: string }
+  debut: string; fin: string; lat: number; lon: number; adresse: string; lien: string
+  /** travaux repris d'une source publique (data/<territoire>/travaux.json) : « DiaLog », « Bison Futé » ; absente pour ceux des mairies */
+  source?: string; source_detail?: string }
+const lireTravaux = (url: string): Promise<Travaux[]> => fetch(url, { cache: 'no-cache' })
+  .then(r => (r.ok ? r.json() : { travaux: [] })).then(d => (Array.isArray(d.travaux) ? d.travaux : [])).catch(() => [])
+/** Travaux repris des sources publiques, sauf ceux que la mairie a masqués et ceux qu'elle a déjà publiés
+ * (à moins de 150 m d'un de ses chantiers, sur des dates qui se chevauchent). */
+export function fusionTravaux(mairie: Travaux[], publics: Travaux[], masques = new Set<string>()): Travaux[] {
+  const doublon = (t: Travaux) => mairie.some(m => m.debut <= t.fin && t.debut <= m.fin && distance(m.lat, m.lon, t.lat, t.lon) < 150)
+  return [...mairie, ...publics.filter(t => !masques.has(`travaux:${t.id}`) && !doublon(t))]
+}
 let travauxOnce: Promise<Travaux[]> | null = null
-/** Travaux en cours ou à venir (fin non dépassée), chargés une fois. */
+/** Travaux en cours ou à venir (fin non dépassée), chargés une fois : ceux des mairies, puis ceux des arrêtés publics. */
 export function useTravaux(): Travaux[] {
   const [t, setT] = useState<Travaux[]>([])
   useEffect(() => {
-    (travauxOnce ??= fetch(contenusUrl('travaux.json'), { cache: 'no-cache' })
-      .then(r => (r.ok ? r.json() : { travaux: [] })).then(d => (Array.isArray(d.travaux) ? d.travaux : [])).catch(() => [])).then(setT)
+    (travauxOnce ??= Promise.all([lireTravaux(contenusUrl('travaux.json')), lireTravaux(dataUrl('travaux.json')), masquesImports()])
+      .then(([m, p, x]) => fusionTravaux(m, p, x))).then(setT)
   }, [])
   const today = parisNow().date
   return t.filter(x => x.fin >= today)
@@ -401,7 +411,7 @@ export interface Parcours { id: string; nom: string; texte: string; usage: 'pied
   photos?: { photo: string; legende: string }[]; photo_credit?: string }
 const lireParcours = (url: string): Promise<Parcours[]> => fetch(url, { cache: 'no-cache' })
   .then(r => (r.ok ? r.json() : { parcours: [] })).then(d => (Array.isArray(d.parcours) ? d.parcours : [])).catch(() => [])
-/** Contenus repris des sources publiques que les mairies ont masqués (contenus/<territoire>/imports.json) : « evenement:<id> », « balade:<id> ». */
+/** Contenus repris des sources publiques que les mairies ont masqués (contenus/<territoire>/imports.json) : « evenement:<id> », « balade:<id> », « travaux:<id> ». */
 let masquesOnce: Promise<Set<string>> | null = null
 const masquesImports = () => (masquesOnce ??= fetch(contenusUrl('imports.json'), { cache: 'no-cache' })
   .then(r => (r.ok ? r.json() : { masques: [] }))

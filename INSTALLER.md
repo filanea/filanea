@@ -103,6 +103,7 @@ python3 -I pipeline/build_network.py pipeline/tenants/macommune.json --cache .ca
 python3 -I pipeline/build_pois.py public/data/macommune --cache .cache
 python3 -I pipeline/build_agenda.py public/data/macommune --cache .cache
 python3 -I pipeline/build_balades.py public/data/macommune --cache .cache
+python3 -I pipeline/build_travaux.py public/data/macommune --cache .cache
 python3 -I pipeline/build_communes.py public/data --cache .cache
 ```
 
@@ -112,9 +113,10 @@ python3 -I pipeline/build_communes.py public/data --cache .cache
 | `build_pois.py` | lieux utiles : mairies, écoles, santé, commerces… (`pois.json`) | OpenStreetMap (Overpass) |
 | `build_agenda.py` | agenda des offices de tourisme (`agenda.json`) | DATAtourisme |
 | `build_balades.py` | balades et itinéraires balisés, avec dénivelé (`balades.json`) | DATAtourisme, OpenStreetMap, altitudes IGN |
+| `build_travaux.py` | travaux et restrictions de circulation temporaires (`travaux.json`) | DiaLog (arrêtés de circulation), Bison Futé |
 | `build_communes.py` | contours des communes | OpenStreetMap |
 
-L'agenda et les balades sont facultatifs : si leur source ne répond pas, le reste n'est pas touché. Les téléchargements
+L'agenda, les balades et les travaux sont facultatifs : si leur source ne répond pas, le reste n'est pas touché. Les téléchargements
 sont gardés dans `.cache/` pour les fois suivantes.
 
 Vérifiez ensuite :
@@ -239,6 +241,7 @@ python3 -I pipeline/build_network.py pipeline/tenants/$T.json --cache .cache --o
 python3 -I pipeline/build_pois.py public/data/$T --cache .cache
 python3 -I pipeline/build_agenda.py public/data/$T --cache .cache || true
 python3 -I pipeline/build_balades.py public/data/$T --cache .cache || true
+python3 -I pipeline/build_travaux.py public/data/$T --cache .cache || true
 python3 -I pipeline/build_encarts.py public/data
 python3 -I pipeline/build_communes.py public/data --cache .cache
 npm ci
