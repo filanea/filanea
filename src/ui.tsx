@@ -1,8 +1,9 @@
 // Petits composants d'interface partagés.
 import { BRAND } from './brand'
 import { createContext, type ComponentChildren } from 'preact'
-import { useContext } from 'preact/hooks'
-import { Network, Route, fmtHM, fmtDay, addDays, parisNow, RANG_GRAVITE, distance, walkSeconds, type MairieMessage } from './net'
+import { useContext, useState } from 'preact/hooks'
+import { Network, Route, fmtHM, fmtDay, addDays, parisNow, RANG_GRAVITE, distance, walkSeconds, type IdentiteCommune, type MairieMessage } from './net'
+import { storageKey } from './tenant'
 import type { BusStatus } from './busRealtime'
 
 const PATHS: Record<string, string> = {
@@ -203,6 +204,37 @@ export function routeLabel(net: Network, r: number) {
 }
 
 /** Messages publiés par les mairies (travaux, arrêt déplacé, événement), du plus urgent au moins urgent. */
+/** Empreinte courte d'un texte (FNV-1a 32 bits) : retenir qu'un message a été fermé sans garder le message. */
+const empreinte = (s: string) => {
+  let h = 0x811c9dc5
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193)
+  return (h >>> 0).toString(36)
+}
+
+/** Message d'accueil de la mairie (rubrique « Identité »), en haut de « Près d'ici », sous les alertes. Fermé par
+ * l'habitant : choix gardé sur l'appareil (localStorage, jamais de cookie) avec l'empreinte du message, si bien
+ * qu'un nouveau message réapparaît. Couleur de la commune déjà rendue lisible (--brand : 4,5:1 sur blanc). */
+export function MessageAccueil({ identite }: { identite: IdentiteCommune }) {
+  const { texte = '', lien = '', intitule = '' } = identite.accueil ?? {}
+  const cle = storageKey(`accueil-ferme:${identite.commune}`), e = empreinte(`${texte}|${lien}|${intitule}`)
+  const [ferme, setFerme] = useState(() => { try { return localStorage.getItem(cle) } catch { return null } })
+  if (!texte || ferme === e) return null
+  const fermer = () => {
+    try { localStorage.setItem(cle, e) } catch { /* stockage indisponible : fermé le temps de la visite */ }
+    setFerme(e)
+    document.querySelector<HTMLElement>('.search-pill')?.focus()
+  }
+  const de = /^[aeiouyhâéèêîôûAEIOUYHÉÈÊÎÔÛ]/.test(identite.commune_nom) ? 'd’' : 'de '
+  return (
+    <section class="accueil-msg" aria-label="Message d’accueil de la mairie">
+      <strong class="accueil-msg-de">Mairie {de}{identite.commune_nom}</strong>
+      <p>{texte}</p>
+      {lien && <a href={lien} target="_blank" rel="noopener">{intitule || 'En savoir plus'}<span class="sr-only"> (nouvel onglet)</span> ↗</a>}
+      <button type="button" class="accueil-msg-x" onClick={fermer} aria-label="Fermer le message d’accueil"><Icon name="close" size={20} /></button>
+    </section>
+  )
+}
+
 export function MairieMessages({ messages, title }: { messages: MairieMessage[]; title?: string }) {
   if (!messages.length) return null
   const today = parisNow().date

@@ -354,7 +354,9 @@ async function loadLieuxMairie(): Promise<LieuxMairie> {
 
 /** Identité publiée par la mairie (rubrique « Identité ») : nom affiché, couleur, logo et carte proposée. */
 export interface IdentiteCommune { commune: string; commune_nom: string; nom?: string; couleur?: string; logo?: string; carte?: Partial<CarteCommune>
-  icones?: { forme?: 'rond' | 'carre'; cats?: Record<string, { couleur?: string; picto?: string }> } }
+  icones?: { forme?: 'rond' | 'carre'; cats?: Record<string, { couleur?: string; picto?: string }> }
+  /** message d'accueil : texte simple (200 caractères au plus), lien https facultatif avec son intitulé */
+  accueil?: { texte?: string; lien?: string; intitule?: string } }
 const normeNom = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
 let identitesOnce: Promise<IdentiteCommune[]> | null = null
 /** Identité de la commune ouverte (null : aucune, ou pas de commune). */

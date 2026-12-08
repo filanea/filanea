@@ -536,6 +536,15 @@ table.quality td { padding: 5px 4px; border-bottom: 1px solid var(--line); }
 .mairie-msg.danger > svg, .mairie-msg.danger .msg-type { color: #a11a1a; }
 .mairie-msg.danger .muted { color: #6b2323; }
 
+/* message d'accueil de la mairie : sobre, teinté de la couleur de la commune ; texte en encre (contraste AA quelle
+   que soit la couleur), intitulés en couleur de la commune assombrie (--brand vaut déjà 4,5:1 sur blanc) */
+.accueil-msg { position: relative; margin: 0 0 12px; padding: 10px 48px 10px 14px; background: color-mix(in srgb, var(--brand) 7%, var(--surface)); border-left: 4px solid var(--brand); border-radius: 12px; color: var(--text); }
+.accueil-msg-de { display: block; font-size: 13px; color: color-mix(in srgb, var(--brand) 78%, #000); }
+.accueil-msg p { margin: 2px 0 0; font-size: 15px; line-height: 1.45; overflow-wrap: anywhere; }
+.accueil-msg a { display: inline-flex; align-items: center; min-height: 44px; margin: -4px 0 -10px; font-size: 15px; font-weight: 600; color: color-mix(in srgb, var(--brand) 78%, #000); text-decoration: underline; text-underline-offset: 2px; }
+.accueil-msg-x { position: absolute; top: 0; right: 0; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 12px; color: var(--muted); }
+.accueil-msg-x:hover { color: var(--text); background: color-mix(in srgb, var(--brand) 12%, var(--surface)); }
+
 /* parcours à pied et à vélo */
 .parcours-row { text-align: left; }
 .parcours-row .loc-body { display: flex; flex-direction: column; gap: 2px; }
