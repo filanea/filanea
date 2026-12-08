@@ -3,7 +3,7 @@
 Même schéma que les autres sites statiques du VPS Tuatam (voir `/srv/sites/README.md` sur le VPS, modèle homecinema) :
 
 - **DNS** (zones OVH) : `app.filanea.fr`, `filanea.fr`, `www.filanea.fr`, `filanea.com` et `www.filanea.com` pointent vers
-  l'adresse du VPS. `filanea.fr`, `www` et le `.com` renvoient vers l'application en attendant le site de présentation ;
+  l'adresse du VPS. `filanea.fr`, `filanea.com` et `www.filanea.com` renvoient vers le site de présentation www.filanea.fr ;
   l'ancienne adresse `maillage.tuatam.fr` (zone de tuatam.fr, gardée) renvoie définitivement vers la même page sur
   `app.filanea.fr`. Tout est dans `compose.domain.yml`.
 - **VPS** : `/srv/sites/maillage/` → conteneur `maillage-web` (nginx 1.27 alpine) derrière le proxy Traefik de Coolify
