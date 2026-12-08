@@ -1,5 +1,5 @@
 // Événements publiés par les mairies : liste « À venir », fiche, arrêts proches et itinéraire pour s'y rendre.
-import { useMemo, useState } from 'preact/hooks'
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { addDays, distance, fmtHM, inWindow, type Evenement, type Network, type Pois } from '../net'
 import { lieuDeLEvenement } from './lieu'
 import { normalize } from '../search'
@@ -36,7 +36,11 @@ export function EvtRow({ e, today, onOpen, lieu = true }: { e: Evenement; today:
   )
 }
 
-/** Agenda : filtres (période ou jour, type, mot-clé ; la carte suit les mêmes choix) et liste des événements. */
+/** « Jeu. 10 déc. » */
+const jourCourt = (d: string) =>
+  new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' }).replace(/^./, c => c.toUpperCase())
+
+/** Agenda : filtres (quand, mot-clé, type ; la carte suit les mêmes choix) et liste des événements. */
 export function EvenementsList({ evts, tous, today, onOpen, filtre, setFiltre, discret = false }: {
   /** événements retenus par les filtres */ evts: Evenement[]
   /** événements à venir, sans filtre (types proposés) */ tous: Evenement[]
@@ -44,6 +48,14 @@ export function EvenementsList({ evts, tous, today, onOpen, filtre, setFiltre, d
   /** l'en-tête de la rubrique Agenda tient lieu de titre */ discret?: boolean
 }) {
   const [tout, setTout] = useState(false)
+  // « Un jour… » : le champ date apparaît et prend le focus (calendrier ouvert quand le navigateur le permet)
+  const jourRef = useRef<HTMLInputElement>(null), ouvrirJour = useRef(false)
+  useEffect(() => {
+    if (!ouvrirJour.current || filtre.periode !== 'jour' || !jourRef.current) return
+    ouvrirJour.current = false
+    jourRef.current.focus()
+    try { jourRef.current.showPicker?.() } catch { /* hors geste de l'utilisateur : le focus suffit */ }
+  }, [filtre.periode])
   // types présents dans l'agenda, du plus fourni au moins fourni
   const types = useMemo(() => {
     const n = new Map<string, { label: string; n: number }>()
@@ -56,14 +68,23 @@ export function EvenementsList({ evts, tous, today, onOpen, filtre, setFiltre, d
   const actif = filtreActif(filtre)
   return (
     <Bloc id="evts-title" icon="calendar" titre="Agenda" sous={`${tous.length} événement${tous.length > 1 ? 's' : ''} à venir`} discret={discret}>
-      <div class="segmented small-seg evt-periodes" role="group" aria-label="Période (la carte suit le même choix)">
+      <div class="segmented small-seg evt-periodes" role="group" aria-label="Quand (la carte suit le même choix)">
         {PERIODES.map(([p, label]) => {
-          const on = !filtre.date && filtre.periode === p
+          const on = filtre.periode === p
           return <button key={p} class={on ? 'on' : ''} aria-pressed={on} onClick={() => maj({ periode: p, date: '' })}>{label}</button>
         })}
+        <button class={filtre.periode === 'jour' ? 'on' : ''} aria-pressed={filtre.periode === 'jour'} aria-controls={filtre.periode === 'jour' ? 'evt-jour' : undefined}
+          onClick={() => { ouvrirJour.current = true; if (filtre.periode === 'jour') jourRef.current?.focus(); else maj({ periode: 'jour' }) }}>
+          {filtre.periode === 'jour' && filtre.date ? jourCourt(filtre.date) : 'Un jour…'}
+        </button>
       </div>
       <div class="evt-filtres">
-        <label class="evt-filtre evt-filtre-q"><span class="sr-only">Rechercher dans l’agenda</span>
+        {filtre.periode === 'jour' && (
+          <label class="evt-filtre" id="evt-jour"><span>Jour</span>
+            <input ref={jourRef} type="date" value={filtre.date} min={today} onChange={e => maj({ date: (e.target as HTMLInputElement).value })} />
+          </label>
+        )}
+        <label class="evt-filtre"><span class="sr-only">Rechercher dans l’agenda</span>
           <Icon name="search" size={16} />
           <input type="search" value={filtre.q} placeholder="Mot-clé : concert, marché, lieu…" onInput={e => maj({ q: (e.target as HTMLInputElement).value })} />
         </label>
@@ -75,16 +96,13 @@ export function EvenementsList({ evts, tous, today, onOpen, filtre, setFiltre, d
             </select>
           </label>
         )}
-        <label class="evt-filtre"><span>Jour</span>
-          <input type="date" value={filtre.date} min={today} onChange={e => maj({ date: (e.target as HTMLInputElement).value })} />
-        </label>
       </div>
       <div class="evt-compte">
         <p class="small muted" role="status">{evts.length} événement{evts.length > 1 ? 's' : ''}{actif && evts.length !== tous.length ? ` sur ${tous.length}` : ''}</p>
         {actif && <button class="link evt-effacer" onClick={() => { setFiltre(FILTRE_VIDE); setTout(false) }}>Effacer les filtres</button>}
       </div>
       {vus.map(e => <EvtRow key={e.id} e={e} today={today} onOpen={onOpen} />)}
-      {!evts.length && <p class="muted">{filtre.cat || filtre.q.trim() ? 'Aucun événement ne correspond à ces critères' : 'Aucun événement'}{filtre.date ? ' ce jour-là' : filtre.periode === 'auj' ? ' aujourd’hui' : filtre.periode === 'weekend' ? ' ce week-end' : filtre.periode === 'semaine' ? ' dans les 7 jours' : ''}.</p>}
+      {!evts.length && <p class="muted">{filtre.cat || filtre.q.trim() ? 'Aucun événement ne correspond à ces critères' : 'Aucun événement'}{filtre.periode === 'jour' ? (filtre.date ? ' ce jour-là' : '') : filtre.periode === 'auj' ? ' aujourd’hui' : filtre.periode === 'weekend' ? ' ce week-end' : filtre.periode === 'semaine' ? ' dans les 7 jours' : ''}.</p>}
       {evts.length > 8 && <button class="link evt-plus" onClick={() => setTout(t => !t)} aria-expanded={tout}>{tout ? 'Voir moins' : `Voir les ${evts.length} événements`}</button>}
     </Bloc>
   )
