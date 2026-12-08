@@ -165,12 +165,27 @@ class Identite(unittest.TestCase):
         with open(os.path.join(logos, "eeeeeeeeeeeeeeee.png"), "wb") as fh:
             fh.write(b"x")
         doc = S.valider_identite({"couleur": "#1A7F3C", "logo": "eeeeeeeeeeeeeeee.png", "nom": "Ville d’Essai"}, logos)
-        self.assertEqual(doc, {"nom": "Ville d’Essai", "couleur": "#1a7f3c", "logo": "eeeeeeeeeeeeeeee.png", "carte": {}, "icones": {}})
+        self.assertEqual(doc, {"nom": "Ville d’Essai", "couleur": "#1a7f3c", "logo": "eeeeeeeeeeeeeeee.png", "carte": {}, "icones": {}, "accueil": {}})
         carte = S.valider_identite({"carte": {"fond": "velo", "ambiance": "nature", "couches": ["parcours", "lieux", "lieux"]}}, logos)["carte"]
         self.assertEqual(carte, {"fond": "velo", "ambiance": "nature", "couches": ["lieux", "parcours"]})
         icones = S.valider_identite({"icones": {"forme": "carre", "cats": {"sante": {"couleur": "#AA0000", "picto": "coeur"}, "services": {"picto": ""}}}}, logos)["icones"]
         self.assertEqual(icones, {"forme": "carre", "cats": {"sante": {"couleur": "#aa0000", "picto": "coeur"}}})
         self.assertEqual(S.valider_identite({"icones": {"forme": "rond", "cats": {}}}, logos)["icones"], {})
+        accueil = lambda **a: S.valider_identite({"accueil": a}, logos)["accueil"]
+        self.assertEqual(accueil(texte="  Bienvenue sur la carte\n de la commune !  "), {"texte": "Bienvenue sur la carte de la commune !"})
+        self.assertEqual(accueil(texte="Marché de Noël samedi", lien="https://exemple.fr/noel"),
+                         {"texte": "Marché de Noël samedi", "lien": "https://exemple.fr/noel", "intitule": "En savoir plus"})
+        self.assertEqual(accueil(texte="Bienvenue", lien="https://exemple.fr", intitule="Le programme"), {"texte": "Bienvenue", "lien": "https://exemple.fr", "intitule": "Le programme"})
+        self.assertEqual(accueil(texte="", lien="", intitule=""), {})
+        self.assertEqual(accueil(texte="x" * S.ACCUEIL_MAX)["texte"], "x" * S.ACCUEIL_MAX)
+        for mauvais in ({"texte": "x" * (S.ACCUEIL_MAX + 1)}, {"texte": "Bienvenue <b>à tous</b>"}, {"texte": "<script>alert(1)</script>"},
+                        {"texte": "Bienvenue", "lien": "http://exemple.fr"}, {"texte": "Bienvenue", "lien": "javascript:alert(1)"},
+                        {"texte": "Bienvenue", "lien": "https://exemple.fr", "intitule": "<i>voir</i>"}, {"texte": "Bienvenue", "lien": "https://exemple.fr", "intitule": "x" * 41},
+                        {"texte": "Bienvenue", "intitule": "Voir"}, {"lien": "https://exemple.fr"}):
+            with self.assertRaises(S.Refus, msg=str(mauvais)):
+                accueil(**mauvais)
+        with self.assertRaises(S.Refus):
+            S.valider_identite({"accueil": "Bienvenue"}, logos)
         for mauvais in ({"couleur": "red"}, {"couleur": "#12345"}, {"logo": "../x.png"}, {"logo": "ffffffffffffffff.png"}, {"nom": "x" * 61},
                         {"carte": {"fond": "nuit", "ambiance": "sobre", "couches": []}}, {"carte": {"fond": "plan", "ambiance": "sobre", "couches": ["<script>"]}},
                         {"icones": {"forme": "etoile"}}, {"icones": {"forme": "rond", "cats": {"bar": {"picto": "coeur"}}}},
@@ -183,7 +198,12 @@ class Identite(unittest.TestCase):
         S.publier("paysdegex")
         with open(os.path.join(os.environ["CONTENUS_DIR"], "paysdegex", "identites.json"), encoding="utf-8") as fh:
             pub = json.load(fh)["communes"]
-        self.assertEqual(pub, [{"commune": e["slug"], "commune_nom": e["nom"], "couleur": "#1a7f3c", "logo": "eeeeeeeeeeeeeeee.png"}])  # carte vide : non publiée
+        self.assertEqual(pub, [{"commune": e["slug"], "commune_nom": e["nom"], "couleur": "#1a7f3c", "logo": "eeeeeeeeeeeeeeee.png"}])  # carte et message vides : non publiés
+        with S.db() as c:
+            c.execute("UPDATE identites SET data=? WHERE commune=?", (json.dumps(dict(doc, accueil={"texte": "Bienvenue"})), e["slug"]))
+        S.publier("paysdegex")
+        with open(os.path.join(os.environ["CONTENUS_DIR"], "paysdegex", "identites.json"), encoding="utf-8") as fh:
+            self.assertEqual(json.load(fh)["communes"][0]["accueil"], {"texte": "Bienvenue"})
 
 
 class Resume(unittest.TestCase):

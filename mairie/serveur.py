@@ -514,7 +514,7 @@ def jpeg_nettoye(b):
     return bytes(out)
 
 
-# ------------------------------------------------------------------ identité de la commune (logo, couleur)
+# ------------------------------------------------------------------ identité de la commune (logo, couleur, message d'accueil)
 
 LOGO_MAX = 200 * 1024
 # morceaux gardés d'un PNG : l'image et sa transparence ; textes, dates, EXIF et autres métadonnées écartés
@@ -551,7 +551,31 @@ def valider_identite(d, logos_dir):
     logo = d.get("logo") or ""
     if not isinstance(logo, str) or (logo and (not re.fullmatch(r"[0-9a-f]{16}\.png", logo) or not os.path.exists(os.path.join(logos_dir, logo)))):
         raise Refus(400, "logo introuvable : envoyez-le de nouveau")
-    return {"nom": texte(d, "nom", 60, requis=False), "couleur": couleur.lower(), "logo": logo, "carte": valider_carte(d.get("carte")), "icones": valider_icones(d.get("icones"))}
+    return {"nom": texte(d, "nom", 60, requis=False), "couleur": couleur.lower(), "logo": logo, "carte": valider_carte(d.get("carte")),
+            "icones": valider_icones(d.get("icones")), "accueil": valider_accueil(d.get("accueil"))}
+
+
+ACCUEIL_MAX = 200
+
+
+def valider_accueil(a):
+    """Message d'accueil affiché en haut de l'application ouverte sur la commune : texte simple et court, lien https
+    facultatif avec son intitulé. Pas de HTML : l'application l'affiche comme du texte, le refus évite toute surprise."""
+    if not a:
+        return {}
+    if not isinstance(a, dict):
+        raise Refus(400, "message d'accueil invalide")
+    a = {**a, "texte": " ".join(a["texte"].split()) if isinstance(a.get("texte"), str) else a.get("texte")}
+    t, adresse, intitule = texte(a, "texte", ACCUEIL_MAX, requis=False), lien(a, "lien"), texte(a, "intitule", 40, requis=False)
+    if re.search(r"[<>]", t + intitule):
+        raise Refus(400, "message d'accueil : texte simple, sans balises < >")
+    if not t:
+        if adresse or intitule:
+            raise Refus(400, "lien sans message d'accueil : écrivez d'abord le message")
+        return {}
+    if intitule and not adresse:
+        raise Refus(400, "intitulé du lien sans adresse")
+    return {"texte": t, **({"lien": adresse, "intitule": intitule or "En savoir plus"} if adresse else {})}
 
 
 CARTE_FONDS = ("plan", "satellite", "velo")
@@ -1474,9 +1498,9 @@ class Handler(BaseHTTPRequestHandler):
                 with LOCK, db() as c:
                     c.execute("INSERT INTO identites VALUES (?,?,?,?) ON CONFLICT(commune) DO UPDATE SET data=excluded.data, modifie=excluded.modifie, auteur=excluded.auteur",
                               (slug, json.dumps(doc, ensure_ascii=False), now, a["email"]))
-                    journal(c, a["email"], "identité modifiée", f"{slug} {doc['couleur'] or 'sans couleur'}{' avec logo' if doc['logo'] else ''}")
+                    journal(c, a["email"], "identité modifiée", f"{slug} {doc['couleur'] or 'sans couleur'}{' avec logo' if doc['logo'] else ''}{' avec message d’accueil' if doc['accueil'] else ''}")
                 publier(t)
-                return self.envoyer(200, {"ok": True})
+                return self.envoyer(200, {"ok": True, "identite": doc})
         if quoi == "logo" and methode == "POST":
             limiter("logo:" + a["email"], 20, 3600)
             d = self.corps(LOGO_MAX * 4 // 3 + 4096)
