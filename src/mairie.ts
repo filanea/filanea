@@ -13,7 +13,7 @@ type Moi = { email: string; nom: string; communes: Commune[] }
 type Ligne = { code: string; nom: string; couleur: string; texte: string }
 type Contexte = { slug: string; nom: string; commune_ban: string; territoire: string; reseau: string; bbox: number[]; center: [number, number] | null; lignes: Ligne[]; arrets: string[]; categories: { id: string; label: string; color?: string }[]; evt_categories: { id: string; label: string }[]; genes: { id: string; label: string }[] }
 type Evenement = { id?: string; titre: string; texte: string; cat: string; debut: string; fin: string; heure_debut: string; heure_fin: string; lieu: string; adresse: string; lat: number; lon: number; prix: string; lien: string; publie: boolean; modifie?: string; photo?: string; photo_credit?: string }
-type Message = { id?: string; titre: string; texte: string; debut: string; fin: string; gravite: 'info' | 'perturbation'; lignes: string[]; arrets: string[]; lien: string; modifie?: string; auteur?: string }
+type Message = { id?: string; titre: string; texte: string; debut: string; fin: string; gravite: 'info' | 'perturbation' | 'alerte'; lignes: string[]; arrets: string[]; lien: string; modifie?: string; auteur?: string }
 type Lieu = { id?: string; nom: string; cat: string; lat: number; lon: number; adresse: string; horaires: string; tel: string; web: string; description?: string; photo?: string; photo_credit?: string }
 type Correction = { nom?: string; cat?: string; lat?: number; lon?: number; horaires?: string; tel?: string; web?: string; description?: string; photo?: string; photo_credit?: string; modifie?: string }
 type Osm = { cle: string; nom: string; cat: string; type: string; lat: number; lon: number; horaires: string; tel: string; web: string; masque: boolean; correction?: Correction | null }
@@ -317,7 +317,7 @@ async function sectionImports(el: HTMLElement, type: TypeImporte) {
 
 function etatMessage(m: Message) {
   const a = auj()
-  return m.fin < a ? ['off', 'Terminé'] : m.debut > a ? ['', 'À venir'] : m.gravite === 'perturbation' ? ['warn', 'En cours'] : ['ok', 'En cours']
+  return m.fin < a ? ['off', 'Terminé'] : m.debut > a ? ['', 'À venir'] : m.gravite !== 'info' ? ['warn', 'En cours'] : ['ok', 'En cours']
 }
 
 async function vueMessages(vue: HTMLElement, edition?: Message) {
@@ -325,7 +325,7 @@ async function vueMessages(vue: HTMLElement, edition?: Message) {
   const actifs = messages.filter(m => m.fin >= auj()), passes = messages.filter(m => m.fin < auj()).slice(0, 10)
   const item = (m: Message) => {
     const [cls, lab] = etatMessage(m)
-    return `<li class="m-item"><div class="t"><span class="m-badge ${cls}">${lab}</span>${m.gravite === 'perturbation' ? '<span class="m-badge warn">Perturbation</span>' : ''}
+    return `<li class="m-item"><div class="t"><span class="m-badge ${cls}">${lab}</span>${m.gravite === 'perturbation' ? '<span class="m-badge warn">Perturbation</span>' : m.gravite === 'alerte' ? '<span class="m-badge danger">Alerte</span>' : ''}
       <strong>${esc(m.titre)}</strong><span class="m-small m-muted">du ${fmtDate(m.debut)} au ${fmtDate(m.fin)}${m.lignes.length ? ` · ligne(s) ${m.lignes.map(esc).join(', ')}` : ''}${m.arrets.length ? ` · ${m.arrets.map(esc).join(', ')}` : ''}</span>
       ${m.texte ? `<div class="m-small">${esc(m.texte)}</div>` : ''}</div>
       <div class="m-actions"><button class="m-btn small" data-edit="${m.id}">Modifier<span class="m-sr"> « ${esc(m.titre)} »</span></button>${m.fin >= auj() ? `<button class="m-btn small" data-stop="${m.id}">Terminer aujourd'hui<span class="m-sr"> « ${esc(m.titre)} »</span></button>` : ''}<button class="m-btn small danger" data-del="${m.id}">Supprimer<span class="m-sr"> « ${esc(m.titre)} »</span></button></div></li>`
@@ -339,7 +339,8 @@ async function vueMessages(vue: HTMLElement, edition?: Message) {
         <label class="m-field"><span>Détail <small>(facultatif, 600 caractères au plus)</small></span><textarea name="texte" maxlength="600" placeholder="Ex. : l'arrêt provisoire se trouve 50 m plus loin, devant la pharmacie."></textarea></label>
         <fieldset><legend>Type</legend><div class="m-radio">
           <label><input type="radio" name="gravite" value="perturbation" checked /> Perturbation (travaux, déviation, arrêt déplacé)</label>
-          <label><input type="radio" name="gravite" value="info" /> Information (marché, événement, nouveauté)</label></div></fieldset>
+          <label><input type="radio" name="gravite" value="info" /> Information (marché, événement, nouveauté)</label>
+          <label><input type="radio" name="gravite" value="alerte" /> Alerte (vigilance météo, coupure d'eau, consigne de sécurité) : en tête de l'application, 31 jours au plus</label></div></fieldset>
         <div class="m-row">
           <label class="m-field"><span>Premier jour</span><input type="date" name="debut" required /></label>
           <label class="m-field"><span>Dernier jour</span><input type="date" name="fin" required /></label>
@@ -368,7 +369,7 @@ async function vueMessages(vue: HTMLElement, edition?: Message) {
   const apercu = () => {
     const fd = new FormData(f)
     const titre = String(fd.get('titre') || '').trim(), texte = String(fd.get('texte') || '').trim()
-    $('#apercu-msg', vue).innerHTML = `<div class="w-msg${fd.get('gravite') === 'perturbation' ? ' warn' : ''}"><strong>${esc(titre || 'Titre du message')}</strong>${texte ? `<span>${esc(texte)}</span>` : ''}</div>`
+    $('#apercu-msg', vue).innerHTML = `<div class="w-msg${fd.get('gravite') === 'alerte' ? ' danger' : fd.get('gravite') === 'perturbation' ? ' warn' : ''}"><strong>${fd.get('gravite') === 'alerte' ? 'Alerte · ' : ''}${esc(titre || 'Titre du message')}</strong>${texte ? `<span>${esc(texte)}</span>` : ''}</div>`
   }
   f.addEventListener('input', apercu); apercu()
   if (edition) f.scrollIntoView({ behavior: 'smooth', block: 'start' })

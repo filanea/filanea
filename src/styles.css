@@ -529,6 +529,10 @@ table.quality td { padding: 5px 4px; border-bottom: 1px solid var(--line); }
 .mairie-msgs { margin: 4px 0 12px; }
 .mairie-msg { border-left: 4px solid var(--brand, #3348d6); }
 .mairie-msg.warn { border-left-color: var(--warn-ink, #9a3412); background: var(--warn-bg, #fdeee6); }
+/* alerte (vigilance, coupure d'eau) : rouge, contrastes AA (encre 7:1 sur le fond) */
+.mairie-msg.danger { border-left-color: #b91c1c; background: #fdecec; color: #4a0d0d; }
+.mairie-msg.danger > svg, .mairie-msg.danger .msg-type { color: #a11a1a; }
+.mairie-msg.danger .muted { color: #6b2323; }
 
 /* parcours à pied et à vélo */
 .parcours-row { text-align: left; }
@@ -586,6 +590,8 @@ table.quality td { padding: 5px 4px; border-bottom: 1px solid var(--line); }
 .evt-quand, .evt-lieu { display: flex; align-items: flex-start; gap: 8px; margin: 8px 0; }
 .evt-quand > svg, .evt-lieu > svg { flex: none; margin-top: 2px; color: #be185d; }
 .evt-go { margin: 8px 0 4px; }
+.evt-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 4px; }
+.evt-actions .btn { flex: 1 1 12rem; }
 .evt-texte { white-space: pre-line; }
 
 /* Recherche unique de l'accueil */

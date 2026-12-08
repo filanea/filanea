@@ -6,6 +6,7 @@ import { normalize } from '../search'
 import { PERIODES, type Periode, type Salle } from '../agenda'
 import { Bloc, DistanceVous, Header, Icon } from '../ui'
 import { contenusUrl } from '../tenant'
+import { icsEvenement, nomIcs } from '../ics'
 import { PlaceCard } from './explore'
 
 const heure = (h: string) => h.replace(':', ' h ').replace(/ h 00$/, ' h')
@@ -83,6 +84,7 @@ export function SalleView({ net, salle, now, pos, onBack, onPlace, onEvenement, 
 
 export function EvenementView({ net, e, now, pos, onBack, onPlace, onGo, pois, onPoi }: { net: Network; e: Evenement; now: { date: string; sec: number }; pos: { lat: number; lon: number; simulated: boolean }; onBack: () => void; onPlace: (i: number) => void; onGo: (e: Evenement) => void; pois: Pois | null; onPoi: (i: number) => void }) {
   const lieu = useMemo(() => lieuDeLEvenement(e, pois), [e, pois])
+  const ics = useMemo(() => `data:text/calendar;charset=utf-8,${encodeURIComponent(icsEvenement(e))}`, [e])
   const stops = useMemo(() => net.places.map(p => ({ i: p.i, d: distance(p.lat, p.lon, e.lat, e.lon) })).filter(s => s.d <= 500).sort((a, b) => a.d - b.d).slice(0, 3), [net, e])
   // départs affichés : ceux du jour de l'événement, une heure avant son début (sinon, ceux d'aujourd'hui)
   const debutSec = e.heure_debut ? Number(e.heure_debut.slice(0, 2)) * 3600 + Number(e.heure_debut.slice(3)) * 60 : 9 * 3600
@@ -97,7 +99,10 @@ export function EvenementView({ net, e, now, pos, onBack, onPlace, onGo, pois, o
       <p class="evt-lieu"><Icon name="pin" size={18} /><span>{lieu ? <button class="link evt-lieu-lien" onClick={() => onPoi(lieu.i)}><strong>{e.lieu}</strong></button> : <strong>{e.lieu}</strong>}{e.adresse && normalize(e.adresse) !== normalize(e.lieu) && <span class="muted"> · {e.adresse}</span>}</span></p>
       {e.prix && <p class="evt-lieu"><Icon name="ticket" size={18} /><span>{e.prix}</span></p>}
       <DistanceVous pos={pos} lat={e.lat} lon={e.lon} />
-      <button class="btn primary evt-go" onClick={() => onGo(e)}><Icon name="route" size={18} /> Comment y aller</button>
+      <div class="evt-actions">
+        <button class="btn primary" onClick={() => onGo(e)}><Icon name="route" size={18} /> Comment y aller</button>
+        <a class="btn ghost" href={ics} download={nomIcs(e)}><Icon name="calendar" size={18} /> Ajouter à mon agenda</a>
+      </div>
       {e.texte && <p class="evt-texte">{e.texte}</p>}
       {e.lien && <p><a href={e.lien} target="_blank" rel="noopener" class="link">Plus d’informations <Icon name="external" size={14} /><span class="sr-only"> (nouvel onglet)</span></a></p>}
       <section>
