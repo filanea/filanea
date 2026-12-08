@@ -42,7 +42,7 @@ Pour les habitants et les visiteurs :
 Pour la mairie :
 
 - un espace pour publier messages et alertes, événements, balades, travaux et marchés, et compléter les lieux (badge « Nouveau » compris) ;
-- son identité dans l'application : nom, logo, couleur, carte proposée par défaut ;
+- son identité dans l'application : nom, logo, couleur, message d'accueil, carte proposée par défaut ;
 - des encarts à coller sur le site de la commune : prochains départs, « comment venir » à un lieu, agenda ;
 - un calendrier des événements auquel les habitants peuvent s'abonner ;
 - des lieux présents dès le départ, repris d'OpenStreetMap et des annuaires publics ;

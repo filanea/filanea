@@ -6,9 +6,12 @@ import { PICTOS, PICTO_CATEGORIE, pastilleSvg, tracePicto, type Forme } from './
 import { contrasteBlanc, couleurLisible, peintureAmbiance, PREREGLAGES, type Ambiance, type CarteCommune, type Couche, type Fond } from './couleurCommune'
 
 type Commune = { slug: string; nom: string; territoire: string }
-/** identité de la commune (rubrique « Identité ») : nom affiché, couleur, logo (contenus/<territoire>/logos/) */
+/** identité de la commune (rubrique « Identité ») : nom affiché, couleur, logo (contenus/<territoire>/logos/), message d'accueil */
 type Icones = { forme: Forme; cats: Record<string, { couleur?: string; picto?: string }> }
-type Identite = { nom?: string; couleur?: string; logo?: string; carte?: Partial<CarteCommune>; icones?: Partial<Icones> }
+type Accueil = { texte?: string; lien?: string; intitule?: string }
+type Identite = { nom?: string; couleur?: string; logo?: string; carte?: Partial<CarteCommune>; icones?: Partial<Icones>; accueil?: Accueil }
+/** longueur maximale du message d'accueil (même limite que le serveur) */
+const ACCUEIL_MAX = 200
 type Moi = { email: string; nom: string; communes: Commune[] }
 type Ligne = { code: string; nom: string; couleur: string; texte: string }
 type Contexte = { slug: string; nom: string; commune_ban: string; territoire: string; reseau: string; bbox: number[]; center: [number, number] | null; lignes: Ligne[]; arrets: string[]; categories: { id: string; label: string; color?: string }[]; evt_categories: { id: string; label: string }[]; genes: { id: string; label: string }[] }
@@ -1168,7 +1171,7 @@ async function vueIdentite(vue: HTMLElement) {
   let logo = identite.logo ?? ''
   const de = /^[aeiouyhàâéèêëîïôöûü]/i.test(ctx.nom) ? 'd’' : 'de '
   vue.innerHTML = `
-    <p class="m-intro">Votre commune d’abord : son logo, son nom et sa couleur s’affichent en tête de l’application quand on l’ouvre sur ${esc(ctx.nom)}, et l’encart prend sa couleur. ${esc(BRAND.name)} n’y figure plus qu’en petit.</p>
+    <p class="m-intro">Votre commune d’abord : son logo, son nom, sa couleur et votre message d’accueil s’affichent en tête de l’application quand on l’ouvre sur ${esc(ctx.nom)}, et l’encart prend sa couleur. ${esc(BRAND.name)} n’y figure plus qu’en petit.</p>
     <form id="f-id" class="m-id">
       <section class="m-card" aria-labelledby="t-logo">
         <h2 id="t-logo">${ic('palette')}Logo</h2>
@@ -1187,6 +1190,18 @@ async function vueIdentite(vue: HTMLElement) {
           <label class="m-field"><span>Nom affiché <small>(facultatif)</small></span><input type="text" name="nom" maxlength="60" placeholder="${esc(ctx.nom)}, ou Ville ${esc(de + ctx.nom)}…" value="${esc(identite.nom ?? '')}" /></label>
         </div>
         <p class="m-small" id="id-contraste" aria-live="polite"></p>
+      </section>
+      <section class="m-card" aria-labelledby="t-accueil">
+        <h2 id="t-accueil">${ic('info')}Message d’accueil</h2>
+        <p class="m-small m-muted">Une phrase en haut de l’accueil « Près d’ici », sous vos alertes : bienvenue, rendez-vous du moment, rappel utile. Chaque habitant peut la fermer ; elle revient si vous la changez. Laissez vide pour ne rien afficher.</p>
+        <label class="m-field"><span>Message <small>(texte simple, ${ACCUEIL_MAX} caractères au plus)</small></span>
+          <textarea name="accueil_texte" maxlength="${ACCUEIL_MAX}" rows="3" aria-describedby="acc-compte" placeholder="Ex. : Bienvenue ! Retrouvez ici les horaires des bus, les lieux et l’agenda de la commune.">${esc(identite.accueil?.texte ?? '')}</textarea></label>
+        <p class="m-small m-muted m-compteur" id="acc-compte"></p>
+        <p class="m-sr" id="acc-compte-annonce" aria-live="polite"></p>
+        <div class="m-row">
+          <label class="m-field"><span>Lien <small>(facultatif, adresse https://)</small></span><input type="url" name="accueil_lien" maxlength="300" pattern="https://.+" placeholder="https://" value="${esc(identite.accueil?.lien ?? '')}" /></label>
+          <label class="m-field"><span>Intitulé du lien <small>(facultatif)</small></span><input type="text" name="accueil_intitule" maxlength="40" placeholder="En savoir plus" value="${esc(identite.accueil?.lien ? identite.accueil.intitule ?? '' : '')}" /></label>
+        </div>
       </section>
       <section class="m-card" aria-labelledby="t-carte-id">
         <h2 id="t-carte-id">${ic('pin')}Carte proposée aux habitants</h2>
@@ -1219,7 +1234,7 @@ async function vueIdentite(vue: HTMLElement) {
       <section class="m-card" aria-labelledby="t-apercu-id">
         <h2 id="t-apercu-id">Aperçu dans l’application</h2>
         <div class="m-id-apercu" id="id-apercu" aria-hidden="true"></div>
-        <p class="m-small m-muted">En haut de la carte, puis les boutons et les liens. La mention « avec ${esc(BRAND.name)} » reste en petit, pour dire qui fournit le service.</p>
+        <p class="m-small m-muted">En haut de la carte, puis les boutons, le message d’accueil et les liens. La mention « avec ${esc(BRAND.name)} » reste en petit, pour dire qui fournit le service.</p>
       </section>
       <div class="m-actions"><button class="m-btn primary" type="submit">${ic('check')}Enregistrer</button><button class="m-btn" type="button" id="id-defaut">Revenir aux couleurs par défaut</button></div>
     </form>`
@@ -1274,6 +1289,8 @@ async function vueIdentite(vue: HTMLElement) {
     $('#id-contraste', vue).innerHTML = r >= 4.5
       ? `${ic('check')} Lisible : contraste de ${r.toFixed(1).replace('.', ',')}:1 avec le blanc.`
       : `Couleur claire (contraste ${r.toFixed(1).replace('.', ',')}:1) : pour rester lisible, l’application emploiera la teinte plus foncée <span class="m-id-pastille" style="background:${lisible}"></span> ${lisible}.`
+    majCompteur()
+    const acc = accueilForm()
     const carte = carteForm()
     const fondCarte = carte.fond === 'satellite' ? 'linear-gradient(135deg,#5d6b48,#8a8f6a 40%,#6f7f5a)' : carte.fond === 'velo' ? '#f2f0e8'
       : (peintureAmbiance(carte.ambiance, c).find(x => x[0] === 'background')?.[2] ?? '#f2f3f0')
@@ -1289,6 +1306,7 @@ async function vueIdentite(vue: HTMLElement) {
       <div class="m-id-carte">
         <span class="m-id-pill">${logo ? `<img src="${esc(logoUrl(logo))}" alt="" />` : `<span class="m-id-point" style="background:${lisible}"></span>`}<strong>${esc(nom)}</strong><em>avec ${esc(BRAND.name)}</em></span>
         <span class="m-id-chips"><span style="background:${lisible};color:#fff">Autour de moi</span><span>Transports</span><span>Balades</span></span>
+        ${acc.texte ? `<span class="m-id-accueil" style="--c:${lisible}"><span>${esc(acc.texte)}</span>${acc.lien ? `<span class="m-id-accueil-lien">${esc(acc.intitule || 'En savoir plus')} ↗</span>` : ''}<span class="m-id-accueil-x">✕</span></span>` : ''}
         <span class="m-id-lien" style="color:${lisible}">Comment y aller</span>
         <span class="m-id-pastilles">${ctx.categories.map(c => pastille(c.id, 30)).join('')}</span>
       </div>`
@@ -1296,6 +1314,18 @@ async function vueIdentite(vue: HTMLElement) {
   el('couleur').oninput = () => { el('couleur_hex').value = el('couleur').value; maj() }
   el('couleur_hex').oninput = () => { const v = el('couleur_hex').value.trim(); if (/^#[0-9a-f]{6}$/i.test(v)) { el('couleur').value = v.toLowerCase(); maj() } }
   el('nom').oninput = maj
+  // message d'accueil : compteur visible ; annonce aux lecteurs d'écran seulement près de la limite (pas à chaque frappe)
+  const accueilForm = (): Accueil => ({ texte: (f.elements.namedItem('accueil_texte') as HTMLTextAreaElement).value.replace(/\s+/g, ' ').trim(),
+    lien: el('accueil_lien').value.trim(), intitule: el('accueil_intitule').value.trim() })
+  let palier = ''
+  const majCompteur = () => {
+    const n = (f.elements.namedItem('accueil_texte') as HTMLTextAreaElement).value.length, reste = ACCUEIL_MAX - n
+    $('#acc-compte', vue).textContent = `${n} / ${ACCUEIL_MAX} caractères`
+    const p = reste <= 0 ? `Limite atteinte : ${ACCUEIL_MAX} caractères.` : reste <= 20 ? `Plus que ${reste} caractères.` : ''
+    if ((p === '') !== (palier === '') || p.startsWith('Limite') !== palier.startsWith('Limite')) $('#acc-compte-annonce', vue).textContent = p
+    palier = p
+  }
+  ;['accueil_texte', 'accueil_lien', 'accueil_intitule'].forEach(n => ((f.elements.namedItem(n) as HTMLInputElement).oninput = maj))
   $<HTMLInputElement>('#id-logo', vue).onchange = async ev => {
     const fichier = (ev.target as HTMLInputElement).files?.[0]
     if (!fichier) return
@@ -1311,10 +1341,11 @@ async function vueIdentite(vue: HTMLElement) {
   f.onsubmit = async ev => {
     ev.preventDefault()
     const couleur = el('couleur').value.toLowerCase()
-    const doc = { nom: el('nom').value.trim(), couleur: couleur === '#3348d6' ? '' : couleur, logo, carte: carteForm(), icones: iconesForm() }
+    const acc = accueilForm()
+    const doc = { nom: el('nom').value.trim(), couleur: couleur === '#3348d6' ? '' : couleur, logo, carte: carteForm(), icones: iconesForm(), accueil: acc.texte || acc.lien || acc.intitule ? acc : {} }
     try {
-      await api(`/communes/${commune.slug}/identite`, { method: 'PUT', body: doc })
-      identite = doc
+      const r = await api<{ identite?: Identite }>(`/communes/${commune.slug}/identite`, { method: 'PUT', body: doc })
+      identite = r.identite ?? doc
       statut('Identité enregistrée : elle s’affiche dans l’application.')
       rendre()
     } catch (err) { statut((err as Error).message) }

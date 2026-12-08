@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'preact/hooks'
 import {
   Network, Kind, KIND_LABEL, useMessages, estNouveau, stationLabel, departures, nearestPlaces, tripsOfRoute, referenceTrip, fmtHM, fmtDay, addDays, distance, inWindow, fmtDuration, routeKey, type Route, type Trip
 } from '../net'
-import { Bloc, BusWhen, Empty, Header, Icon, MairieMessages, Pill, ReportLink, RubriqueTete, TheoNotice, usePreview } from '../ui'
+import { Bloc, BusWhen, Empty, Header, Icon, MairieMessages, MessageAccueil, Pill, ReportLink, RubriqueTete, TheoNotice, usePreview } from '../ui'
 import { busStatus, useBusRealtime } from '../busRealtime'
 import { TrainBoard } from '../trains'
 import { plan, type Journey } from '../router'
@@ -14,7 +14,7 @@ import type { Favorites } from '../store'
 import { ParcoursList } from './parcours'
 import { EvenementsList, EvtRow } from './evenements'
 import { TravauxProches } from './travaux'
-import type { Evenement, Parcours, Pois, Travaux } from '../net'
+import type { Evenement, IdentiteCommune, Parcours, Pois, Travaux } from '../net'
 import { PoiBadge } from '../poiIcons'
 import type { FiltreAgenda } from '../agenda'
 
@@ -99,7 +99,7 @@ function VoirTout({ label, onClick }: { label: string; onClick: () => void }) {
   return <button class="link voir-tout" onClick={onClick}>{label} <span aria-hidden="true">›</span></button>
 }
 
-export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLocation, onManageLocations, parcours, onParcours, evenements, evtsTous, filtre, setFiltre, onEvenement, pois, poiHidden, onPoi, onCategories, theme, setTheme, usageBalade, setUsageBalade, travaux, onTravaux }: {
+export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLocation, onManageLocations, parcours, onParcours, evenements, evtsTous, filtre, setFiltre, onEvenement, pois, poiHidden, onPoi, onCategories, theme, setTheme, usageBalade, setUsageBalade, travaux, onTravaux, identite }: {
   net: Network; now: Now; pos: Pos; fav: Favorites; onPlace: (i: number) => void; onRoute: (i: number) => void; onSearch: () => void
   onGoLocation: (l: SavedLocation) => void; onManageLocations: () => void; parcours: Parcours[]; onParcours: (id: string) => void
   evenements: Evenement[]; evtsTous: Evenement[]; filtre: FiltreAgenda; setFiltre: (f: FiltreAgenda) => void; onEvenement: (id: string) => void
@@ -107,6 +107,8 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
   theme: Theme; setTheme: (t: Theme) => void
   usageBalade: UsageBalade; setUsageBalade: (u: UsageBalade) => void
   travaux: Travaux[]; onTravaux: (id: string) => void
+  /** identité de la commune ouverte (son message d'accueil) ; null sur la vue du territoire */
+  identite: IdentiteCommune | null
 }) {
   const [showTrains, setShowTrains] = useState(false)
   // alertes des mairies (vigilance, coupure d'eau…) : en tête de toutes les rubriques, le temps de leur publication
@@ -268,6 +270,7 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
       </button>
       {pos.simulated && <p class="notice"><Icon name="locate" size={16} /> {pos.reason ?? 'Position simulée'} : départ affiché depuis {pos.at ?? 'le pôle principal du réseau'}.</p>}
       <MairieMessages messages={alertes} />
+      {actif === 'accueil' && identite?.accueil?.texte && <MessageAccueil identite={identite} />}
       {outOfData && <p class="notice warn">Les données chargées ne couvrent pas la date du jour. Relancez le pipeline (<code>npm run data</code>).</p>}
       <div id="theme-panel">
         {panneau}
