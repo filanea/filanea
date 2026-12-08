@@ -67,6 +67,8 @@ function couchesDuTheme(t: Theme, base: MapKey[]): MapKey[] | null {
   return [t === 'lieux' ? 'lieux' : t === 'agenda' ? 'evenements' : 'parcours']
 }
 
+const RUBRIQUE_COUCHE: Partial<Record<MapKey, Theme>> = { evenements: 'agenda', parcours: 'balades', lieux: 'lieux' }
+
 /** Couches de la carte, par thème : lieux, agenda, balades, transports (ces deux-là ouvrent leur détail). */
 function MapFilters({ net, pois, parcours, evenements, kinds, toggle, menu, onMenu }: {
   net: Network; pois: Pois | null; parcours: boolean; evenements: boolean; kinds: MapKey[]; toggle: (k: MapKey) => void
@@ -74,12 +76,12 @@ function MapFilters({ net, pois, parcours, evenements, kinds, toggle, menu, onMe
 }) {
   const transportsOn = TRANSPORTS.some(k => kinds.includes(k))
   const bascule = (k: MapKey, label: string, title: string) => (
-    <button class={`map-chip${kinds.includes(k) ? ' on' : ''}`} aria-pressed={kinds.includes(k)} onClick={() => toggle(k)} title={title}>
+    <button class={`map-chip${kinds.includes(k) ? ' on' : ''}`} data-r={RUBRIQUE_COUCHE[k]} aria-pressed={kinds.includes(k)} onClick={() => toggle(k)} title={title}>
       <span class={`swatch swatch-${k}`} aria-hidden="true" />{label}
     </button>
   )
   const deroulant = (m: Exclude<Menu, null>, on: boolean, label: string, title: string) => (
-    <button class={`map-chip${on ? ' on' : ''}`} aria-expanded={menu === m} aria-haspopup="dialog" onClick={() => onMenu(menu === m ? null : m)} title={title}>
+    <button class={`map-chip${on ? ' on' : ''}`} data-r={m} aria-expanded={menu === m} aria-haspopup="dialog" onClick={() => onMenu(menu === m ? null : m)} title={title}>
       <span class={`swatch swatch-${m}`} aria-hidden="true" />{label}<span class="chip-caret" aria-hidden="true">▾</span>
     </button>
   )
@@ -376,6 +378,9 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
   // rubriques proposées (celles qui ont du contenu) et rubrique en cours
   const sections = THEMES.filter(([t]) => (t === 'lieux' ? !!pois?.pois.length : t === 'agenda' ? evenements.length > 0 : t === 'balades' ? parcours.length > 0 : true))
   const section: Theme = tab !== 'explore' ? 'transports' : sections.some(([t]) => t === theme) ? theme : 'accueil'
+  // couleur du panneau : celle de la fiche ouverte (lieu, événement, balade, arrêt), sinon celle de la rubrique
+  const rubrique: Theme = detail?.kind === 'evenement' || detail?.kind === 'salle' ? 'agenda' : detail?.kind === 'poi' ? 'lieux' : detail?.kind === 'parcours' ? 'balades'
+    : detail ? 'transports' : section
   const viewTitle = tab === 'explore'
     ? detail?.kind === 'place' ? net.places[detail.id]?.name ?? 'Arrêt'
       : detail?.kind === 'route' ? `Ligne ${net.routes[detail.id]?.short ?? ''} ${net.routes[detail.id]?.long ?? ''}`.trim()
@@ -472,14 +477,14 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
         </span>
       </div>
       </header>
-      <Sheet snap={snap} setSnap={setSnap} onHeight={setSheetH} desktop={desktop} scrollKey={`${tab}|${stack.length}|${trip.selected}|${trip.booking}`}>
+      <Sheet snap={snap} setSnap={setSnap} onHeight={setSheetH} desktop={desktop} rubrique={rubrique} scrollKey={`${tab}|${stack.length}|${trip.selected}|${trip.booking}`}>
         {sousNav}
         {content}
       </Sheet>
       <nav class="tabbar" aria-label="Navigation principale" style={{ '--n': sections.length }}>
         {sections.map(([t, label]) => (
-          <button key={t} class={section === t ? 'on' : ''} aria-current={section === t ? 'page' : undefined} onClick={() => allerSection(t)}>
-            <Icon name={SECTION_ICONE[t]} /><span>{label}</span>
+          <button key={t} class={section === t ? 'on' : ''} data-r={t} aria-current={section === t ? 'page' : undefined} onClick={() => allerSection(t)}>
+            <span class="tab-ic"><Icon name={SECTION_ICONE[t]} /></span><span>{label}</span>
           </button>
         ))}
       </nav>
@@ -528,8 +533,8 @@ function PoiLegend({ pois, shown, onShown, hidden, setHidden, onClose }: {
 }
 
 /** Feuille glissante (mobile) / panneau latéral (bureau). */
-function Sheet({ snap, setSnap, onHeight, desktop, scrollKey, children }: {
-  snap: Snap; setSnap: (s: Snap) => void; onHeight: (h: number) => void; desktop: boolean; scrollKey: string; children: ComponentChildren
+function Sheet({ snap, setSnap, onHeight, desktop, rubrique, scrollKey, children }: {
+  snap: Snap; setSnap: (s: Snap) => void; onHeight: (h: number) => void; desktop: boolean; rubrique: Theme; scrollKey: string; children: ComponentChildren
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
@@ -555,7 +560,7 @@ function Sheet({ snap, setSnap, onHeight, desktop, scrollKey, children }: {
   const cycle = () => setSnap(snap === 'peek' ? 'half' : snap === 'half' ? 'full' : 'half')
 
   return (
-    <div ref={ref} class={`sheet${dragH != null ? ' dragging' : ''}`} style={desktop ? undefined : { height: `${h}px` }}>
+    <div ref={ref} class={`sheet${dragH != null ? ' dragging' : ''}`} data-r={rubrique} style={desktop ? undefined : { height: `${h}px` }}>
       {!desktop && (
         <div class="handle" onPointerDown={down as any} onPointerMove={move as any} onPointerUp={up} onPointerCancel={up}>
           <button class="handle-bar" onClick={cycle} aria-label={snap === 'full' ? 'Réduire le panneau' : 'Agrandir le panneau'} />

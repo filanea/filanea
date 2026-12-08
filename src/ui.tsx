@@ -124,15 +124,33 @@ export function Header({ title, onBack, right, sub }: { title: ComponentChildren
   )
 }
 
-/** Bloc d'un panneau : titre (avec pictogramme), action à droite (« voir tout »…), sous-titre, contenu. */
-export function Bloc({ id, icon, titre, sous, action, children }: { id: string; icon?: string; titre: string; sous?: ComponentChildren; action?: ComponentChildren; children: ComponentChildren }) {
+/** En-tête d'une rubrique (Près d'ici, Lieux, Agenda…) : grand pictogramme à sa couleur, nom, ligne de contexte. */
+export function RubriqueTete({ icon, titre, surtitre, sous }: { icon: string; titre: string; surtitre?: string; sous?: ComponentChildren }) {
   return (
-    <section class="bloc" aria-labelledby={id}>
+    <div class="rubrique-tete">
+      <span class="rubrique-ic" aria-hidden="true"><Icon name={icon} size={24} /></span>
+      <div class="rubrique-txt">
+        {surtitre && <p class="rubrique-sur">{surtitre}</p>}
+        <h2>{titre}</h2>
+        {sous && <p class="rubrique-sous">{sous}</p>}
+      </div>
+    </div>
+  )
+}
+
+/** Rubrique d'un bloc, d'après son pictogramme : sa couleur est celle de la rubrique (menu, carte). */
+const RUBRIQUE_ICONE: Record<string, string> = { bus: 'transports', route: 'transports', star: 'transports', calendar: 'agenda', pin: 'lieux', walk: 'balades', home: 'accueil' }
+
+/** Bloc d'un panneau : titre (avec pictogramme), action à droite (« voir tout »…), sous-titre, contenu. */
+export function Bloc({ id, icon, titre, sous, action, discret = false, children }: { id: string; icon?: string; titre: string; sous?: ComponentChildren; action?: ComponentChildren
+  /** seul bloc de sa rubrique : l'en-tête de la rubrique tient lieu de titre (gardé pour les lecteurs d'écran) */ discret?: boolean; children: ComponentChildren }) {
+  return (
+    <section class={`bloc${discret ? ' discret' : ''}`} aria-labelledby={id} data-r={icon ? RUBRIQUE_ICONE[icon] : undefined}>
       <div class="bloc-tete">
-        <h3 class="bloc-titre" id={id}>{icon && <span class="bloc-ic" aria-hidden="true"><Icon name={icon} size={16} /></span>}{titre}</h3>
+        <h3 class={discret ? 'sr-only' : 'bloc-titre'} id={id}>{icon && !discret && <span class="bloc-ic" aria-hidden="true"><Icon name={icon} size={16} /></span>}{titre}</h3>
         {action}
       </div>
-      {sous && <p class="bloc-sous">{sous}</p>}
+      {sous && !discret && <p class="bloc-sous">{sous}</p>}
       {children}
     </section>
   )

@@ -607,3 +607,104 @@ table.quality td { padding: 5px 4px; border-bottom: 1px solid var(--line); }
 .fiche-dist > svg, .lieu-etat > svg { flex: none; margin-top: 1px; color: var(--muted); }
 .lieu-etat.ouvert strong { color: #15803d; }
 .lieu-etat.ferme strong { color: #b91c1c; }
+
+/* ------------------------------------------------ couleurs des rubriques
+   Chaque rubrique garde la couleur qu'elle a sur la carte (puces, marqueurs, tracés) : menu, titres des blocs,
+   puces et haut du panneau la reprennent. Texte coloré sur teinte à 12 % au plus : 4,5:1 au moins (RGAA). */
+:root {
+  --r-accueil: #8f5200; --r-accueil-fond: #fff1c9; /* soleil de la charte, encre ambre lisible */
+  --r-lieux: #6d28d9;
+  --r-agenda: #be185d;
+  --r-balades: #047857;
+}
+[data-r] { --r: var(--brand); --r-fond: color-mix(in srgb, var(--r) 11%, var(--surface)); }
+[data-r="accueil"] { --r: var(--r-accueil); --r-fond: var(--r-accueil-fond); }
+[data-r="transports"] { --r: var(--brand); }
+[data-r="lieux"] { --r: var(--r-lieux); }
+[data-r="agenda"] { --r: var(--r-agenda); }
+[data-r="balades"] { --r: var(--r-balades); }
+
+/* menu : pictogrammes toujours dans la couleur de leur rubrique, pastille teintée sous la rubrique ouverte */
+.tabbar button .tab-ic { display: grid; place-items: center; width: 52px; height: 30px; border-radius: 999px; color: var(--r); transition: background-color .2s ease, transform .2s ease; }
+.tabbar button.on { color: var(--r); font-weight: 700; }
+.tabbar button.on .tab-ic { background: var(--r-fond); }
+.tabbar button:hover:not(.on) .tab-ic { background: color-mix(in srgb, var(--r) 7%, var(--surface)); }
+.tabbar button:active .tab-ic { transform: scale(.92); }
+.shell.desktop .tabbar button .tab-ic { width: 40px; height: 40px; border-radius: 12px; }
+.shell.desktop .tabbar button.on { background: none; }
+.shell.desktop .tabbar button:hover:not(.on) { background: none; }
+
+/* blocs : pictogramme dans une pastille de la couleur de la rubrique */
+.bloc[data-r] .bloc-ic { background: var(--r-fond); color: var(--r); }
+.bloc[data-r] .voir-tout { color: var(--r); }
+
+/* puces de la carte : la couche affichée prend la teinte de sa rubrique */
+.map-chip[data-r].on { background: var(--r-fond); color: var(--r); }
+.map-chip { transition: background-color .15s ease, color .15s ease; }
+
+/* haut du panneau légèrement teinté de la rubrique ouverte */
+.sheet[data-r] { background-image: linear-gradient(to bottom, color-mix(in srgb, var(--r) 10%, var(--surface)) 0, var(--surface) 170px); background-repeat: no-repeat; }
+.sheet[data-r="accueil"] { background-image: linear-gradient(to bottom, var(--r-accueil-fond) 0, var(--surface) 170px); }
+
+/* cartes un peu plus douces : ombre légère, relief au survol */
+.card { border-radius: 16px; box-shadow: 0 1px 2px rgba(21, 27, 61, .05); }
+button.card { transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease; }
+button.card:hover { transform: translateY(-1px); box-shadow: 0 4px 14px rgba(21, 27, 61, .10); }
+button.card:active { transform: translateY(0) scale(.99); }
+
+/* états vides : pictogramme dans un rond de couleur */
+.empty > svg { box-sizing: content-box; padding: 14px; border-radius: 50%; background: var(--r-fond, color-mix(in srgb, var(--brand) 11%, var(--surface))); color: var(--r, var(--brand)); margin-bottom: 4px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .tabbar button .tab-ic, .map-chip, button.card { transition: none; }
+  .tabbar button:active .tab-ic, button.card:hover, button.card:active { transform: none; }
+}
+
+/* ------------------------------------------------ en-tête des rubriques, fiches, titres
+   Signature : chaque rubrique s'ouvre sur son pictogramme en grand, à sa couleur, et son nom. */
+.rubrique-tete { display: flex; align-items: center; gap: 14px; padding: 2px 0 2px; }
+.rubrique-ic { flex: none; width: 52px; height: 52px; display: grid; place-items: center; border-radius: 16px; background: var(--r, var(--brand)); color: #fff;
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--r, var(--brand)) 28%, transparent); transform: rotate(-4deg); }
+.sheet[data-r="accueil"] .rubrique-ic { background: var(--soleil); color: var(--nuit); box-shadow: 0 6px 16px rgba(255, 200, 61, .45); }
+.rubrique-txt { min-width: 0; }
+.rubrique-txt h2 { font-size: clamp(23px, 2.2vw + 15px, 27px); font-weight: 800; letter-spacing: -0.025em; line-height: 1.1; color: var(--text); }
+.rubrique-sur { margin: 0 0 2px; font-size: 13px; font-weight: 700; color: var(--r, var(--brand)); }
+.rubrique-sous { margin: 3px 0 0; font-size: 14px; color: var(--muted); line-height: 1.35; }
+.bloc.discret .bloc-tete { min-height: 0; justify-content: flex-end; }
+.bloc.discret .bloc-tete:not(:has(> :not(h3))) { display: none; }
+#theme-panel > .bloc.discret:first-child { margin-top: -6px; }
+
+/* recherche : champ blanc posé sur la teinte de la rubrique */
+.search-pill { background: var(--surface); box-shadow: 0 0 0 1px var(--line), 0 2px 8px rgba(21, 27, 61, .06); transition: box-shadow .15s ease; }
+.search-pill:hover { box-shadow: 0 0 0 1px color-mix(in srgb, var(--r, var(--brand)) 45%, var(--line)), 0 4px 14px rgba(21, 27, 61, .08); }
+.search-pill svg { color: var(--r, var(--brand)); }
+
+/* fiches : bandeau teinté qui reste en haut au défilement, catégorie à la couleur de la rubrique */
+.sheet[data-r] .sheet-header { background: color-mix(in srgb, var(--r) 7%, var(--surface)); margin: 0 -16px; padding: 6px 12px 10px; border-bottom: 1px solid color-mix(in srgb, var(--r) 14%, var(--line)); }
+.sheet[data-r="accueil"] .sheet-header { background: var(--r-accueil-fond); }
+.sheet[data-r] .sheet-title .sub { color: color-mix(in srgb, var(--r) 80%, var(--text)); font-weight: 600; }
+.sheet[data-r] .sheet-header + * { margin-top: 4px; }
+
+/* titres de section : en clair plutôt qu'en capitales, pictogramme à la couleur de la rubrique */
+.section-title { text-transform: none; letter-spacing: -0.01em; font-size: 16px; font-weight: 750; color: var(--text); margin: 10px 0 8px; gap: 8px; }
+.section-title > svg { color: var(--r, var(--brand)); }
+
+/* bouton principal : léger relief */
+.btn.primary { box-shadow: 0 4px 12px color-mix(in srgb, var(--brand) 30%, transparent); transition: transform .15s ease, box-shadow .15s ease; }
+.btn.primary:hover { box-shadow: 0 6px 18px color-mix(in srgb, var(--brand) 38%, transparent); }
+.btn.primary:active { transform: scale(.98); }
+
+/* séparation entre blocs : plus d'air, bande plus discrète */
+.bloc ~ .bloc::before { height: 6px; background: color-mix(in srgb, var(--r, var(--brand)) 5%, var(--surface-2)); }
+
+@media (prefers-reduced-motion: reduce) {
+  .rubrique-ic { transform: none; }
+  .search-pill, .btn.primary { transition: none; }
+  .btn.primary:active { transform: none; }
+}
+/* mobile : en-tête plus compact, pour garder la carte visible quand le panneau est bas */
+.shell:not(.desktop) .rubrique-tete { gap: 12px; }
+.shell:not(.desktop) .rubrique-ic { width: 42px; height: 42px; border-radius: 13px; }
+.shell:not(.desktop) .rubrique-ic svg { width: 21px; height: 21px; }
+.shell:not(.desktop) .rubrique-sous { font-size: 13px; }
+.search-pill > span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
