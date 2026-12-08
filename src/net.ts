@@ -276,7 +276,11 @@ export interface Poi {
   mairie?: string; desc?: string; photo?: string; photoCredit?: string
   /** lieu créé par la mairie elle-même (pas une fiche OpenStreetMap corrigée) */
   ajout?: boolean
+  /** signalé « nouveau » par la mairie jusqu'à cette date incluse (commerce, association, service ouvert récemment) */
+  nouveau?: string
 }
+/** Lieu encore « nouveau » ce jour-là. */
+export const estNouveau = (p: Poi, today: string) => !!p.nouveau && p.nouveau >= today
 /** Nom affiché de chaque annuaire public (pipeline/lieux_publics.py). */
 export const POI_SOURCES: Record<string, string> = { sp: 'Service-Public.fr', edu: 'Annuaire de l’éducation', finess: 'FINESS (ministère de la Santé)' }
 export interface Pois { source: string; categories: PoiCategory[]; pois: Poi[] }
@@ -303,7 +307,7 @@ export async function loadPois(): Promise<Pois | null> {
       pois.push({ i: pois.length, name: a.nom, cat: a.cat, type: a.type || (cats.find(c => c.id === a.cat)?.label ?? a.cat), commune: a.commune_nom ?? '',
         lat: a.lat, lon: a.lon, hours: a.horaires || undefined, phone: a.tel || undefined, web: a.web || undefined,
         ajout: true, mairie: a.commune_nom || a.commune, desc: a.description || undefined,
-        photo: a.photo ? contenusUrl(`photos/${a.photo}`) : undefined, photoCredit: a.photo ? a.photo_credit : undefined })
+        photo: a.photo ? contenusUrl(`photos/${a.photo}`) : undefined, photoCredit: a.photo ? a.photo_credit : undefined, nouveau: a.nouveau_jusqu || undefined })
     }
     return { source: d.source, categories: cats, pois }
   } catch { return null }
@@ -320,6 +324,7 @@ export function appliquerCorrection(poi: Poi, c: CorrectionLieu, cats: PoiCatego
   if (c.web != null) p.web = c.web || undefined
   if (c.description) p.desc = c.description
   if (c.photo) { p.photo = contenusUrl(`photos/${c.photo}`); p.photoCredit = c.photo_credit }
+  if (c.nouveau_jusqu) p.nouveau = c.nouveau_jusqu
   return p
 }
 
@@ -334,9 +339,9 @@ export interface MairieMessage {
 export const RANG_GRAVITE: Record<string, number> = { alerte: 0, perturbation: 1, info: 2 }
 /** Correction d'un lieu OpenStreetMap par une mairie : seuls les champs changés (ODbL, ADR-032). */
 export interface CorrectionLieu { commune: string; commune_nom?: string; cle: string; nom?: string; cat?: string; lat?: number; lon?: number
-  horaires?: string; tel?: string; web?: string; description?: string; photo?: string; photo_credit?: string }
+  horaires?: string; tel?: string; web?: string; description?: string; photo?: string; photo_credit?: string; nouveau_jusqu?: string }
 interface LieuxMairie { ajouts: { nom: string; cat: string; type?: string; lat: number; lon: number; horaires: string; tel: string; web: string; commune: string; commune_nom?: string
-    description?: string; photo?: string; photo_credit?: string }[]
+    description?: string; photo?: string; photo_credit?: string; nouveau_jusqu?: string }[]
   masques: { commune: string; cle: string }[]; corrections: CorrectionLieu[] }
 
 async function loadLieuxMairie(): Promise<LieuxMairie> {

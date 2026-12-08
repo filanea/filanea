@@ -378,6 +378,18 @@ def date_iso(d, k):
         raise Refus(400, f"date « {k} » invalide")
 
 
+def date_nouveau(d):
+    """Lieu signalé « nouveau » jusqu'à cette date (incluse), un an au plus ; vide sinon. Le badge disparaît seul ensuite."""
+    if not d.get("nouveau_jusqu"):
+        return ""
+    v = dt.date.fromisoformat(date_iso(d, "nouveau_jusqu"))
+    if v < today():
+        raise Refus(400, "la date de fin du badge « nouveau » est passée")
+    if v > today() + dt.timedelta(days=366):
+        raise Refus(400, "un lieu reste « nouveau » un an au plus")
+    return v.isoformat()
+
+
 def lien(d, k):
     v = texte(d, k, 300, requis=False)
     if v and not re.match(r"^https://[^\s<>\"']+$", v):
@@ -420,7 +432,7 @@ def valider_lieu(d, ctx, photos_dir):
     return {"nom": texte(d, "nom", 90), "cat": cat, "lat": round(lat, 6), "lon": round(lon, 6),
             "adresse": texte(d, "adresse", 160, requis=False), "horaires": texte(d, "horaires", 200, requis=False),
             "tel": texte(d, "tel", 30, requis=False), "web": lien(d, "web"), "description": texte(d, "description", 300, requis=False),
-            "photo": nom_photo(d, photos_dir)}
+            "photo": nom_photo(d, photos_dir), "nouveau_jusqu": date_nouveau(d)}
 
 
 def nom_photo(d, photos_dir):
@@ -445,7 +457,7 @@ def droits_photo(doc, d, ancien, email, now, nom_commune):
     doc["photo_credit"] = texte(d, "photo_credit", 80, requis=False) or f"Mairie {'d’' if nom_commune[:1].lower() in 'aeiouyhéèêâîô' else 'de '}{nom_commune}"
 
 
-CORRIGEABLES = ("nom", "cat", "lat", "lon", "horaires", "tel", "web", "description", "photo")
+CORRIGEABLES = ("nom", "cat", "lat", "lon", "horaires", "tel", "web", "description", "photo", "nouveau_jusqu")
 DEPLACEMENT_MAX_M = 1500
 PHOTO_MAX = 600 * 1024
 
@@ -463,9 +475,10 @@ def valider_correction(d, origine, photos_dir):
         raise Refus(400, "le lieu ne peut être déplacé que de 1,5 km : s'il est ailleurs, masquez-le et ajoutez-le à sa bonne adresse")
     photo = nom_photo(d, photos_dir)
     v = {"nom": texte(d, "nom", 90), "cat": cat, "lat": lat, "lon": lon, "horaires": texte(d, "horaires", 200, requis=False),
-         "tel": texte(d, "tel", 30, requis=False), "web": lien(d, "web"), "description": texte(d, "description", 300, requis=False), "photo": photo}
+         "tel": texte(d, "tel", 30, requis=False), "web": lien(d, "web"), "description": texte(d, "description", 300, requis=False), "photo": photo,
+         "nouveau_jusqu": date_nouveau(d)}
     avant = {"nom": origine["nom"], "cat": origine["cat"], "lat": round(origine["lat"], 6), "lon": round(origine["lon"], 6),
-             "horaires": origine.get("horaires", ""), "tel": origine.get("tel", ""), "web": origine.get("web", ""), "description": "", "photo": ""}
+             "horaires": origine.get("horaires", ""), "tel": origine.get("tel", ""), "web": origine.get("web", ""), "description": "", "photo": "", "nouveau_jusqu": ""}
     # une position à moins de 2 m de l'origine n'est pas un déplacement
     if metres((avant["lon"], avant["lat"]), (lon, lat)) < 2:
         v["lat"], v["lon"] = avant["lat"], avant["lon"]
