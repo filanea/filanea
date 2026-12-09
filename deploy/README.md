@@ -1,25 +1,29 @@
-# Mise en ligne privée : app.filanea.fr
+# Mise en ligne privée : carte.filanea.fr
 
 Même schéma que les autres sites statiques du VPS Tuatam (voir `/srv/sites/README.md` sur le VPS, modèle homecinema) :
 
-- **DNS** (zones OVH) : `app.filanea.fr`, `filanea.fr`, `www.filanea.fr`, `filanea.com` et `www.filanea.com` pointent vers
+- **DNS** (zones OVH) : `carte.filanea.fr`, `app.filanea.fr`, `filanea.fr`, `www.filanea.fr`, `filanea.com` et `www.filanea.com` pointent vers
   l'adresse du VPS. `filanea.fr`, `filanea.com` et `www.filanea.com` renvoient vers le site de présentation www.filanea.fr ;
   l'ancienne adresse `maillage.tuatam.fr` (zone de tuatam.fr, gardée) renvoie définitivement vers la même page sur
-  `app.filanea.fr`. Tout est dans `compose.domain.yml`.
+  `carte.filanea.fr`. Tout est dans `compose.domain.yml`.
+- **carte.filanea.fr** est l'adresse de la carte depuis le 09/12/2026. La première adresse **app.filanea.fr** reste en
+  service : ses pages renvoient (301) vers carte.filanea.fr, mais l'encart, les données, les contenus, les calendriers
+  et l'API y répondent toujours, pour les encarts déjà collés, les abonnements des habitants et les extensions WordPress
+  réglées sur l'ancienne adresse (map `$vers_carte` de `nginx.conf`). Ne jamais la couper.
 - **VPS** : `/srv/sites/maillage/` → conteneur `maillage-web` (nginx 1.27 alpine) derrière le proxy Traefik de Coolify
   (réseau Docker `coolify`, certificat Let's Encrypt). Fichiers versionnés ici : `compose.yml`, `compose.domain.yml`, `nginx.conf`.
 - **Accès privé** : authentification HTTP gérée par nginx, comptes dans `/srv/sites/maillage/private/htpasswd`
   (root:101 640, hors dossier web). Non indexé : en-tête `X-Robots-Tag`, `robots.txt`, balise `noindex`.
 - **Page « Bientôt disponible »** (`public/maintenance.html`) : un visiteur sans identifiant la voit à la place de
-  l'application et de ses données, au lieu de la fenêtre de mot de passe. L'équipe ouvre d'abord
-  `https://app.filanea.fr/connexion` (identifiant demandé), puis le navigateur l'envoie pour tout le site.
+  la carte et de ses données, au lieu de la fenêtre de mot de passe. L'équipe ouvre d'abord
+  `https://carte.filanea.fr/connexion` (identifiant demandé), puis le navigateur l'envoie pour tout le site.
   Un mauvais identifiant répond toujours 401. Encart, espace mairie, contenus et À propos restent publics.
-  Le site de présentation www.filanea.fr est public et indexé depuis le 09/12/2026 (application toujours privée).
-  Ouvrir l'application à tous : retirer la ligne `if ($http_authorization …)` de `location /` dans `nginx.conf`,
+  Le site de présentation www.filanea.fr est public et indexé depuis le 09/12/2026 (carte toujours privée).
+  Ouvrir la carte à tous : retirer la ligne `if ($http_authorization …)` de `location /` dans `nginx.conf`,
   passer `APPLI_PUBLIQUE` à `"1"` (service `mairie` de `compose.yml` : l'extension WordPress et l'encart affichent
-  alors leurs liens vers l'application), puis `./deploy/deploy-vps.sh --config`. Côté vitrine (`vitrine/index.html`) :
+  alors leurs liens vers la carte), puis `./deploy/deploy-vps.sh --config`. Côté vitrine (`vitrine/index.html`) :
   retirer `&liens=non` de l'encart de démonstration et remettre le bouton « Explorer la carte d'Annonay »
-  (`https://app.filanea.fr/?reseau=coqueligo&commune=07010`) à la place de « Demander la carte de votre commune ».
+  (`https://carte.filanea.fr/?reseau=coqueligo&commune=07010`) à la place de « Demander la carte de votre commune ».
 
 ## Publier une mise à jour (depuis le Mac)
 

@@ -120,7 +120,7 @@ function connexion(info?: string) {
       <div class="m-login-aside">
         <h2>L'information transport de votre commune</h2>
         <ul>
-          <li>${ic('alert')}<span><strong>Prévenez vos habitants</strong>Travaux, arrêt déplacé, marché : votre message s'affiche sur votre site et dans l'application.</span></li>
+          <li>${ic('alert')}<span><strong>Prévenez vos habitants</strong>Travaux, arrêt déplacé, marché : votre message s'affiche sur votre site et sur la carte.</span></li>
           <li>${ic('pin')}<span><strong>Complétez vos lieux</strong>Mairie, écoles, salles : chacun a son « Comment venir » en bus.</span></li>
           <li>${ic('chart')}<span><strong>Suivez l'usage</strong>Affichages et clics de l'encart, sans cookie ni donnée personnelle.</span></li>
         </ul>
@@ -172,7 +172,7 @@ async function demarrer() {
   compteEl.innerHTML = `
     ${moi.communes.length > 1 ? `<label><span class="m-sr">Commune</span><select id="m-commune">${moi.communes.map(c => `<option value="${c.slug}"${c.slug === commune.slug ? ' selected' : ''}>${esc(c.nom)}</option>`).join('')}</select></label>` : ''}
     <span class="m-avatar" aria-hidden="true">${esc((moi.nom || moi.email).replace(/^(mairie|ville|commune)\s+(d'|de\s+|du\s+)?/i, '').slice(0, 1).toUpperCase())}</span><span class="m-email">${esc(moi.email)}</span>
-    <a class="m-btn small m-voir" id="m-voir" href="${appliHref()}" target="_blank" rel="noopener">${ic('eye')}<span class="m-voir-txt">Voir l'application</span><span class="m-sr"> des voyageurs (nouvel onglet)</span></a>
+    <a class="m-btn small m-voir" id="m-voir" href="${appliHref()}" target="_blank" rel="noopener">${ic('eye')}<span class="m-voir-txt">Voir la carte</span><span class="m-sr"> des habitants (nouvel onglet)</span></a>
     <button class="m-btn small" id="m-deco">Se déconnecter</button>`
   $('#m-deco', compteEl).onclick = async () => { await api('/deconnexion', { body: {} }).catch(() => {}); connexion('Vous êtes déconnecté.') }
   const sel = $<HTMLSelectElement>('#m-commune', compteEl)
@@ -320,7 +320,7 @@ const periodeImp = (x: Importe) => (x.debut === x.fin ? fmtDate(x.debut!) : `du 
 const IMPORTS: Record<TypeImporte, { cle: 'evenements' | 'balades' | 'travaux'; h2: string; intro: (nom: string) => string; vide: [string, string]; exemple: string; avant: boolean; detail: (x: Importe) => string }> = {
   evenement: {
     cle: 'evenements', h2: 'Repris de votre site et des offices de tourisme', avant: true,
-    intro: nom => `Ces événements à ${nom} sont repris de l’agenda de votre site internet et de celui des offices de tourisme (DATAtourisme), et s’affichent dans l’application. Masquez ceux qui ne doivent pas apparaître. « Mettre en avant » en fait un événement de la mairie : il rejoint l’encart « Agenda » de votre site et le calendrier des habitants.`,
+    intro: nom => `Ces événements à ${nom} sont repris de l’agenda de votre site internet et de celui des offices de tourisme (DATAtourisme), et s’affichent sur la carte. Masquez ceux qui ne doivent pas apparaître. « Mettre en avant » en fait un événement de la mairie : il rejoint l’encart « Agenda » de votre site et le calendrier des habitants.`,
     vide: ['agenda', 'Aucun événement à venir repris de votre site ou des offices de tourisme dans la commune.'],
     exemple: 'Ex. : la date a changé, l’événement est annulé, le lieu est faux.',
     detail: x => `${periodeImp(x)}${x.lieu ? ' · ' + x.lieu : ''}${x.position === 'commune' ? ' (lieu précis non indiqué)' : ''}`,
@@ -334,7 +334,7 @@ const IMPORTS: Record<TypeImporte, { cle: 'evenements' | 'balades' | 'travaux'; 
   },
   travaux: {
     cle: 'travaux', h2: 'Repris des arrêtés de circulation', avant: false,
-    intro: nom => `Ces travaux à ${nom} viennent chaque jour des arrêtés de circulation publiés dans DiaLog (base nationale) et, pour les routes nationales, de Bison Futé. Ils s’affichent déjà dans l’application : inutile de les signaler à nouveau. Masquez ceux qui sont faux ou déjà terminés.`,
+    intro: nom => `Ces travaux à ${nom} viennent chaque jour des arrêtés de circulation publiés dans DiaLog (base nationale) et, pour les routes nationales, de Bison Futé. Ils s’affichent déjà sur la carte : inutile de les signaler à nouveau. Masquez ceux qui sont faux ou déjà terminés.`,
     vide: ['chantier', 'Aucun arrêté de circulation en cours ou à venir dans la commune. Si la commune ou l’intercommunalité publie ses arrêtés temporaires dans DiaLog, ils apparaîtront ici sans nouvelle saisie.'],
     exemple: 'Ex. : le chantier est terminé, les dates ont changé, la rue est fausse.',
     detail: x => `${x.gene_label ? x.gene_label + ' · ' : ''}${periodeImp(x)}${x.adresse ? ' · ' + x.adresse : ''}`,
@@ -417,13 +417,13 @@ async function sectionAgendaSite(el: HTMLElement, rafraichir: () => void) {
   const e = d.etat && d.etat.url === d.url ? d.etat : null
   const n = (k: number) => `${k} événement${k > 1 ? 's' : ''} à venir repris`
   const etat = !d.url ? '<span class="m-badge off">Non relié</span> Aucun agenda relié pour l’instant.'
-    : !e ? `<span class="m-badge">Enregistré</span> Adresse enregistrée${d.modifie ? ` le ${esc(fmtLecture(d.modifie))}` : ''}. Elle sera lue à la prochaine mise à jour des données de l’application.`
+    : !e ? `<span class="m-badge">Enregistré</span> Adresse enregistrée${d.modifie ? ` le ${esc(fmtLecture(d.modifie))}` : ''}. Elle sera lue à la prochaine mise à jour des données de la carte.`
     : e.statut === 'ok' ? `<span class="m-badge ok">Relié</span> Lu le ${esc(fmtLecture(e.lu_le!))} : ${n(e.evenements ?? 0)}.${e.recurrences_non_gerees ? ' Certains événements répétés selon une règle complexe ne sont repris qu’à leur première date.' : ''}`
     : e.statut === 'cache' ? `<span class="m-badge warn">À vérifier</span> Dernière lecture le ${esc(fmtLecture(e.lu_le!))} (${n(e.evenements ?? 0)}). Le site n’a pas pu être relu : ${esc(e.message)}. Les événements de la dernière lecture restent affichés.`
     : `<span class="m-badge danger">Illisible</span> Lecture impossible : ${esc(e.message)}. Vérifiez l’adresse (voir « Où trouver cette adresse ? »).`
   el.innerHTML = `
     <h2 id="t-site">${ic('agenda')}Agenda de votre site internet</h2>
-    <p class="m-intro">Les événements publiés sur le site de la commune sont repris dans l’application à chaque mise à jour, sans ressaisie. Ils s’ajoutent à la liste « Repris » ci-dessous, où vous pouvez les masquer ou les mettre en avant.</p>
+    <p class="m-intro">Les événements publiés sur le site de la commune sont repris sur la carte à chaque mise à jour, sans ressaisie. Ils s’ajoutent à la liste « Repris » ci-dessous, où vous pouvez les masquer ou les mettre en avant.</p>
     <form id="f-site" novalidate>
       <label class="m-field"><span>Adresse de l’agenda de votre site <small>(commence par https://)</small></span>
         <input type="url" name="url" inputmode="url" autocomplete="url" maxlength="500" spellcheck="false" placeholder="https://www.ma-commune.fr/agenda/?ical=1" aria-describedby="site-etat" value="${esc(d.url)}" /></label>
@@ -488,14 +488,14 @@ async function vueMessages(vue: HTMLElement, edition?: Message, ouvert = !!editi
   panneau.innerHTML = `
     <section class="m-card" aria-labelledby="t-form">
       <h2 id="t-form">${edition?.id ? 'Modifier le message' : 'Nouveau message'}</h2>
-      <p class="m-small m-muted">Affiché dans l'encart de votre site, dans l'onglet « Info trafic » de l'application et sur les fiches des lignes et arrêts choisis, du premier au dernier jour inclus.</p>
+      <p class="m-small m-muted">Affiché dans l'encart de votre site, dans la rubrique Transports › Info trafic de la carte et sur les fiches des lignes et arrêts choisis, du premier au dernier jour inclus.</p>
       <div class="m-compose"><form id="f-msg">
         <label class="m-field"><span>Titre <small>(90 caractères au plus)</small></span><input type="text" name="titre" maxlength="90" required placeholder="Ex. : Arrêt Fruitière déplacé pendant les travaux" /></label>
         <label class="m-field"><span>Détail <small>(facultatif, 600 caractères au plus)</small></span><textarea name="texte" maxlength="600" placeholder="Ex. : l'arrêt provisoire se trouve 50 m plus loin, devant la pharmacie."></textarea></label>
         <fieldset><legend>Type</legend><div class="m-radio">
           <label><input type="radio" name="gravite" value="perturbation" checked /> Perturbation (travaux, déviation, arrêt déplacé)</label>
           <label><input type="radio" name="gravite" value="info" /> Information (marché, événement, nouveauté)</label>
-          <label><input type="radio" name="gravite" value="alerte" /> Alerte (vigilance météo, coupure d'eau, consigne de sécurité) : en tête de l'application, 31 jours au plus</label></div></fieldset>
+          <label><input type="radio" name="gravite" value="alerte" /> Alerte (vigilance météo, coupure d'eau, consigne de sécurité) : en tête de la carte, 31 jours au plus</label></div></fieldset>
         <div class="m-row">
           <label class="m-field"><span>Premier jour</span><input type="date" name="debut" required /></label>
           <label class="m-field"><span>Dernier jour</span><input type="date" name="fin" required /></label>
@@ -713,7 +713,7 @@ async function vueEvenements(vue: HTMLElement, edition?: Evenement, ouvert = !!e
       </form>
     </section>`
   liste.innerHTML = `
-    <p class="m-intro">Les événements apparaissent sur la carte de l'application et dans sa liste « À venir », avec l'itinéraire pour s'y rendre en bus, à pied ou à vélo. Ils disparaissent d'eux-mêmes une fois terminés.
+    <p class="m-intro">Les événements apparaissent sur la carte et dans sa liste « À venir », avec l'itinéraire pour s'y rendre en bus, à pied ou à vélo. Ils disparaissent d'eux-mêmes une fois terminés.
       Votre site internet a déjà un agenda ? <a href="#t-site">Reliez-le</a> : ses événements arrivent ici sans ressaisie.</p>
     <h2>À venir <span class="m-count">${avenir.length}</span></h2>
     ${avenir.length ? `<ul class="m-list m-card">${avenir.map(item).join('')}</ul>` : vide('agenda', 'Aucun événement à venir. Fête, marché, concert, réunion publique ? Ajoutez-le avec « Nouvel événement » : il apparaîtra sur la carte avec l’itinéraire pour s’y rendre.')}
@@ -795,13 +795,13 @@ async function vueCouches(vue: HTMLElement, ouvrir?: { type: 'travaux'; item?: T
       <div class="m-actions"><button class="m-btn small" data-edit-m="${m.id}">Modifier<span class="m-sr"> « ${esc(m.nom)} »</span></button><button class="m-btn small danger" data-del-m="${m.id}">Supprimer<span class="m-sr"> « ${esc(m.nom)} »</span></button></div></li>`
   const { liste, panneau } = volets(vue, ouvert, 'Travaux et marchés', `<button class="m-btn primary" type="button" id="b-travaux">${ic('plus')}${libelle('Signaler des travaux', 'Travaux')}</button><button class="m-btn" type="button" id="b-marche">${ic('plus')}${libelle('Ajouter un marché', 'Marché')}</button>`)
   liste.innerHTML = `
-    <p class="m-intro">Les travaux et les marchés apparaissent sur la carte de l'application, chacun avec sa fiche et l'itinéraire pour s'y rendre. Les travaux disparaissent d'eux-mêmes une fois terminés ; les marchés indiquent s'ils se tiennent en ce moment.</p>
+    <p class="m-intro">Les travaux et les marchés apparaissent sur la carte, chacun avec sa fiche et l'itinéraire pour s'y rendre. Les travaux disparaissent d'eux-mêmes une fois terminés ; les marchés indiquent s'ils se tiennent en ce moment.</p>
     <p class="m-small m-muted">Défibrillateurs, toilettes, parkings, bornes de recharge, aires de jeux et points d’apport sont repris d’OpenStreetMap, sans saisie : vérifiez-les, corrigez-les ou ajoutez ceux qui manquent dans <button class="m-lien" type="button" id="b-vers-lieux">Lieux utiles</button>.</p>
     <h2>Travaux <span class="m-count">${actifs.length}</span></h2>
     ${actifs.length ? `<ul class="m-list m-card">${actifs.map(itemT).join('')}</ul>` : vide('chantier', 'Aucuns travaux en cours ni à venir. Une route barrée, une circulation alternée ? Signalez-les : ils s’afficheront sur la carte jusqu’à leur dernier jour.')}
     <div id="m-imports-travaux"></div>
     <h2>Marchés <span class="m-count">${marches.length}</span></h2>
-    ${marches.length ? `<ul class="m-list m-card">${marches.map(itemM).join('')}</ul>` : vide('pin', 'Aucun marché pour l’instant. Indiquez ses jours et ses heures : l’application dira aux habitants s’il se tient en ce moment.')}`
+    ${marches.length ? `<ul class="m-list m-card">${marches.map(itemM).join('')}</ul>` : vide('pin', 'Aucun marché pour l’instant. Indiquez ses jours et ses heures : la carte dira aux habitants s’il se tient en ce moment.')}`
   sectionImports($('#m-imports-travaux', vue), 'travaux')
   const fermer = () => { fermerTiroir(); vueCouches(vue) }
   $('#b-travaux', vue).onclick = () => ouvrirDepuis('#b-travaux', () => vueCouches(vue, { type: 'travaux' }))
@@ -917,7 +917,7 @@ async function formMarche(vue: HTMLElement, panneau: HTMLElement, fermer: () => 
         </div>
         ${blocPosition('Où se tient-il ?')}
         <label class="m-field"><span>Ce qu’on y trouve <small>(facultatif, 300 caractères au plus)</small></span><textarea name="produits" maxlength="300" placeholder="Ex. : fruits et légumes, fromages, boucherie, fleurs ; une quinzaine de stands."></textarea></label>
-        <p class="m-small m-muted">Les jours fériés, l’application n’affiche pas si le marché se tient : précisez-le ci-dessus s’il a lieu quand même.</p>
+        <p class="m-small m-muted">Les jours fériés, la carte n’affiche pas si le marché se tient : précisez-le ci-dessus s’il a lieu quand même.</p>
         <div class="m-actions"><button class="m-btn primary" type="submit">${ic('check')}${m ? 'Enregistrer' : 'Ajouter le marché'}</button><button class="m-btn" type="button" id="b-annuler">Annuler</button></div>
       </form>
     </section>`
@@ -982,7 +982,7 @@ async function vueLieux(vue: HTMLElement, edition?: Lieu, ouvert = !!edition, co
       </form>
     </section>`
   liste.innerHTML = `
-    <p class="m-intro">Les lieux utiles apparaissent sur la carte de l'application, dans sa recherche et dans l'encart « Comment venir ». Ils viennent d'OpenStreetMap et des annuaires publics (Service-Public.fr, éducation, santé), mis à jour chaque semaine ; ajoutez ici ceux qui manquent et masquez ceux qui ne doivent pas apparaître.</p>
+    <p class="m-intro">Les lieux utiles apparaissent sur la carte, dans sa recherche et dans l'encart « Comment venir ». Ils viennent d'OpenStreetMap et des annuaires publics (Service-Public.fr, éducation, santé), mis à jour chaque semaine ; ajoutez ici ceux qui manquent et masquez ceux qui ne doivent pas apparaître.</p>
     <h2>Lieux ajoutés par la mairie <span class="m-count">${ajouts.length}</span></h2>
     ${ajouts.length ? `<ul class="m-list m-card">${ajouts.map(l => `<li class="m-item"><div class="t"><span class="m-badge">${esc(catLabel(l.cat))}</span>${l.nouveau_jusqu && l.nouveau_jusqu >= auj() ? `<span class="m-badge ok">Nouveau jusqu’au ${fmtDate(l.nouveau_jusqu)}</span>` : ''}<strong>${esc(l.nom)}</strong><span class="m-small m-muted">${esc(l.adresse || `${l.lat.toFixed(5)}, ${l.lon.toFixed(5)}`)}${l.horaires ? ' · ' + esc(l.horaires) : ''}</span></div>
       <div class="m-actions"><button class="m-btn small" data-edit="${l.id}">Modifier<span class="m-sr"> « ${esc(l.nom)} »</span></button><button class="m-btn small danger" data-del="${l.id}">Supprimer<span class="m-sr"> « ${esc(l.nom)} »</span></button></div></li>`).join('')}</ul>` : vide('pin', 'Aucun lieu ajouté pour l’instant. Un marché, une salle, un équipement manque ? Ajoutez-le avec « Ajouter un lieu ».')}
@@ -1068,7 +1068,7 @@ async function photoJpeg(fichier: File): Promise<string> {
   }
 }
 
-/** Horaires au format OpenStreetMap (« Mo-Fr 08:00-12:00 ») écrits en clair, comme dans l'application (net.ts, hoursLabel). */
+/** Horaires au format OpenStreetMap (« Mo-Fr 08:00-12:00 ») écrits en clair, comme sur la carte (net.ts, hoursLabel). */
 const horairesClairs = (h: string) => h.replace(/\b(Mo|Tu|We|Th|Fr|Sa|Su|PH)\b/g, d => ({ Mo: 'lun.', Tu: 'mar.', We: 'mer.', Th: 'jeu.', Fr: 'ven.', Sa: 'sam.', Su: 'dim.', PH: 'jours fériés' }[d]!))
   .replace(/\boff\b/g, 'fermé').replace(/24\/7/, '24 h/24, 7 j/7').replace(/,(?=\d)/g, ', ').split(/\s*;\s*/).filter(Boolean).join(' ; ')
 
@@ -1226,7 +1226,7 @@ async function vueStats(vue: HTMLElement, mois = auj().slice(0, 7)) {
     <div class="m-monthnav" style="margin-top:14px"><button class="m-btn small" id="b-prev">← <span class="m-sr">Mois précédent : </span>${fmtMois(prev)}</button><strong>${fmtMois(mois)}</strong>${next <= auj().slice(0, 7) ? `<button class="m-btn small" id="b-next"><span class="m-sr">Mois suivant : </span>${fmtMois(next)} →</button>` : ''}</div>
     <div class="m-kpis">
       <div class="m-kpi">${ic('eye')}<strong>${total}</strong><span>affichages de l'encart</span></div>
-      <div class="m-kpi">${ic('click')}<strong>${h?.clics ?? 0}</strong><span>ouvertures de l'application depuis l'encart</span></div>
+      <div class="m-kpi">${ic('click')}<strong>${h?.clics ?? 0}</strong><span>ouvertures de la carte depuis l'encart</span></div>
       <div class="m-kpi">${ic('percent')}<strong>${total ? (((h?.clics ?? 0) * 100) / total).toFixed(1).replace('.', ',') : '0'} %</strong><span>des affichages suivis d'un clic</span></div>
     </div>
     ${total ? '' : `<div style="margin-top:12px">${vide('chart', 'Pas encore d’affichage ce mois-ci : les chiffres apparaissent dès que l’encart est en place sur votre site.')}</div>`}
@@ -1234,7 +1234,7 @@ async function vueStats(vue: HTMLElement, mois = auj().slice(0, 7)) {
     <div class="m-bars" role="img" aria-label="Affichages par jour en ${fmtMois(mois)}, de 0 à ${max}">${s.jours.map(j => `<div class="${j.affichages ? '' : 'zero'}" style="height:${(j.affichages / max) * 100}%" title="${fmtDate(j.jour)} : ${j.affichages}"></div>`).join('')}</div>
     <div class="m-axis"><span>1er</span><span>${s.jours.length}</span></div>
     <h2>Six derniers mois</h2>
-    <div class="m-card m-table" tabindex="0" role="region" aria-label="Six derniers mois"><table><thead><tr><th>Mois</th><th class="n">Affichages</th><th class="n">Clics vers l'application</th></tr></thead>
+    <div class="m-card m-table" tabindex="0" role="region" aria-label="Six derniers mois"><table><thead><tr><th>Mois</th><th class="n">Affichages</th><th class="n">Clics vers la carte</th></tr></thead>
       <tbody>${s.historique.slice().reverse().map(x => `<tr><td>${fmtMois(x.mois)}</td><td class="n">${x.affichages}</td><td class="n">${x.clics}</td></tr>`).join('')}</tbody></table></div>
     ${s.formats.length ? `<h2>Où l'encart est vu</h2><div class="m-card m-table" tabindex="0" role="region" aria-label="Où l'encart est vu"><table><tbody>
       ${s.sites.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${v}</td></tr>`).join('')}
@@ -1277,7 +1277,7 @@ async function vueIdentite(vue: HTMLElement) {
   let logo = identite.logo ?? ''
   const de = /^[aeiouyhàâéèêëîïôöûü]/i.test(ctx.nom) ? 'd’' : 'de '
   vue.innerHTML = `
-    <p class="m-intro">Votre commune d’abord : son logo, son nom, sa couleur et votre message d’accueil s’affichent en tête de l’application quand on l’ouvre sur ${esc(ctx.nom)}, et l’encart prend sa couleur. ${esc(BRAND.name)} n’y figure plus qu’en petit.</p>
+    <p class="m-intro">Votre commune d’abord : son logo, son nom, sa couleur et votre message d’accueil s’affichent en tête de la carte quand on l’ouvre sur ${esc(ctx.nom)}, et l’encart prend sa couleur. ${esc(BRAND.name)} n’y figure plus qu’en petit.</p>
     <form id="f-id" class="m-id">
       <section class="m-card" aria-labelledby="t-logo">
         <h2 id="t-logo">${ic('palette')}Logo</h2>
@@ -1338,7 +1338,7 @@ async function vueIdentite(vue: HTMLElement) {
         <div class="m-actions"><button class="m-btn small" type="button" id="ic-commune">Toutes à la couleur de la commune</button><button class="m-btn small" type="button" id="ic-origine">Couleurs et dessins d’origine</button></div>
       </section>
       <section class="m-card" aria-labelledby="t-apercu-id">
-        <h2 id="t-apercu-id">Aperçu dans l’application</h2>
+        <h2 id="t-apercu-id">Aperçu sur la carte</h2>
         <div class="m-id-apercu" id="id-apercu" aria-hidden="true"></div>
         <p class="m-small m-muted">En haut de la carte, puis les boutons, le message d’accueil et les liens. La mention « avec ${esc(BRAND.name)} » reste en petit, pour dire qui fournit le service.</p>
       </section>
@@ -1394,7 +1394,7 @@ async function vueIdentite(vue: HTMLElement) {
     const r = contrasteBlanc(c)
     $('#id-contraste', vue).innerHTML = r >= 4.5
       ? `${ic('check')} Lisible : contraste de ${r.toFixed(1).replace('.', ',')}:1 avec le blanc.`
-      : `Couleur claire (contraste ${r.toFixed(1).replace('.', ',')}:1) : pour rester lisible, l’application emploiera la teinte plus foncée <span class="m-id-pastille" style="background:${lisible}"></span> ${lisible}.`
+      : `Couleur claire (contraste ${r.toFixed(1).replace('.', ',')}:1) : pour rester lisible, la carte emploiera la teinte plus foncée <span class="m-id-pastille" style="background:${lisible}"></span> ${lisible}.`
     majCompteur()
     const acc = accueilForm()
     const carte = carteForm()
@@ -1452,7 +1452,7 @@ async function vueIdentite(vue: HTMLElement) {
     try {
       const r = await api<{ identite?: Identite }>(`/communes/${commune.slug}/identite`, { method: 'PUT', body: doc })
       identite = r.identite ?? doc
-      statut('Identité enregistrée : elle s’affiche dans l’application.')
+      statut('Identité enregistrée : elle s’affiche sur la carte.')
       rendre()
     } catch (err) { statut((err as Error).message) }
   }

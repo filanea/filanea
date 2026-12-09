@@ -126,7 +126,7 @@ class Calendrier(unittest.TestCase):
     def test_ical(self):
         evts = [dict(S.valider_evenement(evt(titre="Fête; musique, été", texte="Ligne 1\nLigne 2 " + "x" * 120), CTX), id="a1", commune="ornex", commune_nom="Ornex", cat_label="Fête et animation"),
                 dict(S.valider_evenement(evt(titre="Marché", debut=J(3), fin=J(5), heure_debut="", heure_fin=""), CTX), id="b2", commune="ornex", commune_nom="Ornex", cat_label="Marché")]
-        txt = S.ical(evts, "Agenda d’Ornex", "https://app.filanea.fr", "paysdegex", "ornex")
+        txt = S.ical(evts, "Agenda d’Ornex", "https://carte.filanea.fr", "paysdegex", "ornex")
         lignes = txt.split("\r\n")
         self.assertEqual(lignes[0], "BEGIN:VCALENDAR")
         self.assertTrue(txt.endswith("END:VCALENDAR\r\n"))

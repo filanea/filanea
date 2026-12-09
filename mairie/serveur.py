@@ -15,7 +15,7 @@ Configuration (variables d'environnement) :
   DONNEES_DIR   données en ligne (<territoire>/network.json, pois.json, widget-<commune>.json)
   ENCARTS_FILE  registre des communes (pipeline/encarts.json)
   USAGE_LOG     journal de mesure d'usage nginx (usage.log)
-  ORIGIN        adresse publique, ex. https://app.filanea.fr (liens envoyés, contrôle des requêtes)
+  ORIGIN        adresse publique, ex. https://carte.filanea.fr (liens envoyés, contrôle des requêtes)
   MAIL          « msmtp » (relais du VPS), « smtp » (développement : Mailpit, SMTP_HOST/SMTP_PORT, défaut localhost:1025)
                 ou « console » (le lien s'affiche dans le terminal). En « smtp », si le serveur ne répond pas, le lien s'affiche aussi.
   BRAND_FILE    nom et contact du service (brand.json, relu à chaque envoi)   [défaut : ../brand.json]

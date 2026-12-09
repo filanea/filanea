@@ -43,7 +43,7 @@ services:
       DONNEES_DIR: /maillage/donnees
       ENCARTS_FILE: /maillage/depot/demonstrateur/pipeline/encarts.json
       USAGE_LOG: /maillage/logs/usage.log
-      ORIGIN: https://app.filanea.fr
+      ORIGIN: https://carte.filanea.fr
       MAIL: msmtp
       BRAND_FILE: /maillage/depot/demonstrateur/brand.json
       # « 1 » le jour où l'application est ouverte à tous (voir nginx.conf, location /) : l'extension WordPress affiche alors ses liens

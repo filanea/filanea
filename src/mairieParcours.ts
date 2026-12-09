@@ -46,7 +46,7 @@ export async function vueParcours(vue: HTMLElement, o: Outils, message = '') {
   const { parcours } = await o.api<{ parcours: Parcours[] }>(`/communes/${o.slug}/parcours`)
   const e = o.esc
   vue.innerHTML = `
-    <div class="p-tete"><p class="m-intro">Dessinez les trajets à pied et à vélo que vous conseillez. Une fois publiés, ils apparaissent dans l'application avec les arrêts de bus et les lieux qu'ils desservent.</p>
+    <div class="p-tete"><p class="m-intro">Dessinez les trajets à pied et à vélo que vous conseillez. Une fois publiés, ils apparaissent sur la carte avec les arrêts de bus et les lieux qu'ils desservent.</p>
       <button class="m-btn primary" id="p-neuf">Dessiner un parcours</button></div>
     ${message ? `<p class="m-badge ok" role="status">${e(message)}</p>` : ''}
     ${parcours.length ? `<ul class="m-list m-card">${parcours.map(p => `<li class="m-item">${p.photos?.length ? `<img class="p-vignette" src="${e(o.photoUrl(p.photos[0].photo))}" alt="" />` : `<div class="p-trait ${p.usage}" aria-hidden="true"></div>`}<div class="t"><strong>${e(p.nom)}</strong>
@@ -59,7 +59,7 @@ export async function vueParcours(vue: HTMLElement, o: Outils, message = '') {
   vue.querySelectorAll<HTMLButtonElement>('[data-edit]').forEach(b => (b.onclick = () => editeur(vue, o, parcours.find(p => p.id === b.dataset.edit))))
   vue.querySelectorAll<HTMLButtonElement>('[data-del]').forEach(b => (b.onclick = async () => {
     const p = parcours.find(x => x.id === b.dataset.del)!
-    if (!confirm(`Supprimer « ${p.nom} » ? Il disparaîtra de l'application.`)) return
+    if (!confirm(`Supprimer « ${p.nom} » ? Il disparaîtra de la carte.`)) return
     try { await o.api(`/communes/${o.slug}/parcours/${p.id}`, { method: 'DELETE' }); vueParcours(vue, o, 'Parcours supprimé.') } catch (err) { o.statut((err as Error).message) }
   }))
 }
@@ -96,7 +96,7 @@ async function editeur(vue: HTMLElement, o: Outils, p?: Parcours) {
         <label class="m-field"><span>Nom</span><input type="text" name="nom" maxlength="80" required placeholder="Ex. : De la mairie au collège" value="${e(p?.nom ?? '')}" /></label>
         <label class="m-field"><span>Description <small>(facultatif)</small></span><textarea name="texte" maxlength="400" placeholder="Revêtement, passages à connaître, éclairage…">${e(p?.texte ?? '')}</textarea></label>
         <fieldset class="p-photos"><legend>Photos <small>(facultatif, ${MAX_PHOTOS} au plus)</small></legend>
-          <p class="m-small m-muted">La première sert de vignette dans l’application. La légende décrit la photo à ceux qui ne la voient pas.</p>
+          <p class="m-small m-muted">La première sert de vignette sur la carte. La légende décrit la photo à ceux qui ne la voient pas.</p>
           <ul class="p-galerie" id="p-galerie"></ul>
           <label class="m-field" id="p-ajout"><span>Ajouter des photos <small>(JPEG, PNG ou HEIC ; réduites avant l’envoi, position GPS retirée)</small></span><input type="file" id="p-photo" accept="image/*" multiple /></label>
           <div id="p-photos-plus" hidden>
@@ -109,7 +109,7 @@ async function editeur(vue: HTMLElement, o: Outils, p?: Parcours) {
         <ol class="p-etapes" id="p-etapes"></ol>
         <div id="p-alerte" role="status"></div>
         <label class="m-field"><span>Vérifié sur le terrain le <small>(obligatoire pour publier)</small></span><input type="date" name="verifie_le" max="${new Date().toLocaleDateString('sv')}" value="${e(p?.verifie_le ?? '')}" /></label>
-        <div class="m-actions p-fin"><button class="m-btn primary" type="submit" value="publie">${p?.publie ? 'Enregistrer et garder en ligne' : 'Publier'}</button><button class="m-btn" type="submit" value="brouillon">${p?.publie ? 'Retirer de l’application' : 'Enregistrer en brouillon'}</button></div>
+        <div class="m-actions p-fin"><button class="m-btn primary" type="submit" value="publie">${p?.publie ? 'Enregistrer et garder en ligne' : 'Publier'}</button><button class="m-btn" type="submit" value="brouillon">${p?.publie ? 'Retirer de la carte' : 'Enregistrer en brouillon'}</button></div>
       </div>
     </form>`
   const $ = <T extends HTMLElement>(s: string) => vue.querySelector(s) as T
@@ -273,7 +273,7 @@ async function editeur(vue: HTMLElement, o: Outils, p?: Parcours) {
       photos: photos.map(x => ({ photo: x.photo, legende: x.legende.trim() })), photo_credit: String(d.get('photo_credit') ?? '').trim(), photos_droits: $<HTMLInputElement>('#p-droits').checked }
     try {
       await o.api(`/communes/${o.slug}/parcours${p?.id ? '/' + p.id : ''}`, { method: p?.id ? 'PUT' : 'POST', body })
-      vueParcours(vue, o, publie ? `« ${body.nom} » est publié dans l'application.` : `« ${body.nom} » est enregistré en brouillon.`)
+      vueParcours(vue, o, publie ? `« ${body.nom} » est publié sur la carte.` : `« ${body.nom} » est enregistré en brouillon.`)
     } catch (err) { o.statut((err as Error).message) }
   }
   document.addEventListener('keydown', raccourci)
