@@ -46,6 +46,8 @@ services:
       ORIGIN: https://app.filanea.fr
       MAIL: msmtp
       BRAND_FILE: /maillage/depot/demonstrateur/brand.json
+      # « 1 » le jour où l'application est ouverte à tous (voir nginx.conf, location /) : l'extension WordPress affiche alors ses liens
+      APPLI_PUBLIQUE: "0"
       # moteurs de calcul des chemins de l'éditeur de parcours, par territoire (sinon : serveurs publics de FOSSGIS)
       CHEMINS: '{"paysdegex": {"pied": "http://maillage-chemins-pied:5000", "velo": "http://maillage-chemins-velo:5000"}}'
     volumes:
