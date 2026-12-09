@@ -671,6 +671,8 @@ def valider_adresse_agenda(url):
         pass
     if (local or port not in (None, 443)) and not essai:
         raise Refus(400, "adresse refusée : seul un site public est accepté")
+    if hote in ("openagenda.com", "www.openagenda.com", "api.openagenda.com"):  # clé d'API collée : jamais gardée ni publiée
+        u = u._replace(query=urllib.parse.urlencode([(k, v) for k, v in urllib.parse.parse_qsl(u.query) if k.lower() != "key"]))
     return urllib.parse.urlunsplit(u._replace(fragment=""))
 
 

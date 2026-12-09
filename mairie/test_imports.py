@@ -107,6 +107,9 @@ class Imports(unittest.TestCase):
         v = S.valider_adresse_agenda
         self.assertEqual(v("  webcal://www.exemple.test/agenda/?ical=1#haut "), "https://www.exemple.test/agenda/?ical=1")
         self.assertEqual(v(""), "")
+        # agenda OpenAgenda : une clé d'API collée dans l'adresse n'est ni gardée ni publiée
+        self.assertEqual(v("https://openagenda.com/fr/agenda-test?key=secrete&adminLevel4[]=Exemple"),
+                         "https://openagenda.com/fr/agenda-test?adminLevel4%5B%5D=Exemple")
         for url in ("http://www.exemple.test/a.ics", "https://localhost/a.ics", "https://10.1.2.3/a", "https://[::1]/a", "https://serveur.local/a",
                     "https://www.exemple.test:8080/a", "https://moi:secret@www.exemple.test/a", "ftp://www.exemple.test/a", "javascript:alert(1)",
                     "https://intranet/a", "https://www.exemple.test/" + "a" * 600, "https://www.exemple.test/<script>"):

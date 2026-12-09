@@ -6,8 +6,9 @@ dans contenus/<territoire>/sources-agenda.json. Chaque mise à jour des données
 - Adresse fournie par un tiers : https seulement, sites privés ou locaux refusés (vérifié à chaque redirection, connexion
   à l'adresse IP vérifiée), délai et taille bornés, 3 redirections au plus, texte nettoyé (HTML retiré, longueurs bornées).
 - Formats : iCal (The Events Calendar « ?ical=1 », Events Manager, Modern Events Calendar, Google Agenda public) ;
-  API REST de The Events Calendar (/wp-json/tribe/events/v1/events) ; une page qui annonce son flux iCal
-  (<link rel="alternate" type="text/calendar">) est suivie, sur le même site seulement.
+  API REST de The Events Calendar (/wp-json/tribe/events/v1/events) ; agenda OpenAgenda (adresse de sa page sur
+  openagenda.com, lue par l'API v2 avec la clé de lecture de Filanea : variable OPENAGENDA_CLE, jamais versionnée) ;
+  une page qui annonce son flux iCal (<link rel="alternate" type="text/calendar">) est suivie, sur le même site seulement.
 - Source indisponible : dernière version en cache, sinon rien. Jamais d'erreur bloquante.
 - Mêmes règles que DATAtourisme : une seule occurrence, la prochaine (jours consécutifs regroupés), dans les 90 jours,
   31 jours au plus. Récurrences simples (RRULE quotidienne, hebdomadaire, mensuelle, annuelle) calculées ; les autres
@@ -17,7 +18,8 @@ dans contenus/<territoire>/sources-agenda.json. Chaque mise à jour des données
   est rattaché à la commune (« position »: "commune", au centre de la commune : l'application le dit et ne le place pas
   sur la carte). Aucune heure ni position inventée.
 
-Développement : AGENDA_ADRESSES_LOCALES=1 accepte aussi http:// et localhost (flux d'essai servi en local). Jamais en production.
+Développement : AGENDA_ADRESSES_LOCALES=1 accepte aussi http:// et localhost (flux d'essai servi en local), et OPENAGENDA_API
+(API OpenAgenda d'essai, par exemple http://127.0.0.1:8123/v2). Jamais en production.
 """
 import calendar
 import datetime as dt
@@ -45,6 +47,13 @@ DELAI = 20  # secondes, pour toute la lecture
 REDIRECTIONS = 3
 PAGES_API = 5  # pages de 50 événements au plus (API de The Events Calendar)
 MAX_EVENEMENTS = 300  # par site
+OA_API = "https://api.openagenda.com/v2"
+OA_PAGES = 3  # pages de 100 événements au plus (API v2 d'OpenAgenda)
+OA_HOTES = ("openagenda.com", "www.openagenda.com", "api.openagenda.com")
+OA_LANGUES = {"fr", "en", "de", "it", "es"}
+# filtres de l'API v2 repris de l'adresse collée (commune, département, zone, mot-clé…), la clé jamais
+OA_FILTRES = re.compile(r"^(adminLevel[1-6]|city|geo|keyword|search|locationUid|featured|status|age|accessibility)(\[|$)")
+OA_STATUTS_ECARTES = {4, 6}  # reporté (sans nouvelle date), annulé
 CACHE_HEURES = 20
 RAYON_KM = 25  # au-delà du centre de la commune, une position publiée ou géocodée est écartée
 GEOCODAGE = "https://data.geopf.fr/geocodage/search"
@@ -125,12 +134,16 @@ def contexte_tls():
     return ctx
 
 
-def lire(url, delai=DELAI, maxi=TAILLE_MAX, locales=None):
-    """(contenu, type de contenu, adresse finale) ; Refus si l'adresse, une redirection ou la réponse ne convient pas."""
+def lire(url, delai=DELAI, maxi=TAILLE_MAX, locales=None, entetes=None):
+    """(contenu, type de contenu, adresse finale) ; Refus si l'adresse, une redirection ou la réponse ne convient pas.
+    entetes : en-têtes ajoutés (clé d'API), envoyés au seul site de l'adresse de départ, jamais après une redirection ailleurs."""
     fin = time.monotonic() + delai
     url = normaliser_url(url)
+    hote_depart = (urllib.parse.urlsplit(url).hostname or "").lower()
     for _ in range(REDIRECTIONS + 1):
         schema, hote, port, chemin, ips = verifier(url, locales)
+        if hote != hote_depart:
+            entetes = None
         if schema == "https":
             ctx = contexte_tls()
             c = http.client.HTTPSConnection(hote, port, timeout=delai, context=ctx)
@@ -153,7 +166,7 @@ def lire(url, delai=DELAI, maxi=TAILLE_MAX, locales=None):
         r = None
         try:
             c.request("GET", chemin, headers={"User-Agent": UA, "Accept-Encoding": "identity",
-                                              "Accept": "text/calendar, application/json;q=0.9, text/html;q=0.5, */*;q=0.1"})
+                                              "Accept": "text/calendar, application/json;q=0.9, text/html;q=0.5, */*;q=0.1", **(entetes or {})})
             r = c.getresponse()
             if r.status in (301, 302, 303, 307, 308):
                 loc = r.getheader("Location")
@@ -444,6 +457,8 @@ def occurrences_ical(contenu, today, horizon):
             e["modifs"].append((rid[0] if rid else debut, x))
         elif e["maitre"] is None:
             e["maitre"] = x
+        else:  # même UID répété, une date par composant (agrégateurs) : autres dates du même événement
+            e.setdefault("autres", []).append(x)
     res = []
     for e in par_uid.values():
         m = e["maitre"]
@@ -459,13 +474,16 @@ def occurrences_ical(contenu, today, horizon):
             for d in debuts if debuts is not None else [m["debut"]]:
                 if d.date() not in remplacees:
                     candidats.append((d, d + duree, m))
+        autres = e.get("autres", [])
+        candidats += [(x["debut"], x["fin"], x) for x in autres if x["debut"].date() not in remplacees]
         candidats += [(x["debut"], x["fin"], x) for _, x in e["modifs"] if x]
         candidats = sorted((c for c in candidats if c[1].date() >= today), key=lambda c: c[0])
         if not candidats:
             continue
+        serie = [m, *autres]
         d0, d1, mod = candidats[0]
         for a, b, x in candidats[1:]:  # jours consécutifs regroupés (exposition décrite jour par jour)
-            if x is mod and a.date() <= d1.date() + dt.timedelta(days=1):
+            if (x is mod or (any(x is y for y in serie) and any(mod is y for y in serie))) and a.date() <= d1.date() + dt.timedelta(days=1):
                 d1 = max(d1, b)
             else:
                 break
@@ -521,6 +539,164 @@ def url_api(url, today):
     return urllib.parse.urlunsplit(u._replace(query=urllib.parse.urlencode(q)))
 
 
+# ------------------------------------------------------------------ OpenAgenda (API v2)
+
+def est_openagenda(url):
+    return (urllib.parse.urlsplit(normaliser_url(url)).hostname or "").lower().rstrip(".") in OA_HOTES
+
+
+def api_openagenda():
+    """Adresse de l'API ; en développement (AGENDA_ADRESSES_LOCALES=1), OPENAGENDA_API peut désigner une API d'essai locale."""
+    return os.environ.get("OPENAGENDA_API", OA_API).rstrip("/") if locales_permises() else OA_API
+
+
+def cle_openagenda():
+    """Clé de lecture de Filanea (compte OpenAgenda, paramètres > API) : configuration privée du serveur, jamais versionnée."""
+    return os.environ.get("OPENAGENDA_CLE", "").strip()
+
+
+def agenda_openagenda(url):
+    """(uid, slug, filtres) de l'adresse collée : page de l'agenda (openagenda.com/<slug>, /fr/<slug>/events/…,
+    /agendas/<uid>) ou adresse de l'API (api.openagenda.com/v2/agendas/<uid>/events?…). Filtres : ceux de l'API v2 présents
+    dans l'adresse (commune, département, zone…), la clé jamais."""
+    u = urllib.parse.urlsplit(normaliser_url(url))
+    parts = [urllib.parse.unquote(p) for p in u.path.split("/") if p]
+    if (u.hostname or "").lower() == "api.openagenda.com":
+        parts = parts[1:] if parts[:1] == ["v2"] else parts
+    elif parts[:1] and parts[0].lower() in OA_LANGUES:
+        parts = parts[1:]
+    uid = slug = None
+    if len(parts) >= 2 and parts[0] == "agendas" and parts[1].isdigit():
+        uid = parts[1]
+    elif parts and parts[0] != "agendas" and re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,99}", parts[0]):
+        slug = parts[0]
+    else:
+        raise Refus("adresse OpenAgenda non reconnue : indiquez celle de la page de l'agenda (openagenda.com/nom-de-l-agenda)")
+    filtres = [(k, v) for k, v in urllib.parse.parse_qsl(u.query) if OA_FILTRES.match(k)][:20]
+    return uid, slug, filtres
+
+
+def texte_oa(v):
+    """Champ multilingue ({"fr": …} : le français s'il existe, même vide, sinon la première langue remplie) ou texte simple."""
+    if isinstance(v, dict):
+        v = v["fr"] if "fr" in v else next((x for x in v.values() if x), "")
+    if isinstance(v, list):
+        v = " ".join(str(x) for x in v if isinstance(x, (str, int, float)))
+    return v if isinstance(v, str) else ""
+
+
+def sans_markdown(s):
+    s = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", s or "")  # liens et images : texte seul
+    return re.sub(r"(^|\n)\s*(#{1,6}|>|[-*+]\s)\s*|\*{1,3}|_{2,3}|`+", r"\1", s)
+
+
+def date_oa(s):
+    """« 2027-03-06T14:30:00+0100 », « …:00.000Z » ou sans fuseau → datetime naïf à l'heure de Paris ; None si illisible."""
+    m = re.fullmatch(r"(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?", str(s or "").strip())
+    if not m:
+        return None
+    try:
+        d = dt.datetime.strptime(f"{m.group(1)} {m.group(2)}:{m.group(3)}", "%Y-%m-%d %H:%M")
+    except ValueError:
+        return None
+    if m.group(4):
+        z = m.group(4).replace(":", "")
+        tz = dt.timezone.utc if z == "Z" else dt.timezone((1 if z[0] == "+" else -1) * dt.timedelta(hours=int(z[1:3]), minutes=int(z[3:5])))
+        d = d.replace(tzinfo=tz).astimezone(PARIS).replace(tzinfo=None)
+    return d
+
+
+def occurrences_openagenda(pages, today):
+    """Événements de l'API v2 d'OpenAgenda (pages JSON déjà lues), au format de occurrences_ical : la prochaine date
+    (créneaux de jours consécutifs regroupés). Écartés : annulés, reportés, en ligne seulement, non publiés."""
+    res = []
+    for doc in pages:
+        for ev in doc.get("events", []) if isinstance(doc, dict) else []:
+            if not isinstance(ev, dict) or ev.get("removed") or ev.get("state") not in (None, 2):
+                continue
+            if ev.get("status") in OA_STATUTS_ECARTES or ev.get("attendanceMode") == 2:
+                continue
+            creneaux = []
+            for t in ev.get("timings") or []:
+                if isinstance(t, dict) and (d0 := date_oa(t.get("begin"))):
+                    d1 = date_oa(t.get("end")) or d0
+                    creneaux.append((d0, max(d0, d1)))
+            creneaux = sorted(c for c in creneaux if c[1].date() >= today)
+            if not creneaux:
+                continue
+            debut, fin = creneaux[0]
+            for a, b in creneaux[1:]:
+                if a.date() <= fin.date() + dt.timedelta(days=1):
+                    fin = max(fin, b)
+                else:
+                    break
+            # créneau de 0 h à 23 h 59 (ou au lendemain 0 h) : journée entière, sans heure
+            journee = debut.time() == dt.time(0) and (fin.time() >= dt.time(23, 59) or (fin.time() == dt.time(0) and fin > debut))
+            if journee:
+                fin = max(debut, fin.replace(hour=0, minute=0) - (dt.timedelta(days=1) if fin.time() == dt.time(0) else dt.timedelta(0)))
+            loc = ev.get("location") if isinstance(ev.get("location"), dict) else {}
+            adresse = str(loc.get("address") or "").strip()
+            ville = " ".join(str(loc.get(k) or "").strip() for k in ("postalCode", "city") if str(loc.get(k) or "").strip())
+            if ville and sans_accent(str(loc.get("city") or "")) not in sans_accent(adresse):
+                adresse = f"{adresse}, {ville}" if adresse else ville
+            lieu = ", ".join(x for x in (str(loc.get("name") or "").strip(), adresse) if x)
+            geo = None
+            try:
+                if loc.get("latitude") not in (None, "") and loc.get("longitude") not in (None, ""):
+                    geo = (float(loc["latitude"]), float(loc["longitude"]))
+            except (TypeError, ValueError):
+                geo = None
+            droits = ev.get("rights") if isinstance(ev.get("rights"), dict) else {}
+            concedant = texte_oa((droits.get("licensor") or {}).get("name")) if isinstance(droits.get("licensor"), dict) else ""
+            if not concedant and isinstance(ev.get("originAgenda"), dict):
+                concedant = texte_oa(ev["originAgenda"].get("title"))
+            licence = texte_oa((droits.get("license") or {}).get("name")) if isinstance(droits.get("license"), dict) else ""
+            texte = texte_oa(ev.get("description")) or sans_markdown(texte_oa(ev.get("longDescription")))
+            res.append({"uid": f"oa-{ev.get('uid')}", "titre": nettoyer(texte_oa(ev.get("title")), 140), "texte": nettoyer(texte, 1500),
+                        "lieu": nettoyer(lieu, 300), "lien": lien_web(str(ev.get("canonicalUrl") or "")),
+                        "cats": nettoyer(texte_oa(ev.get("keywords")), 200), "geo": geo, "geo_sur": geo is not None,
+                        "journee": journee, "debut": debut, "fin": fin, "prix": nettoyer(texte_oa(ev.get("conditions")), 60),
+                        "source": nettoyer(f"OpenAgenda : {concedant}" if concedant else "OpenAgenda", 110) + " (openagenda.com)",
+                        "licence": nettoyer(licence, 80)})
+    return res
+
+
+def recuperer_openagenda(url, today, lecteur):
+    """Pages JSON de l'API v2 pour l'agenda de cette adresse : événements de la veille à J+92, 100 par page."""
+    cle = cle_openagenda()
+    if not cle:
+        raise Refus("la lecture des agendas OpenAgenda n'est pas encore activée : contactez l'équipe Filanea")
+    uid, slug, filtres = agenda_openagenda(url)
+    entetes, api = {"key": cle}, api_openagenda()
+
+    def json_de(adresse):
+        contenu, _, _ = lecteur(adresse, entetes=entetes)
+        try:
+            return json.loads(contenu)
+        except ValueError:
+            raise Refus("la réponse d'OpenAgenda n'est pas lisible (JSON attendu)") from None
+
+    if uid is None:
+        doc = json_de(f"{api}/agendas?" + urllib.parse.urlencode([("slug[]", slug), ("size", "1")]))
+        trouve = [a for a in doc.get("agendas", []) if isinstance(a, dict) and a.get("slug") == slug] if isinstance(doc, dict) else []
+        if not trouve or not str(trouve[0].get("uid", "")).isdigit():
+            raise Refus("agenda OpenAgenda introuvable : vérifiez l'adresse (page publique de l'agenda)")
+        uid = str(trouve[0]["uid"])
+    base = [("timings[gte]", f"{today - dt.timedelta(days=1)}T00:00:00.000Z"), ("timings[lte]", f"{today + dt.timedelta(days=92)}T23:59:59.000Z"),
+            ("size", "100"), ("detailed", "1"), ("monolingual", "fr"), ("sort", "timings.asc"), *filtres]
+    pages, apres = [], None
+    while len(pages) < OA_PAGES:
+        q = base + [("after[]", str(a)) for a in apres or []]
+        doc = json_de(f"{api}/agendas/{uid}/events?" + urllib.parse.urlencode(q))
+        if not isinstance(doc, dict):
+            break
+        pages.append(doc)
+        apres = doc.get("after")
+        if not doc.get("events") or not isinstance(apres, list) or not apres:
+            break
+    return pages
+
+
 # ------------------------------------------------------------------ récupération avec cache
 
 def flux_ical_annonce(page, base):
@@ -535,7 +711,9 @@ def flux_ical_annonce(page, base):
 
 
 def recuperer(url, today, lecteur=lire):
-    """Contenu de la source : ('ical', octets) ou ('tec', [pages JSON]) ; Refus sinon."""
+    """Contenu de la source : ('ical', octets), ('tec', [pages JSON]) ou ('openagenda', [pages JSON]) ; Refus sinon."""
+    if est_openagenda(url):
+        return "openagenda", recuperer_openagenda(url, today, lecteur)
     if est_api_tec(url):
         pages, suivante = [], url_api(url, today)
         hote = urllib.parse.urlsplit(url).hostname
@@ -703,6 +881,10 @@ def evenements_source(source, bruts, today, horizon, centre, geocodeur, pois, du
         if (d1 - d0).days > duree_max:
             ecartes["trop longs"] += 1
             continue
+        if x.get("geo_sur") and centre and km(*centre, *x["geo"]) > RAYON_KM:  # lieu sûr (agrégateur), loin de la commune
+            ecartes.setdefault("hors de la commune", 0)
+            ecartes["hors de la commune"] += 1
+            continue
         cle = (sans_accent(x["titre"]), d0)
         if cle in vus:
             ecartes["doublons"] += 1
@@ -735,8 +917,11 @@ def evenements_source(source, bruts, today, horizon, centre, geocodeur, pois, du
             "debut": d0.isoformat(), "fin": d1.isoformat(), "heure_debut": h0, "heure_fin": h1,
             "lieu": (nom_lieu or commune)[:140], "adresse": (adresse if adresse != nom_lieu else "")[:200],
             "lat": round(pos[0], 6), "lon": round(pos[1], 6), "prix": x.get("prix", ""), "lien": x["lien"],
-            "commune": source["commune"], "commune_nom": commune, "source": f"Site de la mairie ({hote})"[:120], "origine": "site",
+            "commune": source["commune"], "commune_nom": commune, "source": (x.get("source") or f"Site de la mairie ({hote})")[:120],
+            "origine": "site",
         }
+        if x.get("licence"):
+            e["licence"] = x["licence"]
         if not precis:
             e["position"] = "commune"
         evts.append(e)
@@ -765,6 +950,8 @@ def evenements_des_sites(sources, cache, today, horizon, pres, pois, lecteur=lir
         if genre:
             if genre == "ical":
                 bruts, non_gerees = occurrences_ical(contenu, today, horizon)
+            elif genre == "openagenda":
+                bruts, non_gerees = occurrences_openagenda(contenu, today), 0
             else:
                 bruts, non_gerees = occurrences_tec(contenu, today), 0
             centre = geocodeur.commune(s["commune_ban"], pres)

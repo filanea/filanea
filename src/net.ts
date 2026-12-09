@@ -454,10 +454,12 @@ export function useParcours(): Parcours[] {
 export interface Evenement {
   id: string; titre: string; texte: string; cat: string; cat_label: string; debut: string; fin: string; heure_debut: string; heure_fin: string
   lieu: string; adresse: string; lat: number; lon: number; prix: string; lien: string; commune_nom?: string
-  /** événement repris d'une source publique : son auteur (office de tourisme, « Site de la mairie (domaine) ») ; absent pour ceux saisis par les mairies */
+  /** événement repris d'une source publique : son auteur (office de tourisme, « Site de la mairie (domaine) », « OpenAgenda : agenda (openagenda.com) ») ; absent pour ceux saisis par les mairies */
   source?: string
-  /** « site » : repris de l'agenda du site de la mairie ; absent : DATAtourisme (ou saisi par la mairie, sans source) */
+  /** « site » : repris de l'agenda du site de la mairie (ou de son agenda OpenAgenda) ; absent : DATAtourisme (ou saisi par la mairie, sans source) */
   origine?: 'site'
+  /** licence des contenus repris d'OpenAgenda (« Licence Ouverte v2.0 »), à citer avec la source */
+  licence?: string
   /** « commune » : le site ne donne pas de lieu précis, l'événement est rattaché à la commune (position = centre de la commune) */
   position?: 'commune'
   /** événement repris que la mairie met en avant (publié avec ses événements) */

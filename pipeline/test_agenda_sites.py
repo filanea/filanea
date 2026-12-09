@@ -15,6 +15,7 @@ import tempfile
 import threading
 import time
 import unittest
+import urllib.parse
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ICI)
@@ -175,6 +176,88 @@ class Api(unittest.TestCase):
         self.assertEqual((t["Repas des aînés"]["lat"], t["Repas des aînés"]["lon"]), (46.2705, 6.1005))
 
 
+class OpenAgenda(unittest.TestCase):
+    URL = "https://openagenda.com/fr/agenda-exempleville?adminLevel4[]=Exempleville&key=cle-collee&oaq[tags][]=x"
+
+    def setUp(self):
+        os.environ["OPENAGENDA_CLE"] = "cle-de-filanea"
+
+    def tearDown(self):
+        os.environ.pop("OPENAGENDA_CLE", None)
+
+    def test_adresses(self):
+        a = A.agenda_openagenda
+        self.assertEqual(a(self.URL), (None, "agenda-exempleville", [("adminLevel4[]", "Exempleville")]))  # ni la clé collée, ni l'ancien format
+        self.assertEqual(a("https://openagenda.com/agenda-exempleville/events/concert-chorale")[:2], (None, "agenda-exempleville"))
+        self.assertEqual(a("https://openagenda.com/agendas/4242/events.json")[:2], ("4242", None))
+        self.assertEqual(a("https://api.openagenda.com/v2/agendas/4242/events?geo[northEast][lat]=46.3")[::2],
+                         ("4242", [("geo[northEast][lat]", "46.3")]))
+        for url in ("https://openagenda.com/", "https://openagenda.com/agendas/abc", "https://openagenda.com/Majuscules%20et%20espaces"):
+            with self.assertRaises(A.Refus, msg=url):
+                a(url)
+        self.assertTrue(A.est_openagenda("webcal://openagenda.com/x") and not A.est_openagenda("https://openagenda.com.exemple.test/x"))
+
+    def test_sans_cle(self):
+        os.environ.pop("OPENAGENDA_CLE")
+        with self.assertRaisesRegex(A.Refus, "OpenAgenda"):
+            A.recuperer(self.URL, AUJ, lambda *a, **k: self.fail("rien n'est lu sans clé"))
+
+    def test_lecture(self):
+        evts = json.loads(essai("openagenda-evenements.json"))
+        lus = []
+
+        def lecteur(url, entetes=None):
+            lus.append((url, entetes))
+            if "/v2/agendas?" in url:
+                doc = {"agendas": [{"uid": 4242, "slug": "agenda-exempleville"}]}
+            else:
+                doc = evts if "after" not in url else {"events": [], "after": None}
+            return json.dumps(doc).encode(), "application/json", url
+        genre, pages = A.recuperer(self.URL, AUJ, lecteur)
+        self.assertEqual((genre, len(pages), len(lus)), ("openagenda", 2, 3))
+        self.assertTrue(all(e == {"key": "cle-de-filanea"} for _, e in lus))
+        self.assertTrue(all("cle" not in u for u, _ in lus))  # clé en en-tête, jamais dans l'adresse
+        q = urllib.parse.parse_qs(urllib.parse.urlsplit(lus[1][0]).query)
+        self.assertTrue(lus[1][0].startswith("https://api.openagenda.com/v2/agendas/4242/events?"))
+        self.assertEqual((q["timings[gte]"], q["timings[lte]"], q["adminLevel4[]"], q["monolingual"]),
+                         (["2027-02-28T00:00:00.000Z"], ["2027-06-01T23:59:59.000Z"], ["Exempleville"], ["fr"]))
+        self.assertEqual(urllib.parse.parse_qs(urllib.parse.urlsplit(lus[2][0]).query)["after[]"], ["1", "1804500000000", "7"])
+
+        def inconnu(url, entetes=None):
+            return b'{"agendas": [], "total": 0}', "application/json", url
+        with self.assertRaisesRegex(A.Refus, "introuvable"):
+            A.recuperer(self.URL, AUJ, inconnu)
+
+    def test_evenements(self):
+        bruts = A.occurrences_openagenda([json.loads(essai("openagenda-evenements.json"))], AUJ)
+        evts, ecartes = A.evenements_source(dict(SOURCE, url=self.URL), bruts, AUJ, HORIZON, CENTRE, FauxGeocodeur(), POIS)
+        t = par_titre(evts)
+        self.assertEqual(set(t), {"Concert de la chorale", "Exposition de printemps", "Fête du village"})  # annulé, reporté, en ligne, loin : écartés
+        self.assertEqual(ecartes["hors de la commune"], 1)
+        e = t["Concert de la chorale"]  # date passée ignorée : la prochaine
+        self.assertEqual((e["debut"], e["fin"], e["heure_debut"], e["heure_fin"]), ("2027-03-06", "2027-03-06", "14:30", "18:00"))
+        self.assertEqual((e["lat"], e["lon"], e["lieu"], e["adresse"], e["prix"]), (46.2701, 6.1002, "Salle des fêtes", "12 rue des Écoles, 99999 Exempleville", "Entrée libre"))
+        self.assertEqual((e["texte"], e["cat"], e["lien"]), ("Chants a cappella par la chorale du village.", "culture", "https://openagenda.com/agenda-exempleville/events/concert-chorale"))
+        self.assertEqual((e["source"], e["licence"], e["origine"]), ("OpenAgenda : Agenda d'Exempleville (openagenda.com)", "Licence Ouverte v2.0", "site"))
+        e = t["Exposition de printemps"]  # UTC → heure de Paris ; jours consécutifs regroupés ; texte long sans Markdown
+        self.assertEqual((e["debut"], e["fin"], e["heure_debut"], e["heure_fin"]), ("2027-03-12", "2027-03-14", "10:00", "18:00"))
+        self.assertEqual(e["texte"], "Peintures Des artistes du village exposent leurs toiles.")
+        self.assertEqual((e["lat"], e["lon"]), (46.272, 6.103))  # lieu utile de la commune
+        e = t["Fête du village"]  # de 0 h à minuit : journées entières, sans heure
+        self.assertEqual((e["debut"], e["fin"], e["heure_debut"], e["heure_fin"]), ("2027-03-20", "2027-03-21", "", ""))
+        self.assertEqual((e["lat"], e["lon"]), (46.2711, 6.1011))  # adresse géocodée
+        self.assertNotIn("licence", t["Fête du village"])
+
+    def test_ical_uid_repete(self):
+        """Agrégateur qui publie une date par composant, avec le même UID : la prochaine date, jours consécutifs regroupés."""
+        ics = ("BEGIN:VCALENDAR\r\n"
+               + "".join(f"BEGIN:VEVENT\r\nUID:oa-9\r\nDTSTART:{d}T090000Z\r\nDTEND:{d}T170000Z\r\nSUMMARY:Salon\r\nEND:VEVENT\r\n"
+                         for d in ("20270210", "20270305", "20270306", "20270320"))
+               + "END:VCALENDAR\r\n")
+        bruts, _ = A.occurrences_ical(ics.encode(), AUJ, HORIZON)
+        self.assertEqual([(x["debut"], x["fin"]) for x in bruts], [(dt.datetime(2027, 3, 5, 10), dt.datetime(2027, 3, 6, 18))])
+
+
 class Adresses(unittest.TestCase):
     def refus(self, url, locales=False):
         with self.assertRaises(A.Refus, msg=url):
@@ -216,6 +299,13 @@ class Serveur(http.server.BaseHTTPRequestHandler):
             self.send_header("Location", "/agenda.ics")
             self.end_headers()
             return
+        elif p == "/entetes":
+            corps, typ = (self.headers.get("key") or "").encode(), "text/plain"
+        elif p == "/vers-autre-hote":
+            self.send_response(302)
+            self.send_header("Location", f"http://localhost:{self.server.server_address[1]}/entetes")
+            self.end_headers()
+            return
         elif p == "/gros.ics":
             corps, typ = b"BEGIN:VCALENDAR\n" + b"X" * (A.TAILLE_MAX + 10), "text/calendar"
         elif p == "/boucle":
@@ -251,6 +341,10 @@ class LectureSure(unittest.TestCase):
         contenu, typ, finale = A.lire(self.base + "/vers-agenda")
         self.assertTrue(A.est_ical(contenu))
         self.assertTrue(finale.endswith("/agenda.ics"))
+
+    def test_cle_jamais_envoyee_a_un_autre_site(self):
+        self.assertEqual(A.lire(self.base + "/entetes", entetes={"key": "k"})[0], b"k")
+        self.assertEqual(A.lire(self.base + "/vers-autre-hote", entetes={"key": "k"})[0], b"")
 
     def test_redirection_vers_adresse_privee_refusee(self):
         with self.assertRaisesRegex(A.Refus, "privée"):
@@ -366,6 +460,63 @@ class BuildAgenda(unittest.TestCase):
         etats = {s["commune"]: s for s in doc["sites"]}
         self.assertEqual((etats["exempleville"]["statut"], etats["exempleville"]["evenements"]), ("ok", 3))  # lus sur le site ; la réunion déjà saisie par la mairie est ensuite écartée
         self.assertEqual(etats["ailleurs"]["statut"], "erreur")
+
+
+    def test_openagenda_de_bout_en_bout(self):
+        """Agenda OpenAgenda servi par une API d'essai locale (OPENAGENDA_API) : clé en en-tête, licence citée."""
+        auj = dt.date.today()
+        h = lambda n, heure: f"{auj + dt.timedelta(days=n)}T{heure}:00"  # noqa: E731 (sans fuseau : heure gardée telle quelle, en toute saison)
+        evts = {"events": [{"uid": 1, "state": 2, "status": 1, "title": "Concert de la chorale",
+                            "timings": [{"begin": h(3, "14:30"), "end": h(3, "16:00")}],
+                            "location": {"name": "Salle des fêtes", "latitude": 46.2701, "longitude": 6.1002},
+                            "rights": {"license": {"name": "Licence Ouverte v2.0"}, "licensor": {"name": "Agenda d'essai"}}}], "after": None}
+        recus = []
+
+        class Api(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                recus.append((self.path, self.headers.get("key")))
+                doc = {"agendas": [{"uid": 77, "slug": "agenda-essai"}]} if self.path.startswith("/v2/agendas?") else evts
+                corps = json.dumps(doc).encode()
+                self.send_response(200 if self.headers.get("key") == "oa_pk_essai" else 403)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(corps)
+        racine = tempfile.mkdtemp(prefix="agenda-oa-")
+        data, cache, contenus = (os.path.join(racine, x) for x in ("data", "cache", "contenus"))
+        for d in (data, cache, os.path.join(contenus, "essai")):
+            os.makedirs(d)
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Api)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            ecrire(os.path.join(data, "network.json"), {"tenant": {"tenant": "essai", "center": [6.10, 46.27]}, "feeds": [], "places": [["a", 46.27, 6.10, ["urbain"]]]})
+            ecrire(os.path.join(data, "pois.json"), {"pois": []})
+            with open(os.path.join(cache, "datatourisme-fma.csv"), "w", encoding="utf-8") as fh:
+                fh.write("Nom_du_POI,Latitude,Longitude,Periodes_regroupees,Code_postal_et_commune,Adresse_postale,Contacts_du_POI,"
+                         "Categories_de_POI,URI_ID_du_POI,Description,Createur_de_la_donnee\n")
+            ecrire(os.path.join(contenus, "essai", "sources-agenda.json"), {"version": 1, "sources": [
+                {"commune": "exempleville", "commune_ban": "Exempleville", "url": "https://openagenda.com/agenda-essai"}]})
+            r = [{"lat": 46.27, "lon": 6.10, "score": 0.9, "type": "municipality", "city": "Exempleville", "label": "Exempleville"}]
+            cle = A.Geocodeur.cle({"q": "Exempleville", "type": "municipality", "limit": "5", "lat": "46.2700", "lon": "6.1000"})
+            ecrire(os.path.join(cache, "geocodage-agenda-sites.json"), {cle: {"t": int(time.time()), "r": r}})
+            env = dict(os.environ, AGENDA_ADRESSES_LOCALES="1", OPENAGENDA_API=f"http://127.0.0.1:{srv.server_address[1]}/v2",
+                       OPENAGENDA_CLE="oa_pk_essai")
+            p = subprocess.run([sys.executable, "-I", os.path.join(ICI, "build_agenda.py"), data, "--cache", cache, "--contenus", contenus],
+                               env=env, capture_output=True, text=True, timeout=60)
+            self.assertEqual(p.returncode, 0, p.stderr)
+            with open(os.path.join(data, "agenda.json"), encoding="utf-8") as fh:
+                doc = json.load(fh)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+        self.assertEqual([k for _, k in recus], ["oa_pk_essai", "oa_pk_essai"])
+        self.assertTrue(recus[1][0].startswith("/v2/agendas/77/events?"))
+        (e,) = doc["evenements"]
+        self.assertEqual((e["titre"], e["heure_debut"], e["heure_fin"], e["lat"]), ("Concert de la chorale", "14:30", "16:00", 46.2701))
+        self.assertEqual((e["source"], e["licence"]), ("OpenAgenda : Agenda d'essai (openagenda.com)", "Licence Ouverte v2.0"))
+        self.assertEqual((doc["sites"][0]["statut"], doc["sites"][0]["evenements"]), ("ok", 1))
 
 
 if __name__ == "__main__":
