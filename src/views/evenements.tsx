@@ -138,6 +138,8 @@ export function EvenementView({ net, e, now, pos, onBack, onPlace, onGo, pois, o
   const ics = useMemo(() => `data:text/calendar;charset=utf-8,${encodeURIComponent(icsEvenement(e))}`, [e])
   const stops = useMemo(() => (precis ? net.places.map(p => ({ i: p.i, d: distance(p.lat, p.lon, e.lat, e.lon) })).filter(s => s.d <= 500).sort((a, b) => a.d - b.d).slice(0, 3) : []), [net, e, precis])
   const site = e.origine === 'site' ? /\(([^)]+)\)$/.exec(e.source ?? '')?.[1] : undefined
+  // agenda OpenAgenda : nom de l'agenda (concédant) et licence, à citer (Licence Ouverte)
+  const openAgenda = site === 'openagenda.com' ? /^OpenAgenda(?: : (.+))? \(openagenda\.com\)$/.exec(e.source ?? '') : null
   // départs affichés : ceux du jour de l'événement, une heure avant son début (sinon, ceux d'aujourd'hui)
   const debutSec = e.heure_debut ? Number(e.heure_debut.slice(0, 2)) * 3600 + Number(e.heure_debut.slice(3)) * 60 : 9 * 3600
   const jourEvt = e.debut > now.date && inWindow(net, e.debut) ? { date: e.debut, sec: Math.max(0, debutSec - 3600) } : null
@@ -164,7 +166,9 @@ export function EvenementView({ net, e, now, pos, onBack, onPlace, onGo, pois, o
         {stops.length ? stops.map(s => <PlaceCard key={s.i} net={net} place={s.i} now={jourEvt ?? now} dist={s.d} onOpen={onPlace} autreJour={!!jourEvt} />) : <p class="muted">Aucun arrêt à moins de 500 m : « Comment y aller » propose aussi la marche.</p>}
       </section>}
       <p class="muted small">{e.origine === 'site'
-        ? <>{e.avant && <>Événement mis en avant par {mairie(e.commune_nom)}. </>}Repris de l’agenda du site de {mairie(e.commune_nom)}{site ? ` (${site})` : ''}.{e.heure_debut ? '' : ' Les horaires ne sont pas indiqués : vérifiez-les auprès des organisateurs.'}</>
+        ? <>{e.avant && <>Événement mis en avant par {mairie(e.commune_nom)}. </>}{openAgenda
+          ? <>Repris d’OpenAgenda{openAgenda[1] ? ` (${openAgenda[1]})` : ''}{e.licence ? `, ${e.licence}` : ''}.</>
+          : <>Repris de l’agenda du site de {mairie(e.commune_nom)}{site ? ` (${site})` : ''}.</>}{e.heure_debut ? '' : ' Les horaires ne sont pas indiqués : vérifiez-les auprès des organisateurs.'}</>
         : e.source
         ? <>{e.avant && <>Événement mis en avant par {mairie(e.commune_nom)}. </>}Source : {e.source}, via DATAtourisme. Les horaires ne sont pas fournis : vérifiez-les auprès des organisateurs.</>
         : <>Événement proposé par {mairie(e.commune_nom)}. Vérifiez auprès des organisateurs en cas de météo défavorable.</>}</p>

@@ -27,6 +27,7 @@
 #   mairie-a-signaler.txt  lieux corrigés à revoir et changements de lieux des mairies de la veille (idem, e-mail à part)
 #   echeances-signalees.json  alertes d'échéance déjà envoyées (pas de nouvel e-mail avant le rappel suivant)
 #   site/       servi par nginx (conteneur maillage-web)
+#   private/openagenda.cle  clé publique de lecture OpenAgenda (une ligne, oa_pk_…, droits 600, utilisateur ubuntu)
 set -eu
 BASE="${BASE:-/srv/sites/maillage}"
 DEPOT="$BASE/depot"
@@ -50,6 +51,8 @@ if [ -z "${MAILLAGE_A_JOUR:-}" ]; then
 fi
 
 cd "$APP"
+# clé de lecture OpenAgenda de Filanea (agendas des mairies publiés sur OpenAgenda) : hors dépôt, facultative
+if [ -r "$BASE/private/openagenda.cle" ]; then OPENAGENDA_CLE=$(head -1 "$BASE/private/openagenda.cle"); export OPENAGENDA_CLE; fi
 commit=$(git rev-parse --short HEAD)
 # empreinte du CONTENU du pipeline (code, configuration des territoires, corrections de tracés, encarts) :
 # ne change pas d'un envoi à l'autre tant que ces fichiers ne changent pas

@@ -1,0 +1,63 @@
+{
+  "total": 7,
+  "after": [1, 1804500000000, 7],
+  "events": [
+    {
+      "uid": 1001, "slug": "concert-chorale", "state": 2, "status": 1, "attendanceMode": 1,
+      "title": "Concert de la chorale",
+      "description": "Chants <b>a cappella</b> par la chorale du village.",
+      "longDescription": "**Long** texte",
+      "conditions": "Entrée libre",
+      "keywords": ["musique", "concert"],
+      "canonicalUrl": "https://openagenda.com/agenda-exempleville/events/concert-chorale",
+      "timings": [
+        {"begin": "2027-02-20T20:00:00+0100", "end": "2027-02-20T22:00:00+0100"},
+        {"begin": "2027-03-06T14:30:00+0100", "end": "2027-03-06T18:00:00+0100"},
+        {"begin": "2027-04-10T14:30:00+0200", "end": "2027-04-10T18:00:00+0200"}
+      ],
+      "location": {"uid": 1, "name": "Salle des fêtes", "address": "12 rue des Écoles", "postalCode": "99999", "city": "Exempleville",
+                   "latitude": 46.2701, "longitude": 6.1002, "timezone": "Europe/Paris"},
+      "rights": {"license": {"name": "Licence Ouverte v2.0", "id": "etalab-2.0", "url": "https://www.etalab.gouv.fr/licence-ouverte-open-licence"},
+                 "licensor": {"agendaUid": 42, "name": "Agenda d'Exempleville", "url": "https://openagenda.com/agenda-exempleville"}}
+    },
+    {
+      "uid": 1002, "state": 2, "status": 1, "attendanceMode": 1,
+      "title": {"fr": "Exposition de printemps", "en": "Spring exhibition"},
+      "description": {"fr": "", "en": "Paintings"},
+      "longDescription": {"fr": "## Peintures\nDes [artistes du village](https://exemple.test) exposent leurs **toiles**."},
+      "timings": [
+        {"begin": "2027-03-12T09:00:00.000Z", "end": "2027-03-12T17:00:00.000Z"},
+        {"begin": "2027-03-13T09:00:00.000Z", "end": "2027-03-13T17:00:00.000Z"},
+        {"begin": "2027-03-14T09:00:00.000Z", "end": "2027-03-14T17:00:00.000Z"}
+      ],
+      "location": {"name": "Médiathèque Jean Exemple", "city": "Exempleville"}
+    },
+    {
+      "uid": 1003, "state": 2, "status": 1,
+      "title": "Fête du village",
+      "timings": [{"begin": "2027-03-20T00:00:00+0100", "end": "2027-03-20T23:59:00+0100"},
+                  {"begin": "2027-03-21T00:00:00+0100", "end": "2027-03-22T00:00:00+0100"}],
+      "location": {"name": "Place du Marché", "address": "Place du Marché, 99999 Exempleville", "city": "Exempleville"}
+    },
+    {
+      "uid": 1004, "state": 2, "status": 6, "title": "Bal annulé",
+      "timings": [{"begin": "2027-03-27T20:00:00+0100", "end": "2027-03-27T23:00:00+0100"}],
+      "location": {"name": "Salle des fêtes", "latitude": 46.2701, "longitude": 6.1002}
+    },
+    {
+      "uid": 1005, "state": 2, "status": 1, "attendanceMode": 2, "title": "Conférence en ligne",
+      "timings": [{"begin": "2027-03-08T18:00:00+0100", "end": "2027-03-08T19:00:00+0100"}],
+      "location": {}
+    },
+    {
+      "uid": 1006, "state": 2, "status": 1, "title": "Randonnée au bout du département",
+      "timings": [{"begin": "2027-03-14T08:00:00+0100", "end": "2027-03-14T12:00:00+0100"}],
+      "location": {"name": "Parking du col", "city": "Lointaine", "latitude": 45.5, "longitude": 6.9}
+    },
+    {
+      "uid": 1007, "state": 2, "status": 4, "title": "Spectacle reporté",
+      "timings": [{"begin": "2027-03-09T20:00:00+0100", "end": "2027-03-09T22:00:00+0100"}],
+      "location": {"name": "Salle des fêtes"}
+    }
+  ]
+}
