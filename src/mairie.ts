@@ -64,7 +64,7 @@ const ICONES: Record<string, string> = {
   info: 'M12 16v-4m0-4h.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
   palette: 'M12 21a9 9 0 1 1 9-9c0 2-1.5 3-3.5 3H16a2 2 0 0 0-1.4 3.4c.6.6.4 2.6-2.6 2.6ZM7.5 11.5h.01M10 7.5h.01M15 7.5h.01M17.5 11.5h.01',
   chantier: 'M4 20h16M7 20 11 4h2l4 16M8.6 14h6.8M9.8 9h4.4',
-  retour: 'M15 18l-6-6 6-6',
+  x: 'M18 6 6 18M6 6l12 12',
   plus: 'M12 5v14M5 12h14',
   agenda: 'M8 3v4m8-4v4M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm3 8h2m4 0h2m-8 4h2',
 }
@@ -86,9 +86,19 @@ const vide = (n: string, t: string) => `<div class="m-empty">${ic(n, 'lg')}<span
 
 let tStatut = 0
 function statut(t: string) {
-  statutEl.textContent = t; statutEl.classList.add('on')
-  clearTimeout(tStatut); tStatut = window.setTimeout(() => statutEl.classList.remove('on'), 3500)
+  // un temps après : si le tiroir se ferme dans la foulée (enregistrement réussi), c'est la page qui l'annonce ;
+  // s'il reste ouvert (erreur), le message s'affiche aussi dans le tiroir, le reste de la page étant inerte
+  setTimeout(() => {
+    const tiroir = document.querySelector<HTMLElement>('dialog[open] .m-statut')
+    const els = tiroir ? [statutEl, tiroir] : [statutEl]
+    for (const el of els) { el.textContent = t; el.classList.add('on') }
+    clearTimeout(tStatut); tStatut = window.setTimeout(() => els.forEach(el => el.classList.remove('on')), 3500)
+  })
 }
+/** Libellé de bouton raccourci sur écran étroit ; le nom complet (qui contient le court) reste lu par les lecteurs d'écran. */
+const libelle = (long: string, court: string) => `<span class="m-lib-long">${long}</span><span class="m-lib-court" aria-hidden="true">${court}</span>`
+/** Ferme le tiroir aussitôt, sans attendre que la rubrique soit redessinée. */
+const fermerTiroir = () => document.querySelector<HTMLDialogElement>('dialog.m-panneau[open]')?.close()
 
 async function api<T = any>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
   const r = await fetch(`/api/mairie${path}`, {
@@ -251,27 +261,33 @@ function quitterPanneau() {
 }
 
 let etatListe: { y: number; champs: string[][] } | null = null
+// hauteur réelle de l'en-tête collant (deux lignes sur téléphone) : la barre d'actions se colle juste dessous
+const enTete = document.querySelector<HTMLElement>('.m-top')
+if (enTete) new ResizeObserver(() => document.documentElement.style.setProperty('--haut-entete', `${enTete.offsetHeight}px`)).observe(enTete)
 
 /** Pose les deux volets dans la rubrique ; `fermer` réaffiche la rubrique, panneau fermé. */
-function volets(vue: HTMLElement, ouvert: boolean) {
+function volets(vue: HTMLElement, ouvert: boolean, titre: string, actions: string) {
   fermerCarteLieu()
   panneauModifie = false
   // la liste est redessinée à chaque ouverture ou fermeture du panneau : garder ses filtres et la position
   const avant = vue.querySelector('.m-volet-liste')
   etatListe = avant ? { y: scrollY, champs: $$<HTMLInputElement>('input[id], select[id]', avant).filter(c => c.type !== 'checkbox' && c.type !== 'radio').map(c => [c.id, c.value]) } : null
-  vue.innerHTML = `<div class="m-volets${ouvert ? ' ouvert' : ''}">
+  vue.innerHTML = `<div class="m-volets">
+    <div class="m-barre"><p class="m-barre-titre">${titre}</p><div class="m-actions">${actions}</div></div>
     <div class="m-volet-liste"></div>
-    <aside class="m-panneau">
-      <div class="m-panneau-tete"><button class="m-btn small" type="button" data-retour>${ic('retour')}Retour à la liste</button></div>
+    <dialog class="m-panneau">
+      <div class="m-panneau-tete"><button class="m-btn small" type="button" data-retour>${ic('x')}Fermer</button></div>
       <div class="m-panneau-corps"></div>
-    </aside></div>`
+      <p class="m-statut" role="status" aria-live="polite"></p>
+    </dialog></div>`
   return { liste: $('.m-volet-liste', vue), panneau: $('.m-panneau-corps', vue) }
 }
 
 /** À appeler une fois les deux volets remplis : titre du panneau, retour à la liste, focus. */
 function finVolets(vue: HTMLElement, ouvert: boolean, fermer: () => void) {
-  const aside = $('.m-panneau', vue), titre = $<HTMLElement>('.m-panneau-corps h2', vue)
-  if (titre) { titre.id ||= 'm-panneau-titre'; titre.tabIndex = -1; aside.setAttribute('aria-labelledby', titre.id) }
+  const aside = $<HTMLDialogElement>('.m-panneau', vue), titre = $<HTMLElement>('.m-panneau-corps h2', vue)
+  // le titre du formulaire passe dans l'en-tête collant du tiroir, à côté de « Fermer »
+  if (titre) { titre.id ||= 'm-panneau-titre'; titre.tabIndex = -1; aside.setAttribute('aria-labelledby', titre.id); $('.m-panneau-tete', vue).prepend(titre) }
   aside.addEventListener('input', () => { panneauModifie = true })
   aside.addEventListener('change', () => { panneauModifie = true })
   const retour = () => { if (quitterPanneau()) fermer() }
@@ -281,15 +297,14 @@ function finVolets(vue: HTMLElement, ouvert: boolean, fermer: () => void) {
     const c = liste.querySelector<HTMLInputElement>(`#${CSS.escape(id)}`)
     if (c && v && c.value !== v) { c.value = v; c.dispatchEvent(new Event(c.tagName === 'SELECT' ? 'change' : 'input')) }
   }
-  const etroit = getComputedStyle($('.m-panneau-tete', vue)).display !== 'none'
-  if (etatListe && !etroit) scrollTo({ top: etatListe.y })
+  if (etatListe) scrollTo({ top: etatListe.y })
   etatListe = null
-  aside.addEventListener('keydown', e => { if (e.key === 'Escape' && $('.m-volets', vue).classList.contains('ouvert') && !(e.target as HTMLElement).closest('[role=combobox], .m-sugg')) { e.preventDefault(); retour() } })
-  if (ouvert) titre?.focus({ preventScroll: true })
+  // Échap et clic à côté du tiroir : même chose que « Fermer » (confirmation si la saisie est commencée)
+  aside.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); if (!(e.target as HTMLElement).closest('[role=combobox], .m-sugg')) retour() } })
+  aside.addEventListener('cancel', e => { e.preventDefault(); retour() })
+  aside.addEventListener('click', e => { if (e.target === aside) retour() })
+  if (ouvert) { aside.showModal(); titre?.focus() }
   else if (focusApres) { vue.querySelector<HTMLElement>(focusApres)?.focus(); focusApres = '' }
-  // écran étroit (le panneau remplace la liste) : revenir en haut de la rubrique
-  // (sous l'en-tête collant, dont la hauteur varie quand il passe sur deux lignes)
-  if (ouvert && etroit) scrollTo({ top: vue.getBoundingClientRect().top + scrollY - (document.querySelector('.m-top')?.getBoundingClientRect().height ?? 0) - 8 })
 }
 
 /** Ouvre le panneau depuis un bouton de la liste (création ou modification), en notant ce bouton pour le retour. */
@@ -468,7 +483,7 @@ async function vueMessages(vue: HTMLElement, edition?: Message, ouvert = !!editi
       ${m.texte ? `<div class="m-small">${esc(m.texte)}</div>` : ''}</div>
       <div class="m-actions"><button class="m-btn small" data-edit="${m.id}">Modifier<span class="m-sr"> « ${esc(m.titre)} »</span></button>${m.fin >= auj() ? `<button class="m-btn small" data-stop="${m.id}">Terminer aujourd'hui<span class="m-sr"> « ${esc(m.titre)} »</span></button>` : ''}<button class="m-btn small danger" data-del="${m.id}">Supprimer<span class="m-sr"> « ${esc(m.titre)} »</span></button></div></li>`
   }
-  const { liste, panneau } = volets(vue, ouvert)
+  const { liste, panneau } = volets(vue, ouvert, 'Messages', `<button class="m-btn primary" type="button" data-nouveau>${ic('plus')}Nouveau message</button>`)
   panneau.innerHTML = `
     <section class="m-card" aria-labelledby="t-form">
       <h2 id="t-form">${edition?.id ? 'Modifier le message' : 'Nouveau message'}</h2>
@@ -495,7 +510,7 @@ async function vueMessages(vue: HTMLElement, edition?: Message, ouvert = !!editi
         <div class="w-fake" aria-hidden="true"><b>Prochains départs à ${esc(ctx.nom)}</b>…</div></section></div>
     </section>`
   liste.innerHTML = `
-    <div class="m-entete"><h2>Messages en cours et à venir <span class="m-count">${actifs.length}</span></h2><button class="m-btn primary" type="button" data-nouveau>${ic('plus')}Nouveau message</button></div>
+    <h2>Messages en cours et à venir <span class="m-count">${actifs.length}</span></h2>
     ${actifs.length ? `<ul class="m-list m-card">${actifs.map(item).join('')}</ul>` : vide('alert', 'Aucun message en cours. Un arrêt déplacé, des travaux, un marché ? Rédigez-le avec « Nouveau message » : il s’affichera aussitôt.')}
     ${passes.length ? `<h2>Terminés récemment <span class="m-count">${passes.length}</span></h2><ul class="m-list m-card">${passes.map(item).join('')}</ul>` : ''}`
   const f = $<HTMLFormElement>('#f-msg', vue)
@@ -512,7 +527,7 @@ async function vueMessages(vue: HTMLElement, edition?: Message, ouvert = !!editi
     $('#apercu-msg', vue).innerHTML = `<div class="w-msg${fd.get('gravite') === 'alerte' ? ' danger' : fd.get('gravite') === 'perturbation' ? ' warn' : ''}"><strong>${fd.get('gravite') === 'alerte' ? 'Alerte · ' : ''}${esc(titre || 'Titre du message')}</strong>${texte ? `<span>${esc(texte)}</span>` : ''}</div>`
   }
   f.addEventListener('input', apercu); apercu()
-  const fermer = () => vueMessages(vue)
+  const fermer = () => { fermerTiroir(); vueMessages(vue) }
   const annuler = $('#b-annuler', vue); if (annuler) annuler.onclick = () => { if (quitterPanneau()) fermer() }
   f.onsubmit = async ev => {
     ev.preventDefault()
@@ -660,7 +675,7 @@ async function vueEvenements(vue: HTMLElement, edition?: Evenement, ouvert = !!e
       <strong>${esc(e.titre)}</strong><span class="m-small m-muted">${esc(quandEvt(e))} · ${esc(e.lieu)}${e.prix ? ' · ' + esc(e.prix) : ''}</span></div>
       <div class="m-actions"><button class="m-btn small" data-edit="${e.id}">Modifier<span class="m-sr"> « ${esc(e.titre)} »</span></button>${e.fin < auj() ? `<button class="m-btn small" data-copie="${e.id}">Reprendre<span class="m-sr"> « ${esc(e.titre)} »</span></button>` : ''}<button class="m-btn small danger" data-del="${e.id}">Supprimer<span class="m-sr"> « ${esc(e.titre)} »</span></button></div></li>`
   }
-  const { liste, panneau } = volets(vue, ouvert)
+  const { liste, panneau } = volets(vue, ouvert, 'Événements', `<button class="m-btn primary" type="button" data-nouveau>${ic('plus')}Nouvel événement</button>`)
   panneau.innerHTML = `
     <section class="m-card" aria-labelledby="t-evt">
       <h2 id="t-evt">${edition?.id ? 'Modifier l’événement' : 'Nouvel événement'}</h2>
@@ -699,7 +714,7 @@ async function vueEvenements(vue: HTMLElement, edition?: Evenement, ouvert = !!e
   liste.innerHTML = `
     <p class="m-intro">Les événements apparaissent sur la carte de l'application et dans sa liste « À venir », avec l'itinéraire pour s'y rendre en bus, à pied ou à vélo. Ils disparaissent d'eux-mêmes une fois terminés.
       Votre site internet a déjà un agenda ? <a href="#t-site">Reliez-le</a> : ses événements arrivent ici sans ressaisie.</p>
-    <div class="m-entete"><h2>À venir <span class="m-count">${avenir.length}</span></h2><button class="m-btn primary" type="button" data-nouveau>${ic('plus')}Nouvel événement</button></div>
+    <h2>À venir <span class="m-count">${avenir.length}</span></h2>
     ${avenir.length ? `<ul class="m-list m-card">${avenir.map(item).join('')}</ul>` : vide('agenda', 'Aucun événement à venir. Fête, marché, concert, réunion publique ? Ajoutez-le avec « Nouvel événement » : il apparaîtra sur la carte avec l’itinéraire pour s’y rendre.')}
     ${passes.length ? `<h2>Passés <span class="m-count">${passes.length}</span></h2><ul class="m-list m-card">${passes.map(item).join('')}</ul>` : ''}
     <section class="m-card" id="m-agenda-site" aria-labelledby="t-site"></section>
@@ -725,7 +740,7 @@ async function vueEvenements(vue: HTMLElement, edition?: Evenement, ouvert = !!e
     el('lieu').value = c.nom; el('adresse').value = c.adresse; el('lat').value = String(c.lat); el('lon').value = String(c.lon)
     $('#geo', vue).innerHTML = `Position : ${esc(c.nom)} · <a href="https://www.openstreetmap.org/?mlat=${c.lat}&mlon=${c.lon}#map=18/${c.lat}/${c.lon}" target="_blank" rel="noopener">vérifier sur la carte</a>`
   }
-  const fermer = () => vueEvenements(vue)
+  const fermer = () => { fermerTiroir(); vueEvenements(vue) }
   const annuler = $('#b-annuler', vue); if (annuler) annuler.onclick = () => { if (quitterPanneau()) fermer() }
   const ph = brancherPhoto(vue, edition?.photo ?? '', edition?.titre ?? 'cet événement')
   f.onsubmit = async ev => {
@@ -768,8 +783,7 @@ function quandMarche(m: Marche) {
 const quandTravaux = (t: Travaux) => t.debut === t.fin ? `le ${fmtDate(t.debut)}` : `du ${fmtDate(t.debut)} au ${fmtDate(t.fin)}`
 
 async function vueCouches(vue: HTMLElement, ouvrir?: { type: 'travaux'; item?: Travaux } | { type: 'marche'; item?: Marche }) {
-  // grand écran : le panneau propose d'emblée de signaler des travaux ; écran étroit : il s'ouvre à la demande
-  const ouvert = !!ouvrir, large = vue.clientWidth >= 896
+  const ouvert = !!ouvrir
   const [{ travaux }, { marches }] = await Promise.all([
     api<{ travaux: Travaux[] }>(`/communes/${commune.slug}/travaux`), api<{ marches: Marche[] }>(`/communes/${commune.slug}/marches`)])
   const actifs = travaux.filter(t => t.fin >= auj())
@@ -778,17 +792,17 @@ async function vueCouches(vue: HTMLElement, ouvrir?: { type: 'travaux'; item?: T
       <div class="m-actions"><button class="m-btn small" data-edit-t="${t.id}">Modifier<span class="m-sr"> « ${esc(t.titre)} »</span></button><button class="m-btn small danger" data-del-t="${t.id}">Supprimer<span class="m-sr"> « ${esc(t.titre)} »</span></button></div></li>`
   const itemM = (m: Marche) => `<li class="m-item"><div class="t"><strong>${esc(m.nom)}</strong><span class="m-small m-muted">${esc(quandMarche(m))}${m.adresse ? ' · ' + esc(m.adresse) : ''}</span></div>
       <div class="m-actions"><button class="m-btn small" data-edit-m="${m.id}">Modifier<span class="m-sr"> « ${esc(m.nom)} »</span></button><button class="m-btn small danger" data-del-m="${m.id}">Supprimer<span class="m-sr"> « ${esc(m.nom)} »</span></button></div></li>`
-  const { liste, panneau } = volets(vue, ouvert)
+  const { liste, panneau } = volets(vue, ouvert, 'Travaux et marchés', `<button class="m-btn primary" type="button" id="b-travaux">${ic('plus')}${libelle('Signaler des travaux', 'Travaux')}</button><button class="m-btn" type="button" id="b-marche">${ic('plus')}${libelle('Ajouter un marché', 'Marché')}</button>`)
   liste.innerHTML = `
     <p class="m-intro">Les travaux et les marchés apparaissent sur la carte de l'application, chacun avec sa fiche et l'itinéraire pour s'y rendre. Les travaux disparaissent d'eux-mêmes une fois terminés ; les marchés indiquent s'ils se tiennent en ce moment.</p>
     <p class="m-small m-muted">Défibrillateurs, toilettes, parkings, bornes de recharge, aires de jeux et points d’apport sont repris d’OpenStreetMap, sans saisie : vérifiez-les, corrigez-les ou ajoutez ceux qui manquent dans <button class="m-lien" type="button" id="b-vers-lieux">Lieux utiles</button>.</p>
-    <div class="m-entete"><h2>Travaux <span class="m-count">${actifs.length}</span></h2><button class="m-btn primary" type="button" id="b-travaux">${ic('plus')}Signaler des travaux</button></div>
+    <h2>Travaux <span class="m-count">${actifs.length}</span></h2>
     ${actifs.length ? `<ul class="m-list m-card">${actifs.map(itemT).join('')}</ul>` : vide('chantier', 'Aucuns travaux en cours ni à venir. Une route barrée, une circulation alternée ? Signalez-les : ils s’afficheront sur la carte jusqu’à leur dernier jour.')}
     <div id="m-imports-travaux"></div>
-    <div class="m-entete"><h2>Marchés <span class="m-count">${marches.length}</span></h2><button class="m-btn primary" type="button" id="b-marche">${ic('plus')}Ajouter un marché</button></div>
+    <h2>Marchés <span class="m-count">${marches.length}</span></h2>
     ${marches.length ? `<ul class="m-list m-card">${marches.map(itemM).join('')}</ul>` : vide('pin', 'Aucun marché pour l’instant. Indiquez ses jours et ses heures : l’application dira aux habitants s’il se tient en ce moment.')}`
   sectionImports($('#m-imports-travaux', vue), 'travaux')
-  const fermer = () => vueCouches(vue)
+  const fermer = () => { fermerTiroir(); vueCouches(vue) }
   $('#b-travaux', vue).onclick = () => ouvrirDepuis('#b-travaux', () => vueCouches(vue, { type: 'travaux' }))
   $('#b-vers-lieux', vue).onclick = () => { $<HTMLButtonElement>('#tab-lieux').click(); $<HTMLButtonElement>('#tab-lieux').focus() }
   $('#b-marche', vue).onclick = () => ouvrirDepuis('#b-marche', () => vueCouches(vue, { type: 'marche' }))
@@ -800,9 +814,8 @@ async function vueCouches(vue: HTMLElement, ouvrir?: { type: 'travaux'; item?: T
   }))
   suppr('data-del-t', 'travaux', 'Supprimer ces travaux ?', 'Travaux supprimés.')
   suppr('data-del-m', 'marches', 'Supprimer ce marché ?', 'Marché supprimé.')
-  const cible = ouvrir ?? (large ? { type: 'travaux' as const } : null)
-  if (cible?.type === 'marche') await formMarche(vue, panneau, fermer, cible.item)
-  else if (cible) await formTravaux(vue, panneau, fermer, cible.item)
+  if (ouvrir?.type === 'marche') await formMarche(vue, panneau, fermer, ouvrir.item)
+  else if (ouvrir) await formTravaux(vue, panneau, fermer, ouvrir.item)
   if (vue.isConnected) finVolets(vue, ouvert, fermer)
 }
 
@@ -939,7 +952,7 @@ async function vueLieux(vue: HTMLElement, edition?: Lieu, ouvert = !!edition, co
   fermerCarteLieu()
   const { ajouts, osm, orphelines } = await api<{ ajouts: Lieu[]; osm: Osm[]; orphelines: (Correction & { cle: string })[] }>(`/communes/${commune.slug}/lieux`)
   const catLabel = (c: string) => ctx.categories.find(x => x.id === c)?.label ?? c
-  const { liste, panneau } = volets(vue, ouvert)
+  const { liste, panneau } = volets(vue, ouvert, 'Lieux utiles', `<button class="m-btn primary" type="button" data-nouveau>${ic('plus')}Ajouter un lieu</button>`)
   panneau.innerHTML = corr ? '' : `
     <section class="m-card" aria-labelledby="t-lieu">
       <h2 id="t-lieu">${edition?.id ? `Modifier « ${esc(edition.nom)} »` : 'Ajouter un lieu'}</h2>
@@ -969,7 +982,7 @@ async function vueLieux(vue: HTMLElement, edition?: Lieu, ouvert = !!edition, co
     </section>`
   liste.innerHTML = `
     <p class="m-intro">Les lieux utiles apparaissent sur la carte de l'application, dans sa recherche et dans l'encart « Comment venir ». Ils viennent d'OpenStreetMap et des annuaires publics (Service-Public.fr, éducation, santé), mis à jour chaque semaine ; ajoutez ici ceux qui manquent et masquez ceux qui ne doivent pas apparaître.</p>
-    <div class="m-entete"><h2>Lieux ajoutés par la mairie <span class="m-count">${ajouts.length}</span></h2><button class="m-btn primary" type="button" data-nouveau>${ic('plus')}Ajouter un lieu</button></div>
+    <h2>Lieux ajoutés par la mairie <span class="m-count">${ajouts.length}</span></h2>
     ${ajouts.length ? `<ul class="m-list m-card">${ajouts.map(l => `<li class="m-item"><div class="t"><span class="m-badge">${esc(catLabel(l.cat))}</span>${l.nouveau_jusqu && l.nouveau_jusqu >= auj() ? `<span class="m-badge ok">Nouveau jusqu’au ${fmtDate(l.nouveau_jusqu)}</span>` : ''}<strong>${esc(l.nom)}</strong><span class="m-small m-muted">${esc(l.adresse || `${l.lat.toFixed(5)}, ${l.lon.toFixed(5)}`)}${l.horaires ? ' · ' + esc(l.horaires) : ''}</span></div>
       <div class="m-actions"><button class="m-btn small" data-edit="${l.id}">Modifier<span class="m-sr"> « ${esc(l.nom)} »</span></button><button class="m-btn small danger" data-del="${l.id}">Supprimer<span class="m-sr"> « ${esc(l.nom)} »</span></button></div></li>`).join('')}</ul>` : vide('pin', 'Aucun lieu ajouté pour l’instant. Un marché, une salle, un équipement manque ? Ajoutez-le avec « Ajouter un lieu ».')}
     <h2>Lieux issus d'OpenStreetMap et des annuaires publics <span class="m-count">${osm.length}</span></h2>
@@ -985,7 +998,7 @@ async function vueLieux(vue: HTMLElement, edition?: Lieu, ouvert = !!edition, co
     <ul class="m-list m-card" id="l-osm">${osm.map(p => { const n = p.correction?.nom ?? p.nom; return `<li class="m-item" data-c="${esc(p.correction?.cat ?? p.cat)}" data-n="${esc((n + ' ' + p.nom + ' ' + p.type + ' ' + (p.details ?? []).join(' ')).toLowerCase())}"><div class="t"><span>${p.correction ? '<span class="m-badge ok">Corrigé</span>' : ''}<span class="m-badge ${p.masque ? 'off' : ''}">${esc(catLabel(p.correction?.cat ?? p.cat))}</span></span><strong>${esc(n)}</strong><span class="m-small m-muted">${esc(p.type)}${p.details?.length ? ` · ${esc(p.details.join(' · '))}` : ''}${p.correction?.nom ? ` · nom d’origine : ${esc(p.nom)}` : ''}${p.masque ? ' · masqué' : ''}</span></div>
       <div class="m-actions">${p.masque ? '' : `<button class="m-btn small" data-corr="${esc(p.cle)}">Modifier<span class="m-sr"> « ${esc(n)} »</span></button>`}<button class="m-btn small" data-mask="${esc(p.cle)}" data-v="${p.masque ? '0' : '1'}">${p.masque ? 'Afficher' : 'Masquer'}<span class="m-sr"> « ${esc(n)} »</span></button></div></li>` }).join('')}</ul>
     <p class="m-small m-muted">« Modifier » corrige la fiche dans Filanea : nom, catégorie, position, horaires, téléphone, site, description et photo. La correction est gardée à chaque mise à jour des données et publiée en données ouvertes (licence ODbL, comme OpenStreetMap). Pour qu’elle profite aussi aux autres cartes, corrigez le lieu sur openstreetmap.org, ou sa fiche Service-Public.fr pour un service public.</p>`
-  const fermer = () => vueLieux(vue)
+  const fermer = () => { fermerTiroir(); vueLieux(vue) }
   if (corr) await formCorrection(vue, panneau, corr, fermer)
   else {
     const f = $<HTMLFormElement>('#f-lieu', vue)
