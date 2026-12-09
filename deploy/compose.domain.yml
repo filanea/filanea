@@ -1,8 +1,10 @@
 # Domaines du service (Traefik de Coolify, certificats Let's Encrypt).
-# - app.filanea.fr : l'application, l'encart et l'espace mairie ;
+# - carte.filanea.fr : la carte des habitants, l'encart et l'espace mairie (adresse principale depuis le 09/12/2026) ;
+# - app.filanea.fr (première adresse, gardée) : l'encart, les données, les contenus et les calendriers y répondent toujours
+#   (encarts déjà collés, abonnements des habitants) ; ses pages renvoient vers carte.filanea.fr (nginx.conf) ;
 # - www.filanea.fr : le site de présentation (dossier vitrine/ du dépôt privé) ;
 # - filanea.fr, filanea.com, www.filanea.com : renvoi (302) vers www.filanea.fr ;
-# - maillage.tuatam.fr (ancienne adresse, 16/11/2026 au jour de la bascule) : renvoi définitif (301) vers la même page sur app.filanea.fr,
+# - maillage.tuatam.fr (ancienne adresse, 16/11/2026 au jour de la bascule) : renvoi définitif (301) vers la même page sur carte.filanea.fr,
 #   pour les liens déjà envoyés et les encarts déjà collés.
 # Le .fr et le .com ont chacun leur routeur : un certificat refusé pour l'un ne bloque pas l'autre.
 services:
@@ -11,10 +13,15 @@ services:
       # http → https, pour tous les noms
       traefik.http.middlewares.maillage-https.redirectscheme.scheme: https
       traefik.http.middlewares.maillage-https.redirectscheme.permanent: "true"
-      traefik.http.routers.maillage-http.rule: Host(`app.filanea.fr`) || Host(`filanea.fr`) || Host(`www.filanea.fr`) || Host(`filanea.com`) || Host(`www.filanea.com`) || Host(`maillage.tuatam.fr`)
+      traefik.http.routers.maillage-http.rule: Host(`carte.filanea.fr`) || Host(`app.filanea.fr`) || Host(`filanea.fr`) || Host(`www.filanea.fr`) || Host(`filanea.com`) || Host(`www.filanea.com`) || Host(`maillage.tuatam.fr`)
       traefik.http.routers.maillage-http.entrypoints: http
       traefik.http.routers.maillage-http.middlewares: maillage-https
-      # l'application
+      # la carte (adresse principale)
+      traefik.http.routers.maillage-carte.rule: Host(`carte.filanea.fr`)
+      traefik.http.routers.maillage-carte.entrypoints: https
+      traefik.http.routers.maillage-carte.tls: "true"
+      traefik.http.routers.maillage-carte.tls.certresolver: letsencrypt
+      # première adresse, gardée (même conteneur ; nginx renvoie ses pages vers carte.filanea.fr)
       traefik.http.routers.maillage.rule: Host(`app.filanea.fr`)
       traefik.http.routers.maillage.entrypoints: https
       traefik.http.routers.maillage.tls: "true"
@@ -40,7 +47,7 @@ services:
       traefik.http.routers.maillage-com.middlewares: maillage-vers-www
       # ancienne adresse → même chemin sur la nouvelle (définitif)
       traefik.http.middlewares.maillage-ancien.redirectregex.regex: ^https?://maillage\.tuatam\.fr/(.*)
-      traefik.http.middlewares.maillage-ancien.redirectregex.replacement: https://app.filanea.fr/$${1}
+      traefik.http.middlewares.maillage-ancien.redirectregex.replacement: https://carte.filanea.fr/$${1}
       traefik.http.middlewares.maillage-ancien.redirectregex.permanent: "true"
       traefik.http.routers.maillage-ancien.rule: Host(`maillage.tuatam.fr`)
       traefik.http.routers.maillage-ancien.entrypoints: https

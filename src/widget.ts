@@ -332,7 +332,7 @@ async function main() {
     draw(data)
     setInterval(() => draw(data), 30_000)
   } catch {
-    root.innerHTML = `<p class="w-muted">Horaires indisponibles pour le moment. ${appli(lien, 'Ouvrir le calculateur')}</p>`
+    root.innerHTML = `<p class="w-muted">Horaires indisponibles pour le moment. ${appli(lien, 'Ouvrir la carte')}</p>`
     root.removeAttribute('aria-busy')
   }
 }

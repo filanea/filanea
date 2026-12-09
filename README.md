@@ -20,7 +20,7 @@ applications : pour les billets, les réservations et le temps réel officiel, i
 C'est une page web pensée pour le téléphone, que la commune peut aussi afficher sur son site. Pas d'application à
 installer, pas de compte, pas de cookie ni de traceur.
 
-Le service tourne sur [app.filanea.fr](https://app.filanea.fr), sur invitation pendant la phase pilote (les encarts
+Le service tourne sur [carte.filanea.fr](https://carte.filanea.fr), sur invitation pendant la phase pilote (les encarts
 et l'espace mairie sont publics). Projet indépendant, sans lien avec les réseaux de transport dont il reprend les
 données. Les horaires affichés sont théoriques, tels que les réseaux les publient.
 

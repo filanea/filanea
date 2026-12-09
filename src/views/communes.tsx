@@ -52,7 +52,7 @@ export function CommunePicker() {
       <header class="picker-head">
         <span class="brand"><span class="brand-mark" aria-hidden="true" /><strong>{BRAND.name}</strong></span>
         <h1>Les lieux, l'agenda et les transports de <em>votre commune</em></h1>
-        <p>Choisissez votre commune : l'application s'ouvrira ensuite directement sur elle. Ce choix reste sur votre appareil.</p>
+        <p>Choisissez votre commune : la carte s'ouvrira ensuite directement sur elle. Ce choix reste sur votre appareil.</p>
       </header>
       {communes === null && <div class="spinner" aria-label="Chargement" />}
       {communes && communes.length > 0 && (

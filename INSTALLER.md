@@ -12,7 +12,7 @@ Ce qu'il faut savoir avant de commencer :
   Il télécharge les horaires et les données ouvertes, puis écrit des fichiers JSON dans `public/data/<territoire>/`.
 - **L'espace mairie est optionnel.** C'est un petit serveur Python, sans dépendance, qui permet aux agents d'une commune de
   publier messages, lieux, événements et balades. Sans lui, l'application fonctionne avec les seules données publiques.
-- **Ce que nous utilisons pour app.filanea.fr** (`deploy/compose.yml`, `deploy/nginx.conf`, `deploy/vps/`) est donné
+- **Ce que nous utilisons pour carte.filanea.fr** (`deploy/compose.yml`, `deploy/nginx.conf`, `deploy/vps/`) est donné
   comme exemple. Ces fichiers supposent notre propre serveur (chemins `/srv/sites/maillage`, proxy Coolify, nos moteurs
   de calcul, notre relais d'e-mails) : à adapter, pas à copier tels quels.
 
