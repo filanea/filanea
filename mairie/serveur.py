@@ -20,6 +20,7 @@ Configuration (variables d'environnement) :
                 ou « console » (le lien s'affiche dans le terminal). En « smtp », si le serveur ne répond pas, le lien s'affiche aussi.
   BRAND_FILE    nom et contact du service (brand.json, relu à chaque envoi)   [défaut : ../brand.json]
   PORT          port d'écoute (défaut 8090)
+  APPLI_PUBLIQUE  « 1 » quand l'application est ouverte à tous (publié dans contenus/communes.json)   [défaut : 0]
 
 Usage : python3 -I mairie/serveur.py
 """
@@ -60,6 +61,7 @@ SMTP_HOST = os.environ.get("SMTP_HOST", "localhost")
 SMTP_PORT = int(os.environ.get("SMTP_PORT", "1025"))
 BRAND_FILE = os.environ.get("BRAND_FILE", os.path.join(HERE, "..", "brand.json"))
 PORT = int(os.environ.get("PORT", "8090"))
+APPLI_PUBLIQUE = os.environ.get("APPLI_PUBLIQUE") == "1"
 
 PARIS = ZoneInfo("Europe/Paris")
 JETON_MIN = 15
@@ -360,9 +362,24 @@ def importes_commune(ctx, choix):
             sorted(w, key=lambda x: (x["debut"], x["titre"])))
 
 
+def publier_index():
+    """contenus/communes.json : communes clientes (identifiant, nom, territoire, code INSEE) et ouverture de l'application.
+    Lu par l'extension WordPress : la mairie choisit sa commune dans une liste, sans identifiant à recopier."""
+    # code INSEE : registre des communes de l'application ([INSEE, nom, codes postaux, territoire, …]), par territoire et nom
+    insee = {(c[3], sans_accent(c[1])): c[0] for c in lire_json(os.path.join(DONNEES_DIR, "communes.json"), {}).get("communes", [])
+             if isinstance(c, list) and len(c) > 3}
+    liste = [{"commune": s_, "nom": e["nom"], "territoire": e["territoire"],
+              "insee": insee.get((e["territoire"], sans_accent(e.get("commune_osm") or e["nom"])), "")}
+             for s_, e in communes().items()]
+    ecrire_json(os.path.join(CONTENUS_DIR, "communes.json"), {
+        "version": 1, "generated_at": dt.datetime.now(PARIS).isoformat(timespec="seconds"),
+        "application_publique": APPLI_PUBLIQUE, "communes": sorted(liste, key=lambda c: (sans_accent(c["nom"]), c["commune"]))})
+
+
 def publier_tout():
     for t in sorted({e["territoire"] for e in communes().values()}):
         publier(t)
+    publier_index()
 
 
 # ------------------------------------------------------------------ validation

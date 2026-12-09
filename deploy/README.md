@@ -14,10 +14,12 @@ Même schéma que les autres sites statiques du VPS Tuatam (voir `/srv/sites/REA
   l'application et de ses données, au lieu de la fenêtre de mot de passe. L'équipe ouvre d'abord
   `https://app.filanea.fr/connexion` (identifiant demandé), puis le navigateur l'envoie pour tout le site.
   Un mauvais identifiant répond toujours 401. Encart, espace mairie, contenus et À propos restent publics.
-  Le site de présentation www.filanea.fr est caché de la même façon (même page, mêmes comptes, `/connexion`) ;
-  seuls ses mentions légales, sa feuille de style, ses polices, images et `robots.txt` restent publics.
+  Le site de présentation www.filanea.fr est public et indexé depuis le 09/12/2026 (application toujours privée).
   Ouvrir l'application à tous : retirer la ligne `if ($http_authorization …)` de `location /` dans `nginx.conf`,
-  puis `./deploy/deploy-vps.sh --config`.
+  passer `APPLI_PUBLIQUE` à `"1"` (service `mairie` de `compose.yml` : l'extension WordPress et l'encart affichent
+  alors leurs liens vers l'application), puis `./deploy/deploy-vps.sh --config`. Côté vitrine (`vitrine/index.html`) :
+  retirer `&liens=non` de l'encart de démonstration et remettre le bouton « Explorer la carte d'Annonay »
+  (`https://app.filanea.fr/?reseau=coqueligo&commune=07010`) à la place de « Demander la carte de votre commune ».
 
 ## Publier une mise à jour (depuis le Mac)
 

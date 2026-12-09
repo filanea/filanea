@@ -7,7 +7,7 @@ import { BRAND } from './brand'
 //   &format=complet (défaut) | compact (bandeau d'accueil) | venir (« Comment venir » à un lieu, avec &lieu=<nom>)
 //          | agenda (événements de la mairie, en liste) | grille (les mêmes, en cartes) ; &n=<nombre d'événements>
 //   &couleur=<hexadécimal sans #> (couleur de la commune) · &id=<identifiant de l'iframe> (plusieurs encarts par page)
-//   &lien=<adresse https du calculateur>
+//   &lien=<adresse https du calculateur> · &liens=non (application pas encore ouverte au public : liens vers elle masqués)
 import './widget.css'
 
 interface WRoute { short: string; long: string; color: string; text: string; kind: string }
@@ -44,6 +44,8 @@ const lien = (() => {
   try { if (v && /^https:\/\//.test(v)) return new URL(v).toString() } catch { /* adresse invalide */ }
   return new URL(`./?reseau=${reseau}&src=encart&commune=${commune}`, location.href).toString()
 })()
+// sans page publique, et tant que l'application est privée (extension WordPress) : aucun lien vers elle
+const sansLiens = params.get('liens') === 'non' && !lienFourni
 
 const root = document.getElementById('widget')!
 const TZ = 'Europe/Paris'
@@ -111,6 +113,8 @@ const source = (data: WData) => data.sources?.length ? data.sources.map(esc).joi
 const credit = (data: WData) => `<p class="w-muted w-credit">Horaires théoriques, sans retards en temps réel. Données : ${source(data)} · <a href="./a-propos.html" target="_blank" rel="noopener">${BRAND.name}, service indépendant</a>.</p>`
 const linkHtml = (href: string, label: string, cls = 'w-link') =>
   `<a class="${cls}" href="${esc(href)}" target="_blank" rel="noopener">${label}<span class="sr"> (nouvel onglet)</span> ↗</a>`
+/** Lien vers l'application (ou la page publique de la commune) : rien quand il est masqué (&liens=non). */
+const appli = (href: string, label: string, cls = 'w-link') => (sansLiens ? '' : linkHtml(href, label, cls))
 
 /** Bandeau compact (page d'accueil, colonne) : une ligne par arrêt, prochain départ de chaque direction. */
 function renderCompact(data: WData, now: { date: string; sec: number }) {
@@ -124,7 +128,7 @@ function renderCompact(data: WData, now: { date: string; sec: number }) {
     return `<li class="w-crow"><span class="w-cstop">${esc(shortName(data, stop))}</span>${items.length ? items.join('') : '<span class="w-muted">pas de départ avant demain</span>'}</li>`
   }).join('')
   root.innerHTML = `
-    <div class="w-ctop"><h1>Prochains bus à ${esc(data.name)}</h1>${linkHtml(lien, 'Itinéraire', 'w-link w-small')}</div>
+    <div class="w-ctop"><h1>Prochains bus à ${esc(data.name)}</h1>${appli(lien, 'Itinéraire', 'w-link w-small')}</div>
     <ul class="w-clist">${rows}</ul>`
 }
 
@@ -133,7 +137,7 @@ function renderVenir(data: WData, now: { date: string; sec: number }) {
   const q = norm(lieuParam)
   const l = q ? (data.lieux ?? []).find(x => norm(x[0]) === q) ?? (data.lieux ?? []).find(x => norm(x[0]).includes(q)) : undefined
   if (!l) {
-    root.innerHTML = `<p class="w-muted">Lieu introuvable${lieuParam ? ` : « ${esc(lieuParam)} »` : ''}. ${linkHtml(lien, 'Calculer un itinéraire')}</p>`
+    root.innerHTML = `<p class="w-muted">Lieu introuvable${lieuParam ? ` : « ${esc(lieuParam)} »` : ''}. ${appli(lien, 'Calculer un itinéraire')}</p>`
     return
   }
   const [nom, , type, lat, lon] = l
@@ -150,7 +154,7 @@ function renderVenir(data: WData, now: { date: string; sec: number }) {
     <header class="w-top"><h1>Venir en bus · ${esc(nom)}</h1><p class="w-muted">${esc(type)}</p></header>
     ${blocks}
     <footer class="w-foot">
-      ${linkHtml(vers, 'Itinéraire jusqu’ici', 'w-btn')}
+      ${appli(vers, 'Itinéraire jusqu’ici', 'w-btn')}
       ${credit(data)}
     </footer>`
 }
@@ -201,7 +205,7 @@ function render(data: WData) {
     </header>
     ${stops}
     <footer class="w-foot">
-      <a class="w-link" href="${esc(lien)}" target="_blank" rel="noopener">Calculer un itinéraire<span class="sr"> (nouvel onglet)</span> ↗</a>
+      ${appli(lien, 'Calculer un itinéraire')}
       <p class="w-muted">Horaires théoriques, sans retards en temps réel. Données : ${source(data)} · <a href="./a-propos.html" target="_blank" rel="noopener">${BRAND.name}, service indépendant</a>.</p>
     </footer>`
   root.removeAttribute('aria-busy')
@@ -261,9 +265,9 @@ async function renderAgenda(grille: boolean) {
   document.title = `Agenda · ${nom}`
   const items = liste.slice(0, max).map(e => {
     const d = new Date((e.debut < today ? today : e.debut) + 'T12:00:00')
-    const aller = new URL(`./?reseau=${reseau}&src=encart-agenda&commune=${commune}&evenement=${encodeURIComponent(e.id)}`, location.href).toString()
+    const aller = lienFourni ? lien : new URL(`./?reseau=${reseau}&src=encart-agenda&commune=${commune}&evenement=${encodeURIComponent(e.id)}`, location.href).toString()
     const desc = e.texte ? esc(e.texte.length > 160 ? e.texte.slice(0, 157).trimEnd() + '…' : e.texte) : ''
-    const liens = `${linkHtml(aller, `Comment y aller<span class="sr"> : ${esc(e.titre)}</span>`, 'w-link w-small')}${e.lien ? ` ${linkHtml(e.lien, `En savoir plus<span class="sr"> sur ${esc(e.titre)}</span>`, 'w-link w-small')}` : ''}`
+    const liens = `${appli(aller, `Comment y aller<span class="sr"> : ${esc(e.titre)}</span>`, 'w-link w-small')}${e.lien ? ` ${linkHtml(e.lien, `En savoir plus<span class="sr"> sur ${esc(e.titre)}</span>`, 'w-link w-small')}` : ''}`
     if (grille) {
       // carte « billet » : talon daté (décoratif, la date complète est dans le texte), puis le détail
       const f = new Date(e.fin + 'T12:00:00')
@@ -298,7 +302,7 @@ async function renderAgenda(grille: boolean) {
     <header class="w-top"><h1>Agenda · ${esc(nom)}</h1>${liste.length > max ? `<p class="w-muted">${max} sur ${liste.length}</p>` : ''}</header>
     ${items ? `<ul class="${grille ? 'w-grille' : 'w-evts'}">${items}</ul>` : '<p class="w-muted w-vide">Aucun événement à venir pour le moment.</p>'}
     <footer class="w-foot">
-      ${linkHtml(lien, 'Voir sur la carte', 'w-link')}
+      ${appli(lien, 'Voir sur la carte', 'w-link')}
       <p class="w-muted w-credit">Événements publiés par la mairie · <a href="${esc(ics)}" rel="noopener">s’abonner (calendrier iCal)</a> · <a href="./a-propos.html" target="_blank" rel="noopener">${BRAND.name}, service indépendant</a>.</p>
     </footer>`
   root.removeAttribute('aria-busy')
@@ -328,7 +332,7 @@ async function main() {
     draw(data)
     setInterval(() => draw(data), 30_000)
   } catch {
-    root.innerHTML = `<p class="w-muted">Horaires indisponibles pour le moment. <a class="w-link" href="${esc(lien)}" target="_blank" rel="noopener">Ouvrir le calculateur ↗</a></p>`
+    root.innerHTML = `<p class="w-muted">Horaires indisponibles pour le moment. ${appli(lien, 'Ouvrir le calculateur')}</p>`
     root.removeAttribute('aria-busy')
   }
 }
