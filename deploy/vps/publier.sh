@@ -145,6 +145,8 @@ if [ "$MODE" != "aucun" ]; then
       npm run -s build > /tmp/build.log 2>&1 || { tail -40 /tmp/build.log; exit 1; }
     '
   [ -s dist/index.html ] && [ -s dist/widget.html ] && [ -s dist/data/tenants.json ] || { echo "site construit incomplet" >&2; exit 1; }
+  # encart et espace mairie : chaque fichier qu'ils chargent doit être public dans le nginx en service
+  python3 -I pipeline/check_public.py dist "$BASE/nginx.conf" || exit 1
 
   # --delay-updates : les fichiers changés n'apparaissent qu'en fin de copie (jamais de site à moitié publié)
   rsync -rl --delete --delay-updates --checksum dist/ "$BASE/site/"

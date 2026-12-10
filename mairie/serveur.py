@@ -1128,7 +1128,7 @@ def marque():
             b = json.load(f)
         return b["nom"], b["contact"]
     except (OSError, ValueError, KeyError):
-        return "Filanea", "contact@tuatam.fr"
+        return "Filanea", "contact@filanea.fr"
 
 
 def envoyer_lien(email, nom, jeton):

@@ -171,7 +171,7 @@ Un horaire faux, un tracé qui passe à côté de la route, un souci d'accessibi
 Ajouter un territoire revient surtout à écrire un fichier `pipeline/tenants/<id>.json` qui déclare ses flux GTFS :
 voir [EXPLOITATION.md](EXPLOITATION.md). Pour faire tourner Filanea sur votre propre serveur, avec vos données :
 [INSTALLER.md](INSTALLER.md). Pour une commune ou un réseau intéressé :
-[contact@tuatam.fr](mailto:contact@tuatam.fr).
+[contact@filanea.fr](mailto:contact@filanea.fr).
 
 ## Licence
 

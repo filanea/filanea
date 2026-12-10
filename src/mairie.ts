@@ -118,11 +118,11 @@ function connexion(info?: string) {
   app.innerHTML = `
     <div class="m-login-wrap">
       <div class="m-login-aside">
-        <h2>L'information transport de votre commune</h2>
+        <h2>La carte de votre commune, tenue par vous</h2>
         <ul>
-          <li>${ic('alert')}<span><strong>Prévenez vos habitants</strong>Travaux, arrêt déplacé, marché : votre message s'affiche sur votre site et sur la carte.</span></li>
-          <li>${ic('pin')}<span><strong>Complétez vos lieux</strong>Mairie, écoles, salles : chacun a son « Comment venir » en bus.</span></li>
-          <li>${ic('chart')}<span><strong>Suivez l'usage</strong>Affichages et clics de l'encart, sans cookie ni donnée personnelle.</span></li>
+          <li>${ic('alert')}<span><strong>Prévenez vos habitants</strong>Travaux, route barrée, alerte : votre message s'affiche sur la carte et sur votre site.</span></li>
+          <li>${ic('pin')}<span><strong>Faites vivre la carte</strong>Événements, balades, lieux : chacun avec son « Comment y aller » en bus, à pied ou à vélo.</span></li>
+          <li>${ic('chart')}<span><strong>Suivez l'usage</strong>Affichages de votre encart et clics vers la carte, sans cookie ni donnée personnelle.</span></li>
         </ul>
         <div class="m-tiles" aria-hidden="true">${'<i></i>'.repeat(6)}</div>
       </div>
@@ -134,7 +134,7 @@ function connexion(info?: string) {
           <label class="m-field"><span>Adresse e-mail de la mairie</span><input type="email" name="email" required autocomplete="email" placeholder="accueil@mairie-exemple.fr" /></label>
           <button class="m-btn primary" type="submit">${ic('mail')}Recevoir un lien de connexion</button>
         </form>
-        <p class="m-small m-muted">Pas de mot de passe : un lien valable 15 minutes vous est envoyé par e-mail. Votre adresse doit avoir été enregistrée par l'éditeur de ${esc(BRAND.name)}.</p>
+        <p class="m-small m-muted">Pas de mot de passe : un lien valable 15 minutes vous est envoyé par e-mail. Votre adresse doit avoir été enregistrée par l'équipe ${esc(BRAND.name)}.</p>
       </section>
     </div>`
   $<HTMLFormElement>('#f-cnx').onsubmit = async e => {
