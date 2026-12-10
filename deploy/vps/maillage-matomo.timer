@@ -2,8 +2,8 @@
 Description=Filanea : mesure d'usage de la carte vers Matomo, toutes les 10 minutes
 
 [Timer]
-OnBootSec=5min
-OnUnitActiveSec=10min
+OnCalendar=*:0/10
+AccuracySec=30s
 
 [Install]
 WantedBy=timers.target
