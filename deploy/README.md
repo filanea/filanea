@@ -89,6 +89,14 @@ Ni adresse IP, ni cookie, ni robots. On compte donc des affichages, pas des pers
 ./deploy/stats.sh 7      # 7 derniers jours
 ```
 
+Envoi vers Matomo (stats.filanea.fr, site n° 10) : `vps/matomo-usage.py`, toutes les 10 minutes. Installation ou mise à jour des unités :
+
+```bash
+ssh … 'sudo cp /srv/sites/maillage/depot/demonstrateur/deploy/vps/maillage-matomo.* /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now maillage-matomo.timer'
+```
+
+Essai sans rien envoyer : `python3 -I deploy/vps/matomo-usage.py --essai` (variables `USAGE_LOG`, `ETAT`).
+
 ## Alerte d'expiration des données
 
 `check_data.py` contrôle, pour chaque territoire, la fin de validité des flux GTFS, la fin de la fenêtre
