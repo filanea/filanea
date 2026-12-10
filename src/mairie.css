@@ -328,6 +328,7 @@ pre.m-code { background: var(--nuit); color: #e3e7fb; padding: var(--s-3); borde
   background: linear-gradient(160deg, transparent 58%, #e3e4e8 58% 63%, transparent 63%), linear-gradient(20deg, transparent 40%, #e8e9ed 40% 44%, transparent 44%), #f3f4f2; }
 .m-carte-vignette[data-ambiance=nature] { background: radial-gradient(circle at 78% 22%, #cfe4c4 0 22%, transparent 23%), linear-gradient(160deg, transparent 58%, #bcdcf0 58% 66%, transparent 66%), #f4f2ea; }
 .m-carte-vignette[data-fond=velo] { background: linear-gradient(120deg, transparent 46%, #2f8f46 46% 49%, transparent 49%), linear-gradient(30deg, transparent 60%, #2f8f46 60% 62%, transparent 62%), radial-gradient(circle at 20% 25%, #d5e8c9 0 20%, transparent 21%), #f2f0e8; }
+.m-carte-vignette[data-fond=ign] { background: linear-gradient(160deg, transparent 58%, #f6c78e 58% 64%, transparent 64%), linear-gradient(20deg, transparent 40%, #ffffff 40% 45%, transparent 45%), #f7f3ea; }
 .m-carte-vignette[data-fond=satellite] { background: radial-gradient(circle at 25% 30%, #7e8c5c 0 18%, transparent 19%), radial-gradient(circle at 75% 65%, #5d6f44 0 24%, transparent 25%), linear-gradient(135deg, #8c8f6c, #6f7f5a); }
 .m-carte-vignette i { width: 12px; height: 12px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .25); background: var(--line-strong); }
 .m-carte-vignette .c-urbain { background: #3348d6; } .m-carte-vignette .c-tad { background: #7c3aed; } .m-carte-vignette .c-gares { background: #151b3d; border-radius: 3px; }

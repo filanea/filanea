@@ -5,6 +5,7 @@ import type * as GeoJSON from 'geojson'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { distinctRoutes, stationLabel, type Kind, type Network, type Parcours, type Pois, type Travaux } from './net'
+import { detaillerFond } from './fondDetaille'
 import type { Journey } from './router'
 import { Icon, Pill } from './ui'
 import { loadShapes, rideGeometry } from './geometry'
@@ -29,7 +30,7 @@ export interface MapProps {
   onRoute: (i: number) => void
   /** Appelé quand la carte et les couches du réseau sont prêtes. */
   onReady?: () => void
-  /** Fond de carte : plan (OSM vectoriel), satellite (IGN) ou vélo (CyclOSM). */
+  /** Fond de carte : plan (OSM vectoriel), Plan IGN, satellite (IGN) ou vélo (CyclOSM). */
   basemap: Basemap
   /** Ambiance du plan choisie par la commune (couleurs du fond vectoriel) et sa couleur. */
   ambiance?: Ambiance
@@ -91,10 +92,16 @@ function linesAt(m: MLMap, x: number, y: number, tol = 7): HoverItem[] {
   return merged.sort((a, b) => a.route - b.route).slice(0, 5)
 }
 
-export type Basemap = 'plan' | 'satellite' | 'velo'
+export type Basemap = 'plan' | 'ign' | 'satellite' | 'velo'
 
 /** Fonds raster ouverts, sans clé d'accès, superposés au plan vectoriel (qui garde les polices). */
 const RASTER_BASEMAPS: Record<Exclude<Basemap, 'plan'>, { tiles: string[]; tileSize: number; maxzoom: number }> = {
+  // IGN Géoplateforme, Plan IGN (Licence Ouverte) : numéros, bâtiments publics, lieux-dits, en France
+  ign: {
+    tiles: ['https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2&STYLE=normal&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&FORMAT=image/png'],
+    // plafonné au zoom 17 : au-delà, le Plan IGN dessine le cadastre (parcelles numérotées), illisible pour un habitant
+    tileSize: 256, maxzoom: 17,
+  },
   // IGN Géoplateforme, orthophotographies (Licence Ouverte)
   satellite: {
     tiles: ['https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&FORMAT=image/jpeg'],
@@ -209,6 +216,7 @@ export function MapView(props: MapProps) {
     map.current = m
     if (import.meta.env.DEV) (window as any).__map = m
     m.on('load', () => {
+      detaillerFond(m)
       // tracés complets (info-bulles « provenance → destination », découpage des itinéraires) et tracé d'affichage :
       // un seul trait par rue et par ligne, aller, retour et variantes confondus (pipeline, display_lines)
       m.addSource('lines', { type: 'geojson', data: dataUrl('lines.geojson') })
@@ -246,7 +254,8 @@ export function MapView(props: MapProps) {
       // fonds raster sous les couches du réseau (masqués par défaut)
       for (const id of Object.keys(RASTER_BASEMAPS)) {
         m.addLayer({ id: `basemap-${id}`, type: 'raster', source: `basemap-${id}`, layout: { visibility: 'none' },
-          paint: { 'raster-opacity': id === 'velo' ? 0.95 : 1 } })
+          // Plan IGN : relayé par le plan détaillé (numéros de maison) au-delà du zoom 17, plutôt qu'agrandi et flou
+          paint: { 'raster-opacity': id === 'velo' ? 0.95 : id === 'ign' ? ['interpolate', ['linear'], ['zoom'], 17, 1, 17.6, 0] : 1 } })
       }
       // sous les lignes de bus, en plus large, pour ne jamais les masquer ; parcours à pied (pointillé) et à vélo (trait plein fin) : le motif distingue l'usage autant que la couleur
       m.addLayer({ id: 'parcours-casing', type: 'line', source: 'parcours', layout: { 'line-cap': 'round', 'line-join': 'round' },
@@ -644,9 +653,10 @@ export function MapView(props: MapProps) {
         onClose={() => setHover(null)} />}
       <div class="map-credits">
         {props.basemap === 'satellite' && <>© <a href="https://geoservices.ign.fr/" target="_blank" rel="noopener">IGN – orthophotos</a> · </>}
+        {props.basemap === 'ign' && <>© <a href="https://geoservices.ign.fr/" target="_blank" rel="noopener">IGN – Plan IGN</a> · </>}
         {props.basemap === 'velo' && <><a href="https://www.cyclosm.org/" target="_blank" rel="noopener">CyclOSM</a> · </>}
         © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">contributeurs OpenStreetMap</a>
-        {props.basemap === 'plan' && <> · <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> · <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a></>}
+        {(props.basemap === 'plan' || props.basemap === 'ign') && <> · <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> · <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a></>}
       </div>
     </section>
   )
