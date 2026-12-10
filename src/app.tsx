@@ -283,19 +283,21 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
   /** Itinéraire, info trafic ou trajets enregistrés : ils font partie de la rubrique Transports. */
   const ouvrir = (t: Tab) => { if (t !== 'explore' && theme !== 'transports') setTheme('transports'); setTab(t) }
   const back = () => setStack(s => s.slice(0, -1))
+  // ce qui montre un point ou un tracé sur la carte ouvre le panneau à mi-hauteur, jamais plus : la carte et le repère
+  // restent visibles ; le plein écran ne vient que si l'on agrandit soi-même le panneau
   const openPlace = (i: number) => {
     push({ kind: 'place', id: i })
     setFocus({ lat: net.places[i].lat, lon: net.places[i].lon, key: Date.now() })
-    if (snap === 'peek') setSnap('half')
+    setSnap('half')
   }
-  const openRoute = (i: number, from?: number, dir?: number) => { push({ kind: 'route', id: i, from, dir }); if (snap === 'peek') setSnap('half') }
-  const openParcours = (id: string) => { push({ kind: 'parcours', id }); if (snap === 'peek') setSnap('half') }
+  const openRoute = (i: number, from?: number, dir?: number) => { push({ kind: 'route', id: i, from, dir }); setSnap('half') }
+  const openParcours = (id: string) => { push({ kind: 'parcours', id }); setSnap('half') }
   const openPoi = (i: number) => {
     const p = pois?.pois[i]
     if (!p) return
     push({ kind: 'poi', id: i })
     setFocus({ lat: p.lat, lon: p.lon, zoom: 16.5, key: Date.now() })
-    if (snap === 'peek') setSnap('half')
+    setSnap('half')
   }
   const goPoi = (p: Poi) => goLocation({ lat: p.lat, lon: p.lon, name: p.name.toLowerCase().includes(p.commune.toLowerCase()) ? p.name : `${p.name}, ${p.commune}` })
   const openSalle = (cle: string) => {
@@ -305,19 +307,19 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
     if (x.poi != null) return openPoi(x.poi)
     push({ kind: 'salle', cle })
     setFocus({ lat: x.lat, lon: x.lon, zoom: 16, key: Date.now() })
-    if (snap === 'peek') setSnap('half')
+    setSnap('half')
   }
   const openEvenement = (id: string) => {
     const e = evenements.find(x => x.id === id)
     push({ kind: 'evenement', id })
     if (e) setFocus({ lat: e.lat, lon: e.lon, zoom: lieuPrecis(e) ? 16 : 13, key: Date.now() })
-    if (snap === 'peek') setSnap('half')
+    setSnap('half')
   }
   const openTravaux = (id: string) => {
     const t = travaux.find(x => x.id === id)
     push({ kind: 'travaux', id })
     if (t) setFocus({ lat: t.lat, lon: t.lon, zoom: 16, key: Date.now() })
-    if (snap === 'peek') setSnap('half')
+    setSnap('half')
   }
   const goTo = (i: number) => {
     const p = net.places[i]
@@ -327,7 +329,7 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
   const goLocation = (l: { lat: number; lon: number; name: string }) => {
     setTrip(s => ({ ...s, from: null, to: { lat: l.lat, lon: l.lon, label: l.name }, when: null, mode: 'depart', selected: null, booking: null }))
     ouvrir('trip')
-    if (snap === 'peek') setSnap('half')
+    setSnap('half')
   }
   /** « Comment y aller » : arriver pour le début de l'événement s'il a une heure et des horaires ce jour-là, sinon partir maintenant. */
   const goEvenement = (e: Evenement) => {
@@ -336,7 +338,7 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
     if (sec == null || !inWindow(net, jour) || (jour === now.date && sec <= now.sec)) return goLocation({ lat: e.lat, lon: e.lon, name: e.lieu })
     setTrip(s => ({ ...s, from: null, to: { lat: e.lat, lon: e.lon, label: e.lieu }, when: { date: jour, sec }, mode: 'arrive', selected: null, booking: null }))
     ouvrir('trip')
-    if (snap === 'peek') setSnap('half')
+    setSnap('half')
   }
   // lien direct vers un événement (encart « Agenda », calendrier iCal) : ?evenement=<id>, ouvert une fois les événements chargés
   const evtDemande = useRef(new URLSearchParams(location.search).get('evenement'))
@@ -360,7 +362,7 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
   const goFromLocation = (l: { lat: number; lon: number; name: string }) => {
     setTrip(s => ({ ...s, from: { lat: l.lat, lon: l.lon, label: l.name }, to: null, when: null, mode: 'depart', selected: null, booking: null, focusTo: s.focusTo + 1 }))
     ouvrir('trip')
-    if (snap === 'peek') setSnap('half')
+    setSnap('half')
   }
   const goFrom = (i: number) => {
     const p = net.places[i]
@@ -470,6 +472,7 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
         parcours={themeOn && theme === 'balades' && usageBalade !== 'tout' ? parcours.filter(p => p.usage === usageBalade || p.usage === 'mixte' || (detail?.kind === 'parcours' && p.id === detail.id)) : parcours} parcoursId={tab === 'explore' && detail?.kind === 'parcours' ? detail.id : null} onParcours={openParcours}
         salles={salleSel && !sallesPeriode.some(x => x.cle === salleSel) ? [...sallesPeriode, ...toutesSalles.filter(x => x.cle === salleSel)] : sallesPeriode} salleSel={salleSel} onSalle={openSalle}
         pois={pois} poiHidden={poiMasquees} onPoi={openPoi} poiId={tab === 'explore' && detail?.kind === 'poi' ? detail.id : null}
+        placeId={tab === 'explore' && detail?.kind === 'place' ? detail.id : null}
         travaux={travaux} travauxId={tab === 'explore' && detail?.kind === 'travaux' ? detail.id : null} onTravaux={openTravaux} />
       {previewRoute != null && previewRoute !== highlightRoute && <RoutePreviewCard net={net} route={previewRoute} now={now} />}
       <header class="top-zone">

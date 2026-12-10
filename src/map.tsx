@@ -42,6 +42,8 @@ export interface MapProps {
   onPoi: (i: number) => void
   /** Lieu dont la fiche est ouverte : mis en évidence. */
   poiId?: number | null
+  /** Arrêt dont la fiche est ouverte : mis en évidence, à tout zoom et quel que soit le filtre des lignes. */
+  placeId?: number | null
   parcours: Parcours[]
   parcoursId: string | null
   onParcours: (id: string) => void
@@ -298,6 +300,9 @@ export function MapView(props: MapProps) {
       m.addLayer({ id: 'pois-label', type: 'symbol', source: 'pois', minzoom: 15.5,
         layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Italic'], 'text-size': 11.5, 'text-offset': [0, 1.3], 'text-anchor': 'top', 'text-optional': true, 'text-max-width': 9 },
         paint: { 'text-color': ['get', 'color'], 'text-halo-color': '#ffffff', 'text-halo-width': 1.6 } })
+      // arrêt dont la fiche est ouverte : même halo que pour un lieu, sous le point
+      m.addLayer({ id: 'place-sel', type: 'circle', source: 'places', filter: ['==', ['get', 'i'], -1],
+        paint: { 'circle-radius': 17, 'circle-color': '#3348d6', 'circle-opacity': 0.22, 'circle-stroke-color': '#3348d6', 'circle-stroke-width': 2.5 } })
       m.addLayer({ id: 'places', type: 'circle', source: 'places', minzoom: 11,
         filter: ['any', ['>=', ['zoom'], 13.5], ['==', ['get', 'core'], 1]],
         paint: {
@@ -309,6 +314,12 @@ export function MapView(props: MapProps) {
       m.addLayer({ id: 'places-label', type: 'symbol', source: 'places', minzoom: 15,
         layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Regular'], 'text-size': 12, 'text-offset': [0, 1.1], 'text-anchor': 'top', 'text-optional': true },
         paint: { 'text-color': '#16302f', 'text-halo-color': '#ffffff', 'text-halo-width': 1.5 } })
+      // son point et son nom, toujours affichés (les autres arrêts disparaissent en vue large)
+      m.addLayer({ id: 'place-sel-dot', type: 'circle', source: 'places', filter: ['==', ['get', 'i'], -1],
+        paint: { 'circle-radius': 7, 'circle-color': '#ffffff', 'circle-stroke-color': '#16302f', 'circle-stroke-width': 3 } })
+      m.addLayer({ id: 'place-sel-label', type: 'symbol', source: 'places', filter: ['==', ['get', 'i'], -1],
+        layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': 13, 'text-offset': [0, 1.5], 'text-anchor': 'top', 'text-allow-overlap': true, 'text-max-width': 10 },
+        paint: { 'text-color': '#16302f', 'text-halo-color': '#ffffff', 'text-halo-width': 2 } })
       m.addLayer({ id: 'stations-halo', type: 'circle', source: 'stations',
         paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 8, 6, 14, 12], 'circle-color': '#ffffff', 'circle-opacity': 0.9 } })
       m.addLayer({ id: 'stations', type: 'circle', source: 'stations',
@@ -500,6 +511,13 @@ export function MapView(props: MapProps) {
       map.current!.setFilter('poi-sel', choisi)
     })
   }, [props.poiHidden.join(','), pratiques.join(','), props.poiId])
+
+  useEffect(() => {
+    whenReady(() => {
+      const choisi: any = ['==', ['get', 'i'], props.placeId ?? -1]
+      for (const l of ['place-sel', 'place-sel-dot', 'place-sel-label']) map.current!.setFilter(l, choisi)
+    })
+  }, [props.placeId])
 
   // lignes survolées mises en évidence
   useEffect(() => {
