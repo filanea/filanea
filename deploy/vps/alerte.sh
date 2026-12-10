@@ -22,8 +22,17 @@ case "${1:-}" in
       "$0" changements
       exit 0
     fi
-    { echo "Subject: [Filanea] Échec : $unite"; echo "To: $DEST"; echo "Content-Type: text/plain; charset=utf-8"; echo
+    # objet en clair ; le nom technique de la tâche (hérité de l'ancien nom du projet) reste dans le corps
+    case "$unite" in
+      maillage-publication*) quoi="mise en ligne du site" ;;
+      maillage-donnees*) quoi="mise à jour quotidienne des horaires" ;;
+      maillage-maj-donnees*) quoi="mise à jour forcée des horaires" ;;
+      maillage-retour*) quoi="retour aux données précédentes" ;;
+      *) quoi="$unite" ;;
+    esac
+    { echo "Subject: [Filanea] Échec : $quoi"; echo "To: $DEST"; echo "Content-Type: text/plain; charset=utf-8"; echo
       echo "Le site et les données en ligne n'ont pas été modifiés."
+      echo "Tâche concernée : $unite"
       echo "Relancer à la main sur le VPS : sudo systemctl start $unite"; echo
       echo "Dernières lignes du journal :"; echo
       journalctl -u "$unite" -n 60 --no-pager -o cat; } | msmtp "$DEST" ;;
