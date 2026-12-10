@@ -246,7 +246,7 @@ function draw(data: WData) {
 
 // ------------------------------------------------------------------ agenda de la commune (événements de l'espace mairie)
 
-interface WEvt { id: string; commune: string; commune_nom?: string; titre: string; texte: string; cat_label: string; debut: string; fin: string
+interface WEvt { id: string; commune: string; commune_nom?: string; aussi?: { commune: string }[]; titre: string; texte: string; cat_label: string; debut: string; fin: string
   heure_debut: string; heure_fin: string; lieu: string; adresse: string; lat: number; lon: number; prix: string; lien: string }
 const MOIS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.']
 const heureFr = (h: string) => h.replace(/^0(?=\d)/, '').replace(':', ' h ').replace(/ h 00$/, ' h')
@@ -260,7 +260,7 @@ async function renderAgenda(grille: boolean) {
   const max = Math.min(20, Math.max(1, Number(params.get('n')) || 6))
   const [evts, w] = await Promise.all([contenu('evenements.json'), fetch(`./data/${reseau}/widget-${commune}.json`, { cache: 'no-cache' }).then(r => (r.ok ? r.json() : null)).catch(() => null)])
   const today = parisNow().date
-  const liste: WEvt[] = (Array.isArray(evts?.evenements) ? evts.evenements : []).filter((e: WEvt) => e.commune === commune && e.fin >= today)
+  const liste: WEvt[] = (Array.isArray(evts?.evenements) ? evts.evenements : []).filter((e: WEvt) => (e.commune === commune || e.aussi?.some(a => a.commune === commune)) && e.fin >= today)
   const nom = liste[0]?.commune_nom || w?.name || commune
   document.title = `Agenda · ${nom}`
   const items = liste.slice(0, max).map(e => {
@@ -327,7 +327,7 @@ async function main() {
       const corr = new Map<string, any>((lieux.corrections ?? []).filter((c: any) => c.commune === commune).map((c: any) => [c.cle, c]))
       data.lieux = (data.lieux ?? []).filter(([n, , , lat, lon]) => !masques.has(`${n}|${lat.toFixed(5)}|${lon.toFixed(5)}`))
         .map(l => { const c = corr.get(`${l[0]}|${l[3].toFixed(5)}|${l[4].toFixed(5)}`); return c ? [c.nom ?? l[0], c.cat ?? l[1], l[2], c.lat ?? l[3], c.lon ?? l[4]] as typeof l : l })
-      for (const a of lieux.ajouts ?? []) if (a.commune === commune) data.lieux.push([a.nom, a.cat, a.cat, a.lat, a.lon])
+      for (const a of lieux.ajouts ?? []) if (a.commune === commune || a.aussi?.some((x: any) => x.commune === commune)) data.lieux.push([a.nom, a.cat, a.cat, a.lat, a.lon])
     }
     draw(data)
     setInterval(() => draw(data), 30_000)

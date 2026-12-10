@@ -15,15 +15,15 @@ const ACCUEIL_MAX = 200
 type Moi = { email: string; nom: string; communes: Commune[] }
 type Ligne = { code: string; nom: string; couleur: string; texte: string }
 type Contexte = { slug: string; nom: string; commune_ban: string; territoire: string; reseau: string; bbox: number[]; center: [number, number] | null; lignes: Ligne[]; arrets: string[]; categories: { id: string; label: string; color?: string }[]; couches: { id: string; label: string; color: string; picto: string; pratique: boolean }[]; evt_categories: { id: string; label: string }[]; genes: { id: string; label: string }[] }
-type Evenement = { id?: string; titre: string; texte: string; cat: string; debut: string; fin: string; heure_debut: string; heure_fin: string; lieu: string; adresse: string; lat: number; lon: number; prix: string; lien: string; publie: boolean; modifie?: string; photo?: string; photo_credit?: string }
+type Evenement = { id?: string; doublon?: string; titre: string; texte: string; cat: string; debut: string; fin: string; heure_debut: string; heure_fin: string; lieu: string; adresse: string; lat: number; lon: number; prix: string; lien: string; publie: boolean; modifie?: string; photo?: string; photo_credit?: string }
 type Message = { id?: string; titre: string; texte: string; debut: string; fin: string; gravite: 'info' | 'perturbation' | 'alerte'; lignes: string[]; arrets: string[]; lien: string; modifie?: string; auteur?: string }
-type Lieu = { id?: string; nom: string; cat: string; lat: number; lon: number; adresse: string; horaires: string; tel: string; web: string; description?: string; photo?: string; photo_credit?: string; nouveau_jusqu?: string }
+type Lieu = { id?: string; doublon?: string; nom: string; cat: string; lat: number; lon: number; adresse: string; horaires: string; tel: string; web: string; description?: string; photo?: string; photo_credit?: string; nouveau_jusqu?: string }
 type Correction = { nom?: string; cat?: string; lat?: number; lon?: number; horaires?: string; tel?: string; web?: string; description?: string; photo?: string; photo_credit?: string; nouveau_jusqu?: string; modifie?: string }
 type Osm = { cle: string; nom: string; cat: string; type: string; lat: number; lon: number; horaires: string; tel: string; web: string; details?: string[]; masque: boolean; correction?: Correction | null }
-type Travaux = { id?: string; titre: string; texte: string; gene: string; gene_label?: string; debut: string; fin: string; lat: number; lon: number; adresse: string; lien: string; modifie?: string }
+type Travaux = { id?: string; doublon?: string; titre: string; texte: string; gene: string; gene_label?: string; debut: string; fin: string; lat: number; lon: number; adresse: string; lien: string; modifie?: string }
 /** couche libre de la commune (composteurs, boîtes à livres…) : ses points sont des lieux de la mairie, de catégorie « couche-<id> » */
 type CoucheLibre = { id?: string; nom: string; picto: string; couleur: string; pratique: boolean; modifie?: string }
-type Marche = { id?: string; nom: string; jours: number[]; heure_debut: string; heure_fin: string; mois_debut: number | null; mois_fin: number | null; lat: number; lon: number; adresse: string; produits: string; modifie?: string }
+type Marche = { id?: string; doublon?: string; nom: string; jours: number[]; heure_debut: string; heure_fin: string; mois_debut: number | null; mois_fin: number | null; lat: number; lon: number; adresse: string; produits: string; modifie?: string }
 type Importe = { id: string; origine?: 'site' | 'datatourisme'; position?: string; titre?: string; nom?: string; debut?: string; fin?: string; lieu?: string; cat_label?: string; usage?: string; metres?: number; trace?: boolean; gene_label?: string; adresse?: string; source: string; lien: string; choix: '' | 'masque' | 'avant' }
 type Stats = { mois: string; jours: { jour: string; affichages: number }[]; historique: { mois: string; affichages: number; clics: number }[]; formats: [string, number][]; sites: [string, number][]; appareils: [string, number][] }
 
@@ -83,6 +83,8 @@ async function majLienAppli() {
   const c = liste.find(x => x[3] === commune.territoire && sansAccent(x[1]) === sansAccent(commune.nom))
   if (c) a.href = `./?reseau=${encodeURIComponent(commune.territoire)}&commune=${encodeURIComponent(c[0])}`
 }
+/** Contenu recoupant celui d'une commune voisine du territoire (explication du serveur) : « déjà publié » en alerte, « aussi publié » en information. */
+const doublon = (d?: string) => (d ? `<span class="m-small m-doublon${d.startsWith('Déjà') ? ' warn' : ''}">${esc(d)}</span>` : '')
 const ic = (n: string, cls = '') => `<svg class="ic${cls ? ' ' + cls : ''}" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONES[n]}"/></svg>`
 const vide = (n: string, t: string) => `<div class="m-empty">${ic(n, 'lg')}<span>${t}</span></div>`
 
@@ -675,7 +677,7 @@ async function vueEvenements(vue: HTMLElement, edition?: Evenement, ouvert = !!e
   const item = (e: Evenement) => {
     const [cls, lab] = !e.publie ? ['off', 'Brouillon'] : e.debut <= auj() && e.fin >= auj() ? ['ok', 'Aujourd’hui'] : e.fin < auj() ? ['off', 'Passé'] : ['', 'Publié']
     return `<li class="m-item"><div class="t"><span class="m-badge ${cls}">${lab}</span><span class="m-badge">${esc(catLabel(e.cat))}</span>
-      <strong>${esc(e.titre)}</strong><span class="m-small m-muted">${esc(quandEvt(e))} · ${esc(e.lieu)}${e.prix ? ' · ' + esc(e.prix) : ''}</span></div>
+      <strong>${esc(e.titre)}</strong><span class="m-small m-muted">${esc(quandEvt(e))} · ${esc(e.lieu)}${e.prix ? ' · ' + esc(e.prix) : ''}</span>${doublon(e.doublon)}</div>
       <div class="m-actions"><button class="m-btn small" data-edit="${e.id}">Modifier<span class="m-sr"> « ${esc(e.titre)} »</span></button>${e.fin < auj() ? `<button class="m-btn small" data-copie="${e.id}">Reprendre<span class="m-sr"> « ${esc(e.titre)} »</span></button>` : ''}<button class="m-btn small danger" data-del="${e.id}">Supprimer<span class="m-sr"> « ${esc(e.titre)} »</span></button></div></li>`
   }
   const { liste, panneau } = volets(vue, ouvert, 'Événements', `<button class="m-btn primary" type="button" data-nouveau>${ic('plus')}Nouvel événement</button>`)
@@ -795,9 +797,9 @@ async function vueCouches(vue: HTMLElement, ouvrir?: OuvrirCouches) {
   const points = (c: CoucheLibre) => ajouts.filter(l => l.cat === `couche-${c.id}`).sort((a, b) => a.nom.localeCompare(b.nom, 'fr'))
   const actifs = travaux.filter(t => t.fin >= auj())
   const itemT = (t: Travaux) => `<li class="m-item"><div class="t"><span>${t.debut <= auj() ? '<span class="m-badge ok">En cours</span>' : '<span class="m-badge">À venir</span>'}<span class="m-badge">${esc(t.gene_label ?? t.gene)}</span></span>
-      <strong>${esc(t.titre)}</strong><span class="m-small m-muted">${esc(quandTravaux(t))}${t.adresse ? ' · ' + esc(t.adresse) : ''}</span></div>
+      <strong>${esc(t.titre)}</strong><span class="m-small m-muted">${esc(quandTravaux(t))}${t.adresse ? ' · ' + esc(t.adresse) : ''}</span>${doublon(t.doublon)}</div>
       <div class="m-actions"><button class="m-btn small" data-edit-t="${t.id}">Modifier<span class="m-sr"> « ${esc(t.titre)} »</span></button><button class="m-btn small danger" data-del-t="${t.id}">Supprimer<span class="m-sr"> « ${esc(t.titre)} »</span></button></div></li>`
-  const itemM = (m: Marche) => `<li class="m-item"><div class="t"><strong>${esc(m.nom)}</strong><span class="m-small m-muted">${esc(quandMarche(m))}${m.adresse ? ' · ' + esc(m.adresse) : ''}</span></div>
+  const itemM = (m: Marche) => `<li class="m-item"><div class="t"><strong>${esc(m.nom)}</strong><span class="m-small m-muted">${esc(quandMarche(m))}${m.adresse ? ' · ' + esc(m.adresse) : ''}</span>${doublon(m.doublon)}</div>
       <div class="m-actions"><button class="m-btn small" data-edit-m="${m.id}">Modifier<span class="m-sr"> « ${esc(m.nom)} »</span></button><button class="m-btn small danger" data-del-m="${m.id}">Supprimer<span class="m-sr"> « ${esc(m.nom)} »</span></button></div></li>`
   // une couche : sa pastille telle que sur la carte, son affichage, ses points (lieux de la mairie de cette catégorie)
   const itemC = (c: CoucheLibre) => {
@@ -1041,7 +1043,7 @@ async function vueLieux(vue: HTMLElement, edition?: Lieu, ouvert = !!edition, co
   liste.innerHTML = `
     <p class="m-intro">Les lieux utiles apparaissent sur la carte, dans sa recherche et dans l'encart « Comment venir ». Ils viennent d'OpenStreetMap et des annuaires publics (Service-Public.fr, éducation, santé), mis à jour chaque semaine ; ajoutez ici ceux qui manquent et masquez ceux qui ne doivent pas apparaître.</p>
     <h2>Lieux ajoutés par la mairie <span class="m-count">${ajouts.length}</span></h2>
-    ${ajouts.length ? `<ul class="m-list m-card">${ajouts.map(l => `<li class="m-item"><div class="t"><span class="m-badge">${esc(catLabel(l.cat))}</span>${l.nouveau_jusqu && l.nouveau_jusqu >= auj() ? `<span class="m-badge ok">Nouveau jusqu’au ${fmtDate(l.nouveau_jusqu)}</span>` : ''}<strong>${esc(l.nom)}</strong><span class="m-small m-muted">${esc(l.adresse || `${l.lat.toFixed(5)}, ${l.lon.toFixed(5)}`)}${l.horaires ? ' · ' + esc(l.horaires) : ''}</span></div>
+    ${ajouts.length ? `<ul class="m-list m-card">${ajouts.map(l => `<li class="m-item"><div class="t"><span class="m-badge">${esc(catLabel(l.cat))}</span>${l.nouveau_jusqu && l.nouveau_jusqu >= auj() ? `<span class="m-badge ok">Nouveau jusqu’au ${fmtDate(l.nouveau_jusqu)}</span>` : ''}<strong>${esc(l.nom)}</strong><span class="m-small m-muted">${esc(l.adresse || `${l.lat.toFixed(5)}, ${l.lon.toFixed(5)}`)}${l.horaires ? ' · ' + esc(l.horaires) : ''}</span>${doublon(l.doublon)}</div>
       <div class="m-actions"><button class="m-btn small" data-edit="${l.id}">Modifier<span class="m-sr"> « ${esc(l.nom)} »</span></button><button class="m-btn small danger" data-del="${l.id}">Supprimer<span class="m-sr"> « ${esc(l.nom)} »</span></button></div></li>`).join('')}</ul>` : vide('pin', 'Aucun lieu ajouté pour l’instant. Un marché, une salle, un équipement manque ? Ajoutez-le avec « Ajouter un lieu ».')}
     <h2>Lieux issus d'OpenStreetMap et des annuaires publics <span class="m-count">${osm.length}</span></h2>
     <div class="m-row m-filtres">

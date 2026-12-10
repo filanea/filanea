@@ -17,7 +17,7 @@
     "preview": "vite preview",
     "test:router": "vite-node scripts/test-router.ts",
     "test:pipeline": "python3 -I pipeline/test_agenda_sites.py",
-    "test:mairie": "python3 -I mairie/test_parcours.py && python3 -I mairie/test_evenements.py && python3 -I mairie/test_imports.py && python3 -I mairie/test_lieux.py && python3 -I mairie/test_couches.py && python3 -I mairie/test_messages.py && python3 -I mairie/test_index.py",
+    "test:mairie": "python3 -I mairie/test_parcours.py && python3 -I mairie/test_evenements.py && python3 -I mairie/test_imports.py && python3 -I mairie/test_lieux.py && python3 -I mairie/test_couches.py && python3 -I mairie/test_doublons.py && python3 -I mairie/test_messages.py && python3 -I mairie/test_index.py",
     "check:data": "python3 -I pipeline/check_data.py public/data",
     "check:public": "python3 -I pipeline/check_public.py dist deploy/nginx.conf",
     "data:pois": "python3 -I pipeline/build_pois.py --cache .cache",

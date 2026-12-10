@@ -241,15 +241,15 @@ def publier(territoire):
     jour = today().isoformat()
     with db() as c:
         msgs = [dict(json.loads(r["data"]), id=r["id"], commune=r["commune"]) for r in c.execute(f"SELECT * FROM messages WHERE commune IN ({q})", slugs)]
-        ajouts = [dict(json.loads(r["data"]), id=r["id"], commune=r["commune"]) for r in c.execute(f"SELECT * FROM lieux WHERE commune IN ({q})", slugs)]
+        ajouts = [dict(json.loads(r["data"]), id=r["id"], commune=r["commune"], _cree=r["cree"]) for r in c.execute(f"SELECT * FROM lieux WHERE commune IN ({q})", slugs)]
         parcours = [dict(json.loads(r["data"]), id=r["id"], commune=r["commune"]) for r in c.execute(f"SELECT * FROM parcours WHERE commune IN ({q}) ORDER BY json_extract(data,'$.nom')", slugs)]
         masques = [dict(commune=r["commune"], cle=r["cle"]) for r in c.execute(f"SELECT * FROM masques WHERE commune IN ({q})", slugs)]
         corrections = [dict(json.loads(r["data"]), commune=r["commune"], cle=r["cle"]) for r in c.execute(f"SELECT * FROM corrections WHERE commune IN ({q})", slugs)]
-        evts = [dict(json.loads(r["data"]), id=r["id"], commune=r["commune"]) for r in c.execute(f"SELECT * FROM evenements WHERE commune IN ({q})", slugs)]
+        evts = [dict(json.loads(r["data"]), id=r["id"], commune=r["commune"], _cree=r["cree"]) for r in c.execute(f"SELECT * FROM evenements WHERE commune IN ({q})", slugs)]
         choix = [dict(r) for r in c.execute(f"SELECT commune, type, id, choix FROM choix_imports WHERE commune IN ({q})", slugs)]
         identites = {r["commune"]: json.loads(r["data"]) for r in c.execute(f"SELECT * FROM identites WHERE commune IN ({q})", slugs)}
-        travaux = [dict(json.loads(r["data"]), id=r["id"], commune=r["commune"]) for r in c.execute(f"SELECT * FROM travaux WHERE commune IN ({q})", slugs)]
-        marches = [dict(json.loads(r["data"]), id=r["id"], commune=r["commune"]) for r in c.execute(f"SELECT * FROM marches WHERE commune IN ({q})", slugs)]
+        travaux = [dict(json.loads(r["data"]), id=r["id"], commune=r["commune"], _cree=r["cree"]) for r in c.execute(f"SELECT * FROM travaux WHERE commune IN ({q})", slugs)]
+        marches = [dict(json.loads(r["data"]), id=r["id"], commune=r["commune"], _cree=r["cree"]) for r in c.execute(f"SELECT * FROM marches WHERE commune IN ({q})", slugs)]
         couches = [dict(json.loads(r["data"]), id=r["id"], commune=r["commune"]) for r in c.execute(f"SELECT * FROM couches WHERE commune IN ({q}) ORDER BY json_extract(data,'$.nom')", slugs)]
         sources = {r["commune"]: r["url"] for r in c.execute(f"SELECT commune, url FROM sources_agenda WHERE commune IN ({q})", slugs)}
     # contenus repris des offices de tourisme et d'OpenStreetMap : masqués par la mairie (l'application les retire),
@@ -264,8 +264,13 @@ def publier(territoire):
     # travaux en cours ou à venir ; terminés, ils disparaissent seuls (republication chaque nuit)
     travaux = sorted((x for x in travaux if x["fin"] >= jour), key=lambda x: (x["debut"], x["titre"]))
     # marchés : publiés comme des lieux de la mairie (fiche, ouvert ou fermé, « Y aller »), horaires au format OpenStreetMap
-    ajouts += [marche_en_lieu(x) for x in sorted(marches, key=lambda x: x["nom"].lower())]
+    ajouts += [marche_en_lieu(x) | {"_cree": x["_cree"]} for x in sorted(marches, key=lambda x: x["nom"].lower())]
     noms = {s: communes()[s]["nom"] for s in slugs}
+    # même contenu saisi par deux communes du territoire : un seul exemplaire publié, les autres communes notées (« aussi »)
+    ajouts = regrouper("lieux", ajouts, noms)[0]
+    travaux = sorted(regrouper("travaux", travaux, noms)[0], key=lambda x: (x["debut"], x["titre"]))
+    for x in ajouts + travaux:
+        x.pop("_cree", None)
     for m in msgs + ajouts + travaux:
         m["commune_nom"] = noms.get(m["commune"], m["commune"])
     # parcours enregistrés avant le calcul des altitudes (ou quand le service ne répondait pas) : calculées une fois, puis gardées
@@ -285,15 +290,21 @@ def publier(territoire):
                      for b in importes(territoire)[1] if ("balade", b["id"]) in avant]
     # événements publiés et pas encore terminés, du plus proche au plus lointain
     photos_evts = {e["photo"] for e in evts if e.get("photo")}  # brouillons compris : leurs photos restent
-    evts = sorted(({k: v for k, v in e.items() if k not in ("publie", "photo_droits")} | {"commune_nom": noms.get(e["commune"], ""), "cat_label": e.get("cat_label") or EVT_CATEGORIES.get(e["cat"], "")}
+    evts_bruts = evts
+    evts = sorted(({k: v for k, v in e.items() if k not in ("publie", "photo_droits", "_cree")} | {"commune_nom": noms.get(e["commune"], ""), "cat_label": e.get("cat_label") or EVT_CATEGORIES.get(e["cat"], "")}
                    for e in evts if e["publie"] and e["fin"] >= jour), key=lambda e: (e["debut"], e["heure_debut"] or "00:00", e["titre"]))
+    # le calendrier de chaque commune garde tous ses événements ; la carte, un seul exemplaire de ceux saisis par plusieurs communes
+    tous_evts = evts
+    cree = {e["id"]: e.get("_cree") for e in evts_bruts}
+    gardes = {g["id"]: g.get("aussi") for g in regrouper("evenements", [dict(e, _cree=cree.get(e["id"])) for e in evts], noms)[0]}
+    evts = [dict(e, aussi=gardes[e["id"]]) if gardes[e["id"]] else e for e in evts if e["id"] in gardes]
     gen = dt.datetime.now(PARIS).isoformat(timespec="seconds")
     ecrire_json(os.path.join(CONTENUS_DIR, territoire, "evenements.json"), {"version": 1, "generated_at": gen, "evenements": evts})
     # un calendrier par commune, auquel s'abonner (agenda du téléphone, site de la commune)
     for s_ in slugs:
         nom = noms.get(s_, s_)
         ecrire_texte(os.path.join(CONTENUS_DIR, territoire, f"agenda-{s_}.ics"),
-                     ical([e for e in evts if e["commune"] == s_], f"Agenda {'d’' if nom[:1].lower() in 'aeiouyhéèêâîô' else 'de '}{nom}", ORIGIN, territoire, s_))
+                     ical([e for e in tous_evts if e["commune"] == s_], f"Agenda {'d’' if nom[:1].lower() in 'aeiouyhéèêâîô' else 'de '}{nom}", ORIGIN, territoire, s_))
     ecrire_json(os.path.join(CONTENUS_DIR, territoire, "messages.json"), {"version": 1, "generated_at": gen, "messages": msgs})
     ecrire_json(os.path.join(CONTENUS_DIR, territoire, "travaux.json"), {"version": 1, "generated_at": gen, "travaux": travaux})
     # corrections des lieux OpenStreetMap (ODbL, ADR-032) : seuls les champs changés, réappliqués à chaque mise à jour par la clé du lieu
@@ -330,6 +341,86 @@ def publier(territoire):
             p_ = os.path.join(dossier, nom_)
             if nom_ not in gardes and time.time() - os.path.getmtime(p_) > 3600:
                 os.remove(p_)
+
+
+# ------------------------------------------------------------------ doublons entre communes d'un même territoire
+# Deux communes voisines peuvent saisir le même contenu (fête intercommunale, marché partagé, lieu à la limite) :
+# l'habitant ne le voit qu'une fois. Règles strictes : mieux vaut un doublon affiché qu'un contenu caché à tort.
+
+MOTS_VIDES = {"les", "des", "aux", "une", "pour", "avec", "sur", "dans", "par", "the"}
+
+
+def mots(s):
+    return {m for m in re.split(r"[^a-z0-9]+", sans_accent(s)) if len(m) >= 3 and m not in MOTS_VIDES}
+
+
+def titres_proches(a, b):
+    x, y = mots(a), mots(b)
+    return bool(x and y) and len(x & y) / min(len(x), len(y)) >= 0.6
+
+
+def ecart(a, b):
+    try:
+        return metres([float(a["lon"]), float(a["lat"])], [float(b["lon"]), float(b["lat"])])
+    except (KeyError, TypeError, ValueError):
+        return math.inf
+
+
+PAREILS = {
+    # même jour, au même endroit (même titre, ou même adresse à quelques dizaines de mètres)
+    "evenements": lambda a, b: a["debut"] == b["debut"] and ecart(a, b) < 300 and (ecart(a, b) < 60 or titres_proches(a["titre"], b["titre"])),
+    # chantiers aux dates qui se chevauchent, à moins de 150 m (comme pour les travaux repris des sources publiques)
+    "travaux": lambda a, b: a["debut"] <= b["fin"] and b["debut"] <= a["fin"] and ecart(a, b) < 150,
+    # même catégorie, au même point, ou au même nom à moins de 150 m
+    "lieux": lambda a, b: a["cat"] == b["cat"] and (ecart(a, b) < 40 or (ecart(a, b) < 150 and titres_proches(a["nom"], b["nom"]))),
+}
+
+
+def regrouper(genre, items, noms):
+    """Garde le premier enregistré de chaque contenu publié par plusieurs communes ; les copies des autres communes
+    y sont rattachées (« aussi »). Renvoie (gardés, {identifiant de la copie: contenu gardé})."""
+    gardes, copies = [], {}
+    for x in sorted(items, key=lambda x: (x.get("_cree") or "", x["id"])):
+        g = next((g for g in gardes if g["commune"] != x["commune"] and x["commune"] not in {a["commune"] for a in g.get("aussi", [])}
+                  and PAREILS[genre](g, x)), None)
+        if g is None:
+            gardes.append(x)
+        else:
+            g.setdefault("aussi", []).append({"commune": x["commune"], "commune_nom": noms.get(x["commune"], x["commune"])})
+            copies[x["id"]] = g
+    return gardes, copies
+
+
+def de_commune(nom):
+    return f"d’{nom}" if sans_accent(nom)[:1] in "aeiouyh" else f"de {nom}"
+
+
+def doublons_commune(genre, slug):
+    """Espace mairie : contenus de la commune qui recoupent ceux d'une autre commune du territoire, {identifiant: explication}."""
+    territoire = communes()[slug]["territoire"]
+    slugs = [s for s, e in communes().items() if e["territoire"] == territoire]
+    if len(slugs) < 2:
+        return {}
+    noms = {s: communes()[s]["nom"] for s in slugs}
+    q, jour = ",".join("?" * len(slugs)), today().isoformat()
+    lire = lambda c, table: [dict(json.loads(r["data"]), id=r["id"], commune=r["commune"], _cree=r["cree"])  # noqa: E731
+                             for r in c.execute(f"SELECT * FROM {table} WHERE commune IN ({q})", slugs)]
+    with db() as c:
+        if genre == "evenements":
+            items = [e for e in lire(c, "evenements") if e.get("publie") and e["fin"] >= jour]
+        elif genre == "travaux":
+            items = [x for x in lire(c, "travaux") if x["fin"] >= jour]
+        else:
+            items = lire(c, "lieux") + [marche_en_lieu(x) | {"_cree": x["_cree"]} for x in lire(c, "marches")]
+    gardes, copies = regrouper(genre, items, noms)
+    titre = lambda x: x.get("titre") or x.get("nom") or ""  # noqa: E731
+    out = {g["id"]: f"Aussi publié par {' et '.join(a['commune_nom'] for a in g['aussi'])} : les habitants ne le voient qu’une fois."
+           for g in gardes if g["commune"] == slug and g.get("aussi")}
+    for ident, g in copies.items():
+        if any(x["id"] == ident and x["commune"] == slug for x in items):
+            reste = "Le vôtre reste dans votre agenda et votre encart." if genre == "evenements" else "Supprimez le vôtre s’il fait double emploi."
+            out[ident] = f"Déjà publié par la mairie {de_commune(noms[g['commune']])} (« {titre(g)} ») : la carte ne montre que le sien. {reste}"
+    return out
 
 
 def importes(territoire):
@@ -1368,7 +1459,9 @@ class Handler(BaseHTTPRequestHandler):
             ordre = "json_extract(data,'$.debut')" if table == "travaux" else "json_extract(data,'$.nom')"
             with db() as c:
                 rows = c.execute(f"SELECT * FROM {table} WHERE commune=? ORDER BY {ordre}", (slug,)).fetchall()
-            return self.envoyer(200, {table: [dict(json.loads(r["data"]), id=r["id"], modifie=r["modifie"], auteur=r["auteur"]) for r in rows]})
+            dbl = doublons_commune("travaux" if table == "travaux" else "lieux", slug) if table != "couches" else {}
+            return self.envoyer(200, {table: [dict(json.loads(r["data"]), id=r["id"], modifie=r["modifie"], auteur=r["auteur"])
+                                              | ({"doublon": dbl[r["id"]]} if r["id"] in dbl else {}) for r in rows]})
         if methode in ("POST", "PUT"):
             doc = {"travaux": valider_travaux, "marches": valider_marche, "couches": valider_couche}[table](self.corps(), ctx)
             with LOCK, db() as c:
@@ -1426,6 +1519,9 @@ class Handler(BaseHTTPRequestHandler):
             if methode == "GET":
                 with db() as c:
                     ajouts = [dict(json.loads(r["data"]), id=r["id"]) for r in c.execute("SELECT * FROM lieux WHERE commune=? ORDER BY modifie DESC", (slug,))]
+                dbl = doublons_commune("lieux", slug)
+                with db() as c:
+                    ajouts = [dict(x, doublon=dbl[x["id"]]) if x["id"] in dbl else x for x in ajouts]
                     masques = {r["cle"] for r in c.execute("SELECT cle FROM masques WHERE commune=?", (slug,))}
                     corr = {r["cle"]: dict(json.loads(r["data"]), modifie=r["modifie"]) for r in c.execute("SELECT * FROM corrections WHERE commune=?", (slug,))}
                 osm = [dict(p, masque=p["cle"] in masques, correction=corr.get(p["cle"])) for p in ctx["osm"]]
@@ -1486,7 +1582,9 @@ class Handler(BaseHTTPRequestHandler):
             if methode == "GET":
                 with db() as c:
                     rows = c.execute("SELECT * FROM evenements WHERE commune=? ORDER BY json_extract(data,'$.debut'), json_extract(data,'$.heure_debut')", (slug,)).fetchall()
-                return self.envoyer(200, {"evenements": [dict(json.loads(r["data"]), id=r["id"], modifie=r["modifie"], auteur=r["auteur"]) for r in rows]})
+                dbl = doublons_commune("evenements", slug)
+                return self.envoyer(200, {"evenements": [dict(json.loads(r["data"]), id=r["id"], modifie=r["modifie"], auteur=r["auteur"])
+                                                         | ({"doublon": dbl[r["id"]]} if r["id"] in dbl else {}) for r in rows]})
             if methode in ("POST", "PUT"):
                 d = self.corps()
                 doc = valider_evenement(d, ctx, os.path.join(CONTENUS_DIR, t, "photos"))
