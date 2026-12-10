@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests des couches de la commune (travaux et marchés) : validation, horaires des marchés et fichiers publiés.
+"""Tests des couches de la commune (travaux, marchés, couches libres) : validation, horaires des marchés et fichiers publiés.
 
 Sans réseau : base et dossier de publication temporaires, registre des communes du dépôt (pipeline/encarts.json).
 Usage : python3 -I mairie/test_couches.py
@@ -89,6 +89,33 @@ class Marches(unittest.TestCase):
         self.assertEqual(self.horaires(mois_debut=3, mois_fin=2), "Sa 08:00-12:30")
 
 
+class CouchesLibres(unittest.TestCase):
+    def refus(self, d, morceau):
+        with self.assertRaises(S.Refus) as e:
+            S.valider_couche(d, CTX)
+        self.assertIn(morceau, str(e.exception))
+
+    def test_simple(self):
+        v = S.valider_couche({"nom": " Composteurs partagés ", "picto": "poubelle", "couleur": "#0F766E", "pratique": True}, CTX)
+        self.assertEqual(v, {"nom": "Composteurs partagés", "picto": "poubelle", "couleur": "#0f766e", "pratique": True})
+        self.assertFalse(S.valider_couche({"nom": "Bancs", "picto": "etoile", "couleur": "#0f766e", "pratique": "oui"}, CTX)["pratique"])
+
+    def test_refus(self):
+        ok = {"nom": "Bancs", "picto": "etoile", "couleur": "#0f766e"}
+        self.refus(dict(ok, nom=""), "nom")
+        self.refus(dict(ok, nom="x" * 41), "trop long")
+        self.refus(dict(ok, picto=""), "dessin")
+        self.refus(dict(ok, picto="<svg>"), "dessin")
+        self.refus(dict(ok, couleur="red"), "couleur")
+
+    def test_points(self):
+        # un point n'entre que dans une couche de sa propre commune
+        lieu = {"nom": "Composteur du square", "cat": "couche-abc123", "lat": 46.2696, "lon": 6.0985}
+        self.assertEqual(S.valider_lieu(lieu, dict(CTX, couches=[{"id": "couche-abc123"}]), "/nulle-part")["cat"], "couche-abc123")
+        with self.assertRaises(S.Refus):
+            S.valider_lieu(lieu, dict(CTX, couches=[{"id": "couche-autre"}]), "/nulle-part")
+
+
 class Publication(unittest.TestCase):
     def test_fichiers(self):
         S.init_db()
@@ -100,6 +127,9 @@ class Publication(unittest.TestCase):
             c.execute("INSERT INTO travaux VALUES (?,?,?,?,?,?)", ("t1-id", slug, json.dumps(S.valider_travaux(trav(), CTX)), "", "", "test"))
             c.execute("INSERT INTO travaux VALUES (?,?,?,?,?,?)", ("t2-id", slug, json.dumps(termine), "", "", "test"))
             c.execute("INSERT INTO marches VALUES (?,?,?,?,?,?)", ("m1-id", slug, json.dumps(S.valider_marche(marche(produits="Fruits, fromages"), CTX)), "", "", "test"))
+            c.execute("DELETE FROM couches")
+            c.execute("DELETE FROM lieux")
+            c.execute("INSERT INTO couches VALUES (?,?,?,?,?,?)", ("c1-id", slug, json.dumps({"nom": "Boîtes à livres", "picto": "livre", "couleur": "#0f766e", "pratique": False}), "", "", "test"))
         S.publier("paysdegex")
         dossier = os.path.join(os.environ["CONTENUS_DIR"], "paysdegex")
         with open(os.path.join(dossier, "travaux.json"), encoding="utf-8") as fh:
@@ -110,6 +140,11 @@ class Publication(unittest.TestCase):
             m = [x for x in json.load(fh)["ajouts"] if x.get("marche")]
         self.assertEqual(len(m), 1)
         self.assertEqual((m[0]["type"], m[0]["cat"], m[0]["horaires"], m[0]["description"]), ("Marché", "commerces", "Sa 08:00-12:30", "Fruits, fromages"))
+        with open(os.path.join(dossier, "lieux.json"), encoding="utf-8") as fh:
+            couches = json.load(fh)["couches"]
+        self.assertEqual(couches, [{"id": "couche-c1-id", "label": "Boîtes à livres", "color": "#0f766e", "picto": "livre", "pratique": False,
+                                    "couche": True, "commune": slug, "commune_nom": S.communes()[slug]["nom"]}])
+        self.assertEqual(S.contexte(slug)["couches"][0]["id"], "couche-c1-id")
 
 
 if __name__ == "__main__":
