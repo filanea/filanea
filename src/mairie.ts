@@ -14,7 +14,9 @@ type Identite = { nom?: string; couleur?: string; logo?: string; carte?: Partial
 const ACCUEIL_MAX = 200
 type Moi = { email: string; nom: string; communes: Commune[] }
 type Ligne = { code: string; nom: string; couleur: string; texte: string }
-type Contexte = { slug: string; nom: string; commune_ban: string; territoire: string; reseau: string; bbox: number[]; center: [number, number] | null; lignes: Ligne[]; arrets: string[]; categories: { id: string; label: string; color?: string }[]; couches: { id: string; label: string; color: string; picto: string; pratique: boolean }[]; evt_categories: { id: string; label: string }[]; genes: { id: string; label: string }[] }
+type Contexte = { slug: string; nom: string; commune_ban: string; territoire: string; reseau: string; bbox: number[]; center: [number, number] | null; lignes: Ligne[]; arrets: string[]; categories: { id: string; label: string; color?: string }[]; couches: { id: string; label: string; color: string; picto: string; pratique: boolean }[]; evt_categories: { id: string; label: string }[]; genes: { id: string; label: string }[]
+  /** ce que la commune a déjà fait (rubrique « Bien démarrer ») */
+  progres: { lieux: number; evenements: number; messages: number } }
 type Evenement = { id?: string; doublon?: string; titre: string; texte: string; cat: string; debut: string; fin: string; heure_debut: string; heure_fin: string; lieu: string; adresse: string; lat: number; lon: number; prix: string; lien: string; publie: boolean; modifie?: string; photo?: string; photo_credit?: string }
 type Message = { id?: string; titre: string; texte: string; debut: string; fin: string; gravite: 'info' | 'perturbation' | 'alerte'; lignes: string[]; arrets: string[]; lien: string; modifie?: string; auteur?: string }
 type Lieu = { id?: string; doublon?: string; nom: string; cat: string; lat: number; lon: number; adresse: string; horaires: string; tel: string; web: string; description?: string; photo?: string; photo_credit?: string; nouveau_jusqu?: string }
@@ -161,7 +163,9 @@ function connexion(info?: string) {
 let moi: Moi
 let commune: Commune
 let ctx: Contexte
-let onglet: 'messages' | 'lieux' | 'evenements' | 'couches' | 'parcours' | 'stats' | 'encart' | 'identite' = 'messages'
+let onglet: 'aide' | 'messages' | 'lieux' | 'evenements' | 'couches' | 'parcours' | 'stats' | 'encart' | 'identite' = 'messages'
+/** section de l'aide à montrer à l'ouverture de la rubrique (lien « Aide » d'une rubrique) */
+let aideCible = ''
 let identite: Identite = {}
 const logoUrl = (n: string) => `./contenus/${ctx.territoire}/logos/${n}`
 
@@ -187,7 +191,7 @@ async function demarrer() {
   charger()
 }
 
-let enCours = 0, affichagesMois = 0
+let enCours = 0, affichagesMois = 0, encartVu = false
 async function charger() {
   ctx = await api<Contexte>(`/communes/${commune.slug}/contexte`)
   const [m, st, id] = await Promise.all([
@@ -198,6 +202,9 @@ async function charger() {
   identite = id.identite
   enCours = m.messages.filter(x => x.debut <= auj() && x.fin >= auj()).length
   affichagesMois = st ? st.jours.reduce((a, j) => a + j.affichages, 0) : 0
+  encartVu = !!st?.historique.some(x => x.affichages > 0)
+  // tant que les premiers pas ne sont pas faits, l'espace s'ouvre sur « Bien démarrer » (sauf si la mairie l'a écarté)
+  onglet = etapes().some(e => !e.fait) && localStorage.getItem(`maillage-mairie-demarrer-${commune.slug}`) !== 'non' ? 'aide' : 'messages'
   rendre()
 }
 
@@ -208,6 +215,10 @@ function rendre() {
     ['evenements', 'Événements', 'agenda', ''], ['couches', 'Travaux et marchés', 'chantier', 'et vos couches'], ['parcours', 'Parcours', 'trace', ''],
     ['stats', 'Statistiques', 'chart', `${affichagesMois} affichage${affichagesMois > 1 ? 's' : ''} ce mois-ci`], ['encart', 'Encart', 'code', ''],
     ['identite', 'Identité', 'palette', identite.logo || identite.couleur ? '' : 'logo et couleur à ajouter']]
+  // premiers pas : en tête tant qu'il en reste, puis simple aide en fin de ligne
+  const faits = etapes().filter(e => e.fait).length
+  if (faits < 5) tabs.unshift(['aide', 'Bien démarrer', 'check', `${faits} étape${faits > 1 ? 's' : ''} sur 5`])
+  else tabs.push(['aide', 'Aide', 'info', ''])
   const n = ctx.lignes.length
   const vertical = matchMedia('(min-width: 60rem)').matches
   app.innerHTML = `
@@ -232,7 +243,7 @@ function rendre() {
   // ligne horizontale (téléphone) : la rubrique ouverte reste visible, même en bout de ligne
   if (!vertical) { const t = $<HTMLElement>('.m-tabs'), b = $<HTMLElement>(`#tab-${onglet}`); t.scrollLeft = b.offsetLeft - (t.clientWidth - b.offsetWidth) / 2 }
   const vue = $('#m-vue')
-  ;({ messages: vueMessages, lieux: vueLieux, evenements: vueEvenements, couches: vueCouches, parcours: vueDessin, stats: vueStats, encart: vueEncart, identite: vueIdentite })[onglet](vue)
+  ;({ aide: vueAide, messages: vueMessages, lieux: vueLieux, evenements: vueEvenements, couches: vueCouches, parcours: vueDessin, stats: vueStats, encart: vueEncart, identite: vueIdentite })[onglet](vue)
 }
 
 let dessin: typeof import('./mairieParcours') | null = null
@@ -279,14 +290,97 @@ function volets(vue: HTMLElement, ouvert: boolean, titre: string, actions: strin
   const avant = vue.querySelector('.m-volet-liste')
   etatListe = avant ? { y: scrollY, champs: $$<HTMLInputElement>('input[id], select[id]', avant).filter(c => c.type !== 'checkbox' && c.type !== 'radio').map(c => [c.id, c.value]) } : null
   vue.innerHTML = `<div class="m-volets">
-    <div class="m-barre"><p class="m-barre-titre">${titre}</p><div class="m-actions">${actions}</div></div>
+    <div class="m-barre"><p class="m-barre-titre">${titre}</p><div class="m-actions"><button class="m-btn small m-lien-aide" type="button" data-aide="${onglet}">${ic('info')}Aide<span class="m-sr"> : ${titre}</span></button>${actions}</div></div>
     <div class="m-volet-liste"></div>
     <dialog class="m-panneau">
       <div class="m-panneau-tete"><button class="m-btn small" type="button" data-retour>${ic('x')}Fermer</button></div>
       <div class="m-panneau-corps"></div>
       <p class="m-statut" role="status" aria-live="polite"></p>
     </dialog></div>`
+  $<HTMLButtonElement>('[data-aide]', vue).onclick = () => { if (!quitterPanneau()) return; aideCible = onglet; onglet = 'aide'; rendre() }
   return { liste: $('.m-volet-liste', vue), panneau: $('.m-panneau-corps', vue) }
+}
+
+/** Premiers pas d'une commune : ce qui rend sa carte prête à montrer aux habitants. */
+function etapes() {
+  const p = ctx.progres
+  return [
+    { k: 'identite', titre: 'Mettre la carte aux couleurs de la commune', texte: 'Logo et couleur : les habitants reconnaissent leur mairie sur la carte et dans l’encart.', fait: !!(identite.logo || identite.couleur) },
+    { k: 'lieux', titre: 'Revoir les lieux de la commune', texte: 'Corrigez un horaire, masquez un lieu fermé, ajoutez ce qui manque : ce sont les fiches les plus consultées.', fait: p.lieux > 0 },
+    { k: 'evenements', titre: 'Publier un premier événement', texte: 'Ou reprenez l’agenda du site de la mairie, sans rien ressaisir.', fait: p.evenements > 0 },
+    { k: 'messages', titre: 'Rédiger un message', texte: 'Travaux, coupure, fête : il s’affiche en tête de la carte et dans l’encart jusqu’à la date choisie.', fait: p.messages > 0 },
+    { k: 'encart', titre: 'Installer l’encart sur le site de la commune', texte: 'Prochains départs, agenda et messages sur votre site. L’étape est cochée dès ses premiers affichages.', fait: encartVu },
+  ] as const
+}
+
+/** Questions fréquentes, par rubrique (même clé que la rubrique : son lien « Aide » y mène). */
+const AIDE: [string, string, [string, string][]][] = [
+  ['messages', 'Messages', [
+    ['Publier un message', '« Nouveau message », puis un titre, un texte et les dates. Il s’affiche dans la minute sur la carte et dans l’encart, et disparaît seul après la date de fin.'],
+    ['Information, perturbation ou alerte ?', 'Information : la vie de la commune. Perturbation : un arrêt ou une ligne touchés (ciblez-les, le message s’affiche sur leurs fiches). Alerte : vigilance météo, coupure d’eau, consigne de sécurité ; elle passe en tête de chaque rubrique, 31 jours au plus.'],
+  ]],
+  ['lieux', 'Lieux utiles', [
+    ['D’où viennent les lieux ?', 'D’OpenStreetMap et des annuaires publics (Service-Public.fr, éducation, santé), mis à jour automatiquement. Vous n’avez rien à saisir pour qu’ils apparaissent.'],
+    ['Corriger, masquer ou ajouter un lieu', '« Modifier » corrige la fiche (nom, position, horaires, téléphone, site, photo) ; votre correction est gardée à chaque mise à jour. « Masquer » retire un lieu fermé ou sans intérêt. « Ajouter un lieu » crée ce qui manque.'],
+    ['« Une correction ne s’applique plus »', 'Le lieu d’origine a été renommé, déplacé ou fermé dans la source. S’il existe encore sous un autre nom, corrigez-le de nouveau ; sinon, ajoutez-le comme lieu de la mairie.'],
+    ['Proposer une correction à OpenStreetMap', 'Dans « Vos corrections et OpenStreetMap », relisez le texte de la note puis envoyez-la : des contributeurs bénévoles la vérifient et corrigent la carte, pour toutes les applications qui s’en servent. La description et la photo ne partent jamais.'],
+  ]],
+  ['evenements', 'Événements', [
+    ['Publier un événement', '« Nouvel événement » : titre, date, lieu (choisi dans la liste ou par son adresse). « Enregistrer en brouillon » le garde pour plus tard. Il apparaît dans l’agenda de la carte, l’encart et le calendrier de la commune.'],
+    ['Reprendre l’agenda du site de la mairie', 'Indiquez l’adresse de l’agenda de votre site (rubrique Événements) : ses événements sont repris chaque jour, sans ressaisie.'],
+    ['Événements repris des offices de tourisme', 'Ils apparaissent seuls. Vous pouvez en masquer un, en mettre un en avant ou signaler une erreur à sa source.'],
+    ['« Déjà publié par la mairie de… »', 'Une commune voisine a publié le même événement : la carte n’en montre qu’un exemplaire. Le vôtre reste dans votre agenda et votre encart.'],
+  ]],
+  ['couches', 'Travaux, marchés et couches', [
+    ['Signaler des travaux', 'Indiquez la gêne (route barrée, circulation alternée…), les dates et l’endroit. Ils disparaissent seuls à la fin du chantier.'],
+    ['Ajouter un marché', 'Jours, horaires et saison éventuelle : le marché a sa fiche, avec « ouvert » ou « fermé » selon le jour et l’heure.'],
+    ['Créer une couche', 'Boîtes à livres, bancs, fontaines… : donnez-lui un nom, un dessin et une couleur, puis ajoutez ses points. Chacun a sa fiche et son « Y aller ».'],
+  ]],
+  ['parcours', 'Parcours', [
+    ['Dessiner une balade', 'Cliquez les étapes sur la carte : le tracé suit les chemins. Longueur et dénivelé sont calculés ; ajoutez un texte et des photos, puis publiez.'],
+  ]],
+  ['encart', 'Encart et site de la commune', [
+    ['Installer l’encart', 'Rubrique Encart : choisissez ce qu’il montre et copiez le code dans une page de votre site. Pour un site WordPress, demandez-nous l’extension Filanea : aucun code à copier.'],
+    ['Suivre sa consultation', 'La rubrique Statistiques compte les affichages de l’encart et les clics vers la carte, sans suivre les habitants.'],
+  ]],
+  ['identite', 'Identité', [
+    ['Logo et couleur', 'Envoyez votre logo et choisissez la couleur de la commune : ils habillent la carte et l’encart. Vous pouvez aussi écrire un message d’accueil et choisir la carte affichée par défaut.'],
+  ]],
+  ['compte', 'Compte et connexion', [
+    ['Se connecter', 'Pas de mot de passe : saisissez votre adresse, un lien valable 15 minutes vous est envoyé. La connexion dure ensuite 30 jours sur cet appareil.'],
+    ['Donner l’accès à un collègue', `Écrivez-nous à ${BRAND.contact} avec son adresse e-mail : nous ouvrons son accès.`],
+    ['Photos et droits', 'N’envoyez que des photos dont la commune a les droits. Si une personne est reconnaissable, il faut son accord : la case à cocher au moment de l’envoi le rappelle.'],
+  ]],
+]
+
+async function vueAide(vue: HTMLElement) {
+  // état à jour (un message vient d'être publié, un lieu corrigé…) : la ligne des rubriques suit
+  const avant = etapes().filter(x => x.fait).length
+  ctx.progres = (await api<Contexte>(`/communes/${commune.slug}/contexte`)).progres
+  if (etapes().filter(x => x.fait).length !== avant) return rendre()
+  const e = etapes(), faits = e.filter(x => x.fait).length, cle = `maillage-mairie-demarrer-${commune.slug}`
+  vue.innerHTML = `<div class="m-aide">
+    <section class="m-card" aria-labelledby="t-demarrer">
+      <h2 id="t-demarrer">Bien démarrer</h2>
+      <p class="m-small m-muted">${faits === 5 ? 'Les cinq étapes sont faites : votre carte est prête à montrer aux habitants.' : `Cinq étapes pour une carte prête à montrer aux habitants. ${faits ? `<strong>${faits} sur 5</strong> ${faits > 1 ? 'sont faites' : 'est faite'}.` : 'Commencez par celle que vous voulez.'}`}</p>
+      <progress class="m-progres" max="5" value="${faits}" aria-label="Étapes faites">${faits} sur 5</progress>
+      <ol class="m-etapes">${e.map((x, i) => `<li class="${x.fait ? 'fait' : ''}"><span class="m-etape-num" aria-hidden="true">${x.fait ? ic('check') : i + 1}</span>
+        <div class="t"><strong>${x.titre}</strong><span class="m-sr">${x.fait ? ' (fait)' : ' (à faire)'}</span><span class="m-small m-muted">${x.texte}</span></div>
+        <button class="m-btn small${x.fait ? '' : ' primary'}" type="button" data-aller="${x.k}">${x.fait ? 'Revoir' : 'Commencer'}<span class="m-sr"> : ${x.titre}</span></button></li>`).join('')}</ol>
+      ${faits < 5 ? `<label class="m-check"><input type="checkbox" id="m-demarrer-non"${localStorage.getItem(cle) === 'non' ? ' checked' : ''} /> Ouvrir l’espace sur les messages plutôt que sur cette page</label>` : ''}
+    </section>
+    <section aria-labelledby="t-faq">
+      <h2 id="t-faq">Questions fréquentes</h2>
+      ${AIDE.map(([k, titre, qs]) => `<div class="m-card m-faq"><h3 id="aide-${k}" tabindex="-1">${titre}</h3>
+        ${qs.map(([q, r]) => `<details${aideCible === k ? ' open' : ''}><summary>${q}</summary><p>${esc(r)}</p></details>`).join('')}</div>`).join('')}
+    </section>
+    <p class="m-small m-muted">Une question sans réponse ? Écrivez à <a href="mailto:${esc(BRAND.contact)}?subject=${encodeURIComponent('Espace mairie : question')}">${esc(BRAND.contact)}</a>.</p>
+  </div>`
+  $$<HTMLButtonElement>('[data-aller]', vue).forEach(b => (b.onclick = () => { onglet = b.dataset.aller as typeof onglet; rendre(); $<HTMLButtonElement>(`#tab-${onglet}`).focus() }))
+  const non = $<HTMLInputElement>('#m-demarrer-non', vue)
+  if (non) non.onchange = () => (non.checked ? localStorage.setItem(cle, 'non') : localStorage.removeItem(cle))
+  // ouverte depuis le lien « Aide » d'une rubrique : ses questions, dépliées
+  if (aideCible) { const h = $<HTMLElement>(`#aide-${aideCible}`, vue); aideCible = ''; h?.scrollIntoView({ block: 'start' }); h?.focus({ preventScroll: true }) }
 }
 
 /** À appeler une fois les deux volets remplis : titre du panneau, retour à la liste, focus. */
