@@ -1176,6 +1176,18 @@ def contexte(slug):
             "genes": [{"id": k, "label": v} for k, v in GENES.items()]}
 
 
+def progres(slug):
+    """Premiers pas de la commune dans l'espace mairie (rubrique « Bien démarrer ») : ce qu'elle a déjà fait."""
+    with db() as c:
+        n = lambda q: c.execute(q, {"s": slug}).fetchone()[0]  # noqa: E731
+        return {"lieux": n("SELECT (SELECT COUNT(*) FROM lieux WHERE commune=:s) + (SELECT COUNT(*) FROM corrections WHERE commune=:s)"
+                           " + (SELECT COUNT(*) FROM masques WHERE commune=:s)"),
+                # événement publié, ou agenda du site de la mairie repris
+                "evenements": n("SELECT (SELECT COUNT(*) FROM evenements WHERE commune=:s AND json_extract(data,'$.publie'))"
+                                " + (SELECT COUNT(*) FROM sources_agenda WHERE commune=:s)"),
+                "messages": n("SELECT COUNT(*) FROM messages WHERE commune=:s")}
+
+
 def cle_lieu(nom, lat, lon):
     return f"{nom}|{lat:.5f}|{lon:.5f}"
 
@@ -1588,7 +1600,7 @@ class Handler(BaseHTTPRequestHandler):
         now = dt.datetime.now(PARIS).isoformat(timespec="seconds")
         if quoi == "contexte" and methode == "GET":
             out = {k: v for k, v in ctx.items() if k not in ("lignes_codes", "arrets_noms", "osm")}
-            return self.envoyer(200, out)
+            return self.envoyer(200, out | {"progres": progres(slug)})
         if quoi == "stats" and methode == "GET":
             mois = (query.get("mois") or [f"{today():%Y-%m}"])[0]
             return self.envoyer(200, stats(slug, mois))
