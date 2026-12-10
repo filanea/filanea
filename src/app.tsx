@@ -573,7 +573,8 @@ function Sheet({ snap, setSnap, onHeight, desktop, rubrique, scrollKey, children
   const [dragH, setDragH] = useState<number | null>(null)
   const vh = typeof window !== 'undefined' ? window.innerHeight : 800
   const tabbar = 64
-  const heights: Record<Snap, number> = { peek: 0.3 * vh, half: 0.56 * vh, full: vh - tabbar - 56 }
+  // replié : la poignée et le titre de l'écran seulement, pour laisser presque toute la place à la carte
+  const heights: Record<Snap, number> = { peek: 118, half: 0.5 * vh, full: vh - tabbar - 56 }
   const h = dragH ?? heights[snap]
   useEffect(() => { onHeight(desktop ? 0 : h + tabbar) }, [h, desktop])
   useEffect(() => { scroller.current?.scrollTo({ top: 0 }) }, [scrollKey])
@@ -588,13 +589,14 @@ function Sheet({ snap, setSnap, onHeight, desktop, rubrique, scrollKey, children
     const best = (Object.keys(heights) as Snap[]).sort((a, b) => Math.abs(heights[a] - cur) - Math.abs(heights[b] - cur))[0]
     setSnap(best)
   }
-  const cycle = () => setSnap(snap === 'peek' ? 'half' : snap === 'half' ? 'full' : 'half')
+  // moitié → plein écran → replié → moitié : chaque hauteur est atteignable sans glisser (clavier, lecteur d'écran)
+  const cycle = () => setSnap(snap === 'peek' ? 'half' : snap === 'half' ? 'full' : 'peek')
 
   return (
     <div ref={ref} class={`sheet${dragH != null ? ' dragging' : ''}`} data-r={rubrique} style={desktop ? undefined : { height: `${h}px` }}>
       {!desktop && (
         <div class="handle" onPointerDown={down as any} onPointerMove={move as any} onPointerUp={up} onPointerCancel={up}>
-          <button class="handle-bar" onClick={cycle} aria-label={snap === 'full' ? 'Réduire le panneau' : 'Agrandir le panneau'} />
+          <button class="handle-bar" onClick={cycle} aria-label={snap === 'full' ? 'Replier le panneau' : 'Agrandir le panneau'} />
         </div>
       )}
       <main class="sheet-scroll" id="contenu" tabIndex={-1} ref={scroller as any}>{children}</main>
