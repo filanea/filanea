@@ -1600,7 +1600,8 @@ class Handler(BaseHTTPRequestHandler):
         now = dt.datetime.now(PARIS).isoformat(timespec="seconds")
         if quoi == "contexte" and methode == "GET":
             out = {k: v for k, v in ctx.items() if k not in ("lignes_codes", "arrets_noms", "osm")}
-            return self.envoyer(200, out | {"progres": progres(slug)})
+            # osm_envoi : proposition des corrections à OpenStreetMap ouverte sur ce serveur
+            return self.envoyer(200, out | {"progres": progres(slug), "osm_envoi": bool(OSM_API)})
         if quoi == "stats" and methode == "GET":
             mois = (query.get("mois") or [f"{today():%Y-%m}"])[0]
             return self.envoyer(200, stats(slug, mois))
