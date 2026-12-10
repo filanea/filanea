@@ -42,6 +42,7 @@ import sys
 import threading
 import time
 import unicodedata
+import urllib.error
 import urllib.parse
 import urllib.request
 from email.message import EmailMessage
@@ -62,6 +63,10 @@ SMTP_PORT = int(os.environ.get("SMTP_PORT", "1025"))
 BRAND_FILE = os.environ.get("BRAND_FILE", os.path.join(HERE, "..", "brand.json"))
 PORT = int(os.environ.get("PORT", "8090"))
 APPLI_PUBLIQUE = os.environ.get("APPLI_PUBLIQUE") == "1"
+# notes OpenStreetMap (étape M6) : adresse de l'API (vide = envoi désactivé, par exemple en développement) ;
+# jeton OAuth 2 facultatif du compte Filanea (sans lui, les notes sont anonymes)
+OSM_API = os.environ.get("OSM_API", "").rstrip("/")
+OSM_JETON = os.environ.get("OSM_JETON", "")
 
 PARIS = ZoneInfo("Europe/Paris")
 JETON_MIN = 15
@@ -115,6 +120,8 @@ def init_db():
           CREATE TABLE IF NOT EXISTS journal (ts TEXT, email TEXT, action TEXT, details TEXT);
           CREATE TABLE IF NOT EXISTS identites (commune TEXT PRIMARY KEY, data TEXT, modifie TEXT, auteur TEXT);
           CREATE TABLE IF NOT EXISTS sources_agenda (commune TEXT PRIMARY KEY, url TEXT, modifie TEXT, auteur TEXT);
+          CREATE TABLE IF NOT EXISTS notes_osm (note INTEGER PRIMARY KEY, commune TEXT, cle TEXT, texte TEXT, envoye TEXT, auteur TEXT,
+                                                statut TEXT, ferme TEXT, verifie TEXT);
         """)
 
 
@@ -1154,7 +1161,9 @@ def contexte(slug):
     osm = [{"cle": cle_lieu((p[6] if len(p) > 6 else {}).get("n") or p[0], p[4], p[5]), "nom": p[0], "cat": p[1], "type": p[2], "lat": p[4], "lon": p[5],
             "horaires": (p[6] if len(p) > 6 else {}).get("h", ""), "tel": (p[6] if len(p) > 6 else {}).get("t", ""), "web": (p[6] if len(p) > 6 else {}).get("w", ""),
             # couches pratiques : emplacement, places, prises… (distingue « Défibrillateur » de « Défibrillateur »)
-            "details": (p[6] if len(p) > 6 else {}).get("d", [])}
+            "details": (p[6] if len(p) > 6 else {}).get("d", []),
+            # élément OpenStreetMap d'origine (« node/123 ») ; absent pour un lieu repris des seuls annuaires publics
+            "ref": (p[6] if len(p) > 6 else {}).get("o", "")}
            for p in pois.get("pois", []) if p[3] == (e.get("commune_osm") or e["nom"])]
     with db() as c:
         couches = [categorie_couche(dict(json.loads(r["data"]), id=r["id"])) for r in c.execute("SELECT * FROM couches WHERE commune=? ORDER BY json_extract(data,'$.nom')", (slug,))]
@@ -1169,6 +1178,96 @@ def contexte(slug):
 
 def cle_lieu(nom, lat, lon):
     return f"{nom}|{lat:.5f}|{lon:.5f}"
+
+
+# ------------------------------------------------------------------ retour vers OpenStreetMap (étape M6, ADR-032)
+# Les corrections des mairies sont proposées en notes OpenStreetMap : des contributeurs bénévoles les vérifient et
+# corrigent la carte. Seuls le nom, la catégorie, la position, les horaires, le téléphone et le site partent ; la
+# description et la photo restent à la mairie.
+
+NOTE_MAX = 2000
+
+
+def lien_osm(lat, lon):
+    return f"https://www.openstreetmap.org/?mlat={lat:.6f}&mlon={lon:.6f}#map=19/{lat:.6f}/{lon:.6f}"
+
+
+def texte_note(p, corr, nom_commune, categories):
+    """Texte de la note pour un lieu corrigé ; vide quand rien ne concerne OpenStreetMap (description ou photo seules)."""
+    label = lambda c: next((x["label"] for x in categories if x["id"] == c), c)  # noqa: E731
+    cite = lambda v: f"« {v} »" if v else "(rien)"  # noqa: E731
+    lignes = []
+    if "nom" in corr:
+        lignes.append(f"- Nom : {cite(p['nom'])} → {cite(corr['nom'])}")
+    if "cat" in corr:
+        lignes.append(f"- Type de lieu selon la mairie : {label(corr['cat'])} (au lieu de : {label(p['cat'])})")
+    if "lat" in corr or "lon" in corr:
+        lat, lon = corr.get("lat", p["lat"]), corr.get("lon", p["lon"])
+        lignes.append(f"- Position : à déplacer d'environ {round(metres((p['lon'], p['lat']), (lon, lat)))} m, ici : {lien_osm(lat, lon)}")
+    for k, nom in (("horaires", "Horaires"), ("tel", "Téléphone"), ("web", "Site")):
+        if k in corr:
+            lignes.append(f"- {nom} : {cite(p.get(k, ''))} → {cite(corr[k])}")
+    if not lignes:
+        return ""
+    # sans élément d'origine (lieu repris d'un annuaire public, ou données d'avant l'ajout de l'élément) : sa position
+    lieu = f"https://www.openstreetmap.org/{p['ref']}" if p.get("ref") else f"ici : {lien_osm(p['lat'], p['lon'])}"
+    return (f"Proposition de la mairie {de_commune(nom_commune)}, transmise par Filanea (filanea.fr). À vérifier avant de modifier la carte.\n"
+            f"Lieu : « {p['nom']} », {lieu}\n" + "\n".join(lignes) + "\n"
+            "Ces informations viennent de la mairie ; elles n'ont pas été vérifiées sur place.")[:NOTE_MAX]
+
+
+def osm_requete(chemin, donnees=None):
+    """Appel à l'API OpenStreetMap (formulaire en POST, lecture en GET) ; réponse GeoJSON."""
+    entetes = {"User-Agent": "Filanea espace mairie (filanea.fr)"}
+    if OSM_JETON and donnees is not None:
+        entetes["Authorization"] = f"Bearer {OSM_JETON}"
+    corps = urllib.parse.urlencode(donnees).encode() if donnees is not None else None
+    req = urllib.request.Request(f"{OSM_API}/api/0.6/{chemin}", data=corps, headers=entetes, method="POST" if corps else "GET")
+    with urllib.request.urlopen(req, timeout=15) as rep:
+        return json.loads(rep.read(500_000))
+
+
+def envoyer_note(lat, lon, texte_):
+    """Crée la note ; renvoie son numéro."""
+    if not OSM_API:
+        raise Refus(503, "l'envoi vers OpenStreetMap n'est pas activé sur ce serveur")
+    try:
+        r = osm_requete("notes.json", {"lat": f"{lat:.6f}", "lon": f"{lon:.6f}", "text": texte_})
+        return int(r["properties"]["id"])
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        log("note OpenStreetMap impossible", repr(e))
+        raise Refus(502, "OpenStreetMap ne répond pas, réessayez plus tard")
+
+
+def suivre_notes(n=50):
+    """Met à jour l'état des notes encore ouvertes (vérifiées au plus une fois toutes les 6 heures)."""
+    if not OSM_API:
+        return
+    limite = (dt.datetime.now(PARIS) - dt.timedelta(hours=6)).isoformat(timespec="seconds")
+    with db() as c:
+        notes = [r["note"] for r in c.execute("SELECT note FROM notes_osm WHERE statut='open' AND (verifie IS NULL OR verifie < ?) ORDER BY verifie LIMIT ?", (limite, n))]
+    for note in notes:
+        maintenant = dt.datetime.now(PARIS).isoformat(timespec="seconds")
+        try:
+            pr = osm_requete(f"notes/{note}.json")["properties"]
+            statut, ferme = pr.get("status", "open"), (pr.get("closed_at") or "")[:10]
+        except urllib.error.HTTPError as e:
+            # note masquée par la modération : l'API répond 410
+            if e.code not in (404, 410):
+                continue
+            statut, ferme = "hidden", ""
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            log("suivi des notes OpenStreetMap", repr(e))
+            return
+        with db() as c:
+            c.execute("UPDATE notes_osm SET statut=?, ferme=?, verifie=? WHERE note=?", (statut, ferme, maintenant, note))
+
+
+def notes_commune(slug):
+    """Dernière note envoyée pour chaque lieu corrigé de la commune, par clé du lieu."""
+    with db() as c:
+        rows = c.execute("SELECT * FROM notes_osm WHERE commune=? ORDER BY envoye", (slug,)).fetchall()
+    return {r["cle"]: {"note": r["note"], "envoye": r["envoye"][:10], "statut": r["statut"], "ferme": r["ferme"] or "", "texte": r["texte"]} for r in rows}
 
 
 # ------------------------------------------------------------------ statistiques (usage.log)
@@ -1332,7 +1431,7 @@ def limiter(cle, n, secondes):
 
 # ------------------------------------------------------------------ HTTP
 
-ROUTES = re.compile(r"^/api/mairie/communes/([a-z0-9-]+)/(contexte|messages|lieux|masques|corrections|photos|stats|parcours|trace|evenements|imports|signalements|identite|logo|travaux|marches|couches|agenda-site)(?:/([A-Za-z0-9_-]{6,40}))?$")
+ROUTES = re.compile(r"^/api/mairie/communes/([a-z0-9-]+)/(contexte|messages|lieux|masques|corrections|photos|stats|parcours|trace|evenements|imports|signalements|identite|logo|travaux|marches|couches|agenda-site|osm)(?:/([A-Za-z0-9_-]{6,40}))?$")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1525,6 +1624,13 @@ class Handler(BaseHTTPRequestHandler):
                     masques = {r["cle"] for r in c.execute("SELECT cle FROM masques WHERE commune=?", (slug,))}
                     corr = {r["cle"]: dict(json.loads(r["data"]), modifie=r["modifie"]) for r in c.execute("SELECT * FROM corrections WHERE commune=?", (slug,))}
                 osm = [dict(p, masque=p["cle"] in masques, correction=corr.get(p["cle"])) for p in ctx["osm"]]
+                # corrections à proposer à OpenStreetMap : texte de la note, dernière note envoyée et son état
+                notes = notes_commune(slug)
+                for p in osm:
+                    if p["correction"] and (txt := texte_note(p, p["correction"], ctx["nom"], ctx["categories"])):
+                        p["note_texte"] = txt
+                    if n_ := notes.get(p["cle"]):
+                        p["note"] = {k: v for k, v in n_.items() if k != "texte"} | {"a_jour": n_["texte"] == p.get("note_texte")}
                 # corrections dont le lieu d'origine a disparu des données (fermé, renommé ou déplacé dans OpenStreetMap)
                 connus = {p["cle"] for p in ctx["osm"]}
                 orphelines = [dict(v, cle=k) for k, v in corr.items() if k not in connus]
@@ -1647,6 +1753,25 @@ class Handler(BaseHTTPRequestHandler):
                 journal(c, a["email"], f"{typ} repris : erreur signalée", f"{slug} {ident_}")
             envoyer_signalement(ctx["nom"], a["email"], typ, x, msg_)
             return self.envoyer(200, {"ok": True})
+        if quoi == "osm" and methode == "POST":
+            # proposer la correction d'un lieu à OpenStreetMap (note publique, relue par des contributeurs)
+            cle = texte(self.corps(), "cle", 200)
+            p = next((p for p in ctx["osm"] if p["cle"] == cle), None)
+            with db() as c:
+                r = c.execute("SELECT data FROM corrections WHERE commune=? AND cle=?", (slug, cle)).fetchone()
+            if not p or not r:
+                raise Refus(400, "aucune correction pour ce lieu")
+            txt = texte_note(p, json.loads(r["data"]), ctx["nom"], ctx["categories"])
+            if not txt:
+                raise Refus(400, "rien à proposer : la description et la photo restent à la mairie")
+            if (n_ := notes_commune(slug).get(cle)) and n_["texte"] == txt and n_["statut"] == "open":
+                raise Refus(409, "cette correction est déjà proposée et attend d'être vérifiée")
+            limiter("osm:" + slug, 30, 86400)
+            note = envoyer_note(p["lat"], p["lon"], txt)
+            with LOCK, db() as c:
+                c.execute("INSERT OR REPLACE INTO notes_osm VALUES (?,?,?,?,?,?,?,?,?)", (note, slug, cle, txt, now, a["email"], "open", "", now))
+                journal(c, a["email"], "lieu OSM : note envoyée", f"{slug} {cle} note {note}")
+            return self.envoyer(200, {"note": note})
         if quoi == "corrections" and methode == "POST":
             d = self.corps()
             cle = texte(d, "cle", 200)
@@ -1817,6 +1942,7 @@ def main():
             time.sleep(3600)
             try:
                 publier_tout()
+                suivre_notes()
             except Exception as e:
                 log("nettoyage", repr(e))
     threading.Thread(target=nettoyage, daemon=True).start()
