@@ -272,7 +272,7 @@ export interface PoiCategory { id: string; label: string; color: string; pratiqu
 export interface Poi {
   i: number; name: string; cat: string; type: string; commune: string; lat: number; lon: number
   hours?: string; phone?: string; web?: string; access?: 'yes' | 'limited' | 'no'
-  /** annuaire public qui a fourni ou complété la fiche ('sp' Service-Public.fr, 'edu' éducation, 'finess' santé) */
+  /** annuaire public qui a fourni ou complété la fiche ('sp' Service-Public.fr, 'edu' éducation, 'finess' santé, 'ademe' déchèteries, 'dt' offices de tourisme) */
   src?: string
   /** fiche complétée ou corrigée par la mairie (espace mairie) : nom de la commune, description, photo et son crédit */
   mairie?: string; desc?: string; photo?: string; photoCredit?: string
@@ -286,7 +286,10 @@ export interface Poi {
 /** Lieu encore « nouveau » ce jour-là. */
 export const estNouveau = (p: Poi, today: string) => !!p.nouveau && p.nouveau >= today
 /** Nom affiché de chaque annuaire public (pipeline/lieux_publics.py). */
-export const POI_SOURCES: Record<string, string> = { sp: 'Service-Public.fr', edu: 'Annuaire de l’éducation', finess: 'FINESS (ministère de la Santé)' }
+export const POI_SOURCES: Record<string, string> = {
+  sp: 'Service-Public.fr', edu: 'Annuaire de l’éducation', finess: 'FINESS (ministère de la Santé)',
+  ademe: 'annuaire des déchèteries de l’ADEME', dt: 'DATAtourisme',
+}
 export interface Pois { source: string; categories: PoiCategory[]; pois: Poi[] }
 
 export async function loadPois(): Promise<Pois | null> {

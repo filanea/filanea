@@ -5,10 +5,13 @@ Sources, interrogées par code INSEE des communes desservies :
   - annuaire de l'administration (Service-Public.fr, DILA) : mairies, CCAS, gendarmerie, France Services, CAF…
     avec adresse, horaires, téléphone et site ;
   - annuaire de l'éducation (ministère de l'Éducation nationale) : écoles, collèges, lycées ;
-  - FINESS (ministère de la Santé, via Opendatasoft) : hôpitaux, centres et maisons de santé, EHPAD, pharmacies.
+  - FINESS (ministère de la Santé, via Opendatasoft) : hôpitaux, centres et maisons de santé, EHPAD, pharmacies ;
+  - annuaire des déchèteries SINOE (ADEME) : téléphone, adresse, collectivité gestionnaire ;
+  - DATAtourisme (ADN Tourisme) : offices de tourisme et bureaux d'accueil.
 Chaque lieu : (nom, catégorie, type affiché, lat, lon, extra, source). Une source injoignable est ignorée
 (cache récent sinon) : les lieux ne bloquent jamais la mise à jour des horaires.
 """
+import csv
 import json
 import math
 import os
@@ -17,6 +20,7 @@ import shutil
 import subprocess
 import sys
 import time
+import unicodedata
 import urllib.parse
 import urllib.request
 
@@ -25,7 +29,17 @@ SOURCES = {
     "sp": "Service-Public.fr (DILA, Licence Ouverte)",
     "edu": "Annuaire de l'éducation (Licence Ouverte)",
     "finess": "FINESS, ministère de la Santé (Licence Ouverte)",
+    "ademe": "Annuaire des déchèteries SINOE (ADEME, Licence Ouverte)",
+    "dt": "DATAtourisme (ADN Tourisme, Licence Ouverte)",
 }
+# DATAtourisme : export régional (lieux, dont les offices de tourisme) ; code de région INSEE → suffixe du fichier
+DATATOURISME = "https://www.data.gouv.fr/api/1/datasets/5b598be088ee387c0c353714/"
+REGIONS_DT = {"84": "ara", "27": "bfc", "53": "bre", "24": "cvl", "94": "cor", "44": "gde", "32": "hdf", "11": "idf", "28": "nor",
+              "75": "naq", "76": "occ", "52": "pdl", "93": "pac", "01": "glp", "02": "mtq", "03": "guf", "04": "reu", "06": "myt"}
+# Annuaire des déchèteries de l'ADEME : une ligne par déchèterie et par année d'enquête
+SINOE = "https://data.ademe.fr/data-fair/api/v1/datasets/sinoe-(r)-annuaire-des-decheteries-dma/lines"
+# gestionnaire affiché seulement s'il s'agit d'une collectivité (pas de l'entreprise qui exploite le site)
+COLLECTIVITES = ("communauté", "syndicat", "commune", "métropole", "sivom", "sictom", "smictom", "sirctom", "sivu", "département")
 
 # type de service de l'annuaire → (catégorie, type affiché) ; les autres types sont ignorés
 ANNUAIRE = {
@@ -90,6 +104,20 @@ def telecharge(url):
             raise
         out = subprocess.run(["curl", "-fsS", "--retry", "3", "-A", "filanea-pipeline/0.1", url], capture_output=True, check=True, timeout=180).stdout
         return json.loads(out)
+
+
+def telecharge_fichier(url, path):
+    """Gros fichier écrit sur disque (sans le garder en mémoire), avec le même repli sur curl que telecharge()."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "filanea-pipeline/0.1"}), timeout=300) as r, \
+                open(path + ".part", "wb") as fh:
+            shutil.copyfileobj(r, fh)
+    except Exception as e:
+        if "CERTIFICATE_VERIFY_FAILED" not in str(e) or not shutil.which("curl"):
+            raise
+        subprocess.run(["curl", "-fsS", "--retry", "3", "-A", "filanea-pipeline/0.1", "-o", path + ".part", url], check=True, timeout=900)
+    os.replace(path + ".part", path)
 
 
 def en_cache(path, charger, jours=CACHE_DAYS):
@@ -274,6 +302,104 @@ def finess(codes, cache, tenant):
     return out
 
 
+# abréviations des adresses de l'annuaire SINOE (« Che Du moulin des ponts », « Rte De cessy », « Zi Le flacher »)
+VOIES = {"che": "chemin", "rte": "route", "av": "avenue", "ave": "avenue", "bd": "boulevard", "imp": "impasse", "pl": "place",
+         "all": "allée", "sq": "square", "qu": "quai", "lot": "lotissement", "zi": "ZI", "za": "ZA", "zac": "ZAC", "zae": "ZAE"}
+
+
+def adresse(s):
+    """Adresse de l'annuaire SINOE remise en forme : « Che Du moulin des ponts » → « Chemin du Moulin des Ponts »."""
+    mots = [VOIES.get(m.lower().rstrip("."), m) for m in str(s).split()]
+    # élision perdue : « Rte D armenson » → « Route d'Armenson »
+    t = titre(re.sub(r"\b([dDlL]) (?=\w)", lambda m: m.group(1).lower() + "'", " ".join(mots)))
+    return re.sub(r"\b(Zi|Za|Zac|Zae)\b", lambda m: m.group(0).upper(), t)[:120]
+
+
+def decheteries(codes, cache, tenant):
+    """Déchèteries de l'annuaire SINOE (ADEME) : téléphone, adresse et collectivité gestionnaire. Seules comptent celles
+    présentes dans l'une des deux dernières enquêtes (les autres ont fermé ou changé de code)."""
+    def charger():
+        rows = []
+        for i in range(0, len(codes), 40):
+            q = urllib.parse.urlencode({"C_COMM_in": ",".join(sorted(codes)[i:i + 40]), "size": 2000,
+                                        "select": "C_SERVICE,ANNEE,L_VILLE_SITE,N_ACTEUR,L_TYP_ACTEUR,TEL_SERVICE,AD1_SITE,GPS_LAT,GPS_LONG"})
+            rows += telecharge(f"{SINOE}?{q}")["results"]
+        return rows
+    rows = en_cache(os.path.join(cache, f"decheteries-{tenant}.json"), charger)
+    derniere = {}
+    for r in rows:
+        if r.get("C_SERVICE") is not None and r.get("ANNEE") and (r["C_SERVICE"] not in derniere or r["ANNEE"] > derniere[r["C_SERVICE"]]["ANNEE"]):
+            derniere[r["C_SERVICE"]] = r
+    recente = max((r["ANNEE"] for r in derniere.values()), default=0) - 1
+    out = []
+    for r in derniere.values():
+        if r["ANNEE"] < recente or r.get("GPS_LAT") is None or r.get("GPS_LONG") is None:
+            continue
+        extra, d = {}, []
+        if r.get("TEL_SERVICE"):
+            extra["t"] = str(r["TEL_SERVICE"])[:40]
+        if r.get("AD1_SITE"):
+            d.append(adresse(r["AD1_SITE"]))
+        gest = (r.get("N_ACTEUR") or "").strip()
+        if gest and any(m in f"{gest} {r.get('L_TYP_ACTEUR') or ''}".lower() for m in COLLECTIVITES):
+            d.append(f"Gestion : {gest[:120]}")
+        if d:
+            extra["d"] = d
+        ville = (r.get("L_VILLE_SITE") or "").rstrip("*").strip()
+        out.append(("Déchèterie", "dechets", "Déchetterie", float(r["GPS_LAT"]), float(r["GPS_LONG"]), extra, "ademe", ville))
+    return out
+
+
+def sans_accent(s):
+    return "".join(c for c in unicodedata.normalize("NFD", s) if unicodedata.category(c) != "Mn").lower()
+
+
+def offices_tourisme(codes, cache, tenant):
+    """Offices de tourisme et leurs bureaux d'accueil (DATAtourisme, classe LocalTouristOffice : pas les agences de voyage),
+    rattachés aux communes desservies par leur code postal et le nom de leur commune."""
+    def charger():
+        deps = en_cache(os.path.join(cache, "geo-departements.json"),
+                        lambda: telecharge("https://geo.api.gouv.fr/departements?fields=code,codeRegion"), jours=180)
+        region = {d["code"]: d["codeRegion"] for d in deps}
+        regions = sorted({REGIONS_DT[region[c[:3] if c.startswith("97") else c[:2]]] for c in codes
+                          if region.get(c[:3] if c.startswith("97") else c[:2]) in REGIONS_DT})
+        ressources = {r["title"]: r["url"] for r in telecharge(DATATOURISME)["resources"]}
+        # commune desservie : (nom sans accent, département) ; le code postal donne le département (20 = Corse)
+        cles = {(sans_accent(nom), code[:2] if not code.startswith("2") or code[:2] in ("21", "22", "23", "24", "25", "26", "27", "28", "29") else "20")
+                for code, nom in codes.items()}
+        lieux = []
+        csv.field_size_limit(10 ** 8)
+        for reg in regions:
+            fichier = os.path.join(cache, f"datatourisme-{reg}.csv")
+            telecharge_fichier(ressources[f"datatourisme-reg-{reg}.csv"], fichier)
+            try:
+                with open(fichier, encoding="utf-8", newline="") as fh:
+                    for r in csv.DictReader(fh):
+                        if "#LocalTouristOffice" not in (r.get("Categories_de_POI") or ""):
+                            continue
+                        cp, _, ville = (r.get("Code_postal_et_commune") or "").partition("#")
+                        if (sans_accent(ville), cp[:2]) not in cles:
+                            continue
+                        web = next((c for c in re.split(r"#|<>", r.get("Contacts_du_POI") or "") if c.startswith(("http://", "https://"))), "")
+                        lieux.append({"nom": r["Nom_du_POI"].strip(), "lat": r["Latitude"], "lon": r["Longitude"], "ville": ville,
+                                      "adresse": (r.get("Adresse_postale") or "").strip(), "web": web})
+            finally:
+                if os.path.exists(fichier):
+                    os.remove(fichier)
+        return lieux
+    out = []
+    for x in en_cache(os.path.join(cache, f"offices-tourisme-{tenant}.json"), charger):
+        try:
+            la, lo = float(x["lat"]), float(x["lon"])
+        except (TypeError, ValueError):
+            continue
+        extra = {"w": x["web"]} if x.get("web") else {}
+        if x.get("adresse"):
+            extra["d"] = [x["adresse"][:120]]
+        out.append((x["nom"][:120], "services", "Office de tourisme", la, lo, extra, "dt", x.get("ville") or ""))
+    return out
+
+
 def lieux_publics(places, cache, tenant):
     """Tous les lieux des annuaires publics des communes desservies ; [] si l'API Géo est injoignable."""
     try:
@@ -283,7 +409,8 @@ def lieux_publics(places, cache, tenant):
         return []
     log(f"{len(codes)} communes françaises desservies")
     out = []
-    for nom, f in (("annuaire de l'administration", annuaire), ("annuaire de l'éducation", education), ("FINESS", finess)):
+    for nom, f in (("annuaire de l'administration", annuaire), ("annuaire de l'éducation", education), ("FINESS", finess),
+                   ("déchèteries (ADEME)", decheteries), ("offices de tourisme (DATAtourisme)", offices_tourisme)):
         try:
             lieux = f(codes, cache, tenant) if codes else []
             log(f"{nom} : {len(lieux)} lieux")
