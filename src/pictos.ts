@@ -35,7 +35,7 @@ export const PICTOS: Record<string, { nom: string; d: string }> = {
   conteneur: { nom: 'Conteneur, point d’apport', d: 'M4 9h16v11H4V9Zm0 0 2-4h12l2 4M9 13h6' },
 }
 
-/** Pictogramme d'origine de chaque catégorie de lieux (pipeline/build_pois.py). */
+/** Pictogramme d'origine de chaque catégorie de lieux (pipeline/build_pois.py) ; ceux des couches des mairies s'y ajoutent au chargement (net.ts). */
 export const PICTO_CATEGORIE: Record<string, string> = {
   services: 'fronton', education: 'toque', sante: 'croix', loisirs: 'ballon', commerces: 'panier', dechets: 'benne', transport: 'avion', titres: 'ticket',
   defibrillateurs: 'defibrillateur', toilettes: 'wc', parkings: 'parking', velos: 'velo', recharge: 'prise', jeux: 'jeux', apport: 'conteneur',

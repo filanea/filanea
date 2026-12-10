@@ -2,7 +2,8 @@
 // Toutes les heures sont en secondes depuis minuit, heure de Paris.
 import { useEffect, useState } from 'preact/hooks'
 import { contenusUrl, dataUrl } from './tenant'
-import type { CarteCommune } from './couleurCommune'
+import { couleurLisible, type CarteCommune } from './couleurCommune'
+import { PICTO_CATEGORIE } from './pictos'
 
 export type Kind = 'urbain' | 'scolaire' | 'tad' | 'region' | 'train'
 
@@ -299,6 +300,11 @@ export async function loadPois(): Promise<Pois | null> {
     const cle = ([name, , , , lat, lon, x]: any[]) => `${x?.n ?? name}|${lat.toFixed(5)}|${lon.toFixed(5)}`
     const osm = d.pois.filter((p: any[]) => !masques.has(cle(p)))
     const cats: PoiCategory[] = d.categories
+    // couches des mairies : couleur gardée lisible sous le dessin blanc (3:1), dessin choisi enregistré pour la catégorie
+    for (const c of extra.couches) {
+      cats.push({ id: c.id, label: c.label, color: couleurLisible(c.color, 3), pratique: c.pratique || undefined })
+      PICTO_CATEGORIE[c.id] = c.picto
+    }
     const corr = new Map(extra.corrections.map(c => [c.cle, c]))
     const pois: Poi[] = osm.map((p: any[], i: number) => {
       const [name, cat, type, commune, lat, lon, x] = p
@@ -347,14 +353,16 @@ export interface CorrectionLieu { commune: string; commune_nom?: string; cle: st
   horaires?: string; tel?: string; web?: string; description?: string; photo?: string; photo_credit?: string; nouveau_jusqu?: string }
 interface LieuxMairie { ajouts: { nom: string; cat: string; type?: string; lat: number; lon: number; horaires: string; tel: string; web: string; commune: string; commune_nom?: string
     description?: string; photo?: string; photo_credit?: string; nouveau_jusqu?: string }[]
-  masques: { commune: string; cle: string }[]; corrections: CorrectionLieu[] }
+  masques: { commune: string; cle: string }[]; corrections: CorrectionLieu[]
+  /** couches créées par les mairies : des catégories en plus, dont les points sont parmi les lieux ajoutés */
+  couches: { id: string; label: string; color: string; picto: string; pratique: boolean }[] }
 
 async function loadLieuxMairie(): Promise<LieuxMairie> {
   try {
     const r = await fetch(contenusUrl('lieux.json'), { cache: 'no-cache' })
-    if (r.ok) { const d = await r.json(); return { ajouts: d.ajouts ?? [], masques: d.masques ?? [], corrections: d.corrections ?? [] } }
+    if (r.ok) { const d = await r.json(); return { ajouts: d.ajouts ?? [], masques: d.masques ?? [], corrections: d.corrections ?? [], couches: d.couches ?? [] } }
   } catch { /* pas de contenu publié */ }
-  return { ajouts: [], masques: [], corrections: [] }
+  return { ajouts: [], masques: [], corrections: [], couches: [] }
 }
 
 /** Identité publiée par la mairie (rubrique « Identité ») : nom affiché, couleur, logo et carte proposée. */

@@ -401,7 +401,8 @@ pre.m-code { background: var(--nuit); color: #e3e7fb; padding: var(--s-3); borde
 @container vue (max-width: 36rem) {
   .m-barre-titre { display: none; }
   .m-barre .m-actions { flex: 1; flex-wrap: nowrap; }
-  .m-barre .m-btn { flex: 1 1 auto; justify-content: center; }
+  .m-barre .m-btn { flex: 1 1 auto; justify-content: center; min-width: 0; padding-inline: .6rem; gap: .3rem; }
+  .m-barre .m-actions { gap: var(--s-1, .35rem); }
   .m-barre .m-lib-long:has(+ .m-lib-court) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .m-barre .m-lib-court { display: inline; }
 }
@@ -429,3 +430,20 @@ html:has(.m-panneau[open]) { overflow: hidden; }
 html:has(.m-panneau[open]) #m-statut { opacity: 0; }
 body .m-panneau .m-statut { left: auto; right: var(--s-4); transform: translateY(8px); }
 .m-panneau .m-statut.on { transform: none; }
+
+/* couches libres de la commune (rubrique Travaux et marchés) : en-tête avec la pastille, puis les points */
+.m-couche { container: couche / inline-size; }
+.m-couche-tete { display: flex; flex-wrap: wrap; gap: var(--s-3); align-items: center; }
+.m-couche-tete .pastille { flex: none; filter: drop-shadow(0 1px 2px rgba(21, 27, 61, .25)); }
+.m-couche-tete .t { flex: 1 1 12rem; min-width: 0; display: flex; flex-direction: column; gap: .2rem; }
+.m-couche-tete h3 { margin: 0; font-size: var(--t-m); }
+.m-couche-tete .m-actions { margin-top: 0; }
+@container couche (max-width: 36rem) { .m-couche-tete .m-actions { flex-basis: 100%; } }
+.m-couche .m-list { padding-inline: 0; margin-top: var(--s-2); border-top: 1px solid var(--line); }
+.m-couche > p { margin: var(--s-3) 0 0; }
+.m-couche-icone { align-items: end; }
+.m-couche-icone input[type=color] { width: 3.5rem; height: 2.875rem; padding: .15rem; border: 1px solid var(--line-strong); border-radius: 8px; background: #fff; cursor: pointer; }
+.m-couche-apercu { display: flex; align-items: center; gap: var(--s-2); min-height: 2.875rem; }
+.m-couche-apercu small { color: var(--warn); }
+.m-radio-col { flex-direction: column; align-items: stretch; }
+.m-radio-col label { align-items: baseline; flex-wrap: wrap; }

@@ -14,13 +14,15 @@ type Identite = { nom?: string; couleur?: string; logo?: string; carte?: Partial
 const ACCUEIL_MAX = 200
 type Moi = { email: string; nom: string; communes: Commune[] }
 type Ligne = { code: string; nom: string; couleur: string; texte: string }
-type Contexte = { slug: string; nom: string; commune_ban: string; territoire: string; reseau: string; bbox: number[]; center: [number, number] | null; lignes: Ligne[]; arrets: string[]; categories: { id: string; label: string; color?: string }[]; evt_categories: { id: string; label: string }[]; genes: { id: string; label: string }[] }
+type Contexte = { slug: string; nom: string; commune_ban: string; territoire: string; reseau: string; bbox: number[]; center: [number, number] | null; lignes: Ligne[]; arrets: string[]; categories: { id: string; label: string; color?: string }[]; couches: { id: string; label: string; color: string; picto: string; pratique: boolean }[]; evt_categories: { id: string; label: string }[]; genes: { id: string; label: string }[] }
 type Evenement = { id?: string; titre: string; texte: string; cat: string; debut: string; fin: string; heure_debut: string; heure_fin: string; lieu: string; adresse: string; lat: number; lon: number; prix: string; lien: string; publie: boolean; modifie?: string; photo?: string; photo_credit?: string }
 type Message = { id?: string; titre: string; texte: string; debut: string; fin: string; gravite: 'info' | 'perturbation' | 'alerte'; lignes: string[]; arrets: string[]; lien: string; modifie?: string; auteur?: string }
 type Lieu = { id?: string; nom: string; cat: string; lat: number; lon: number; adresse: string; horaires: string; tel: string; web: string; description?: string; photo?: string; photo_credit?: string; nouveau_jusqu?: string }
 type Correction = { nom?: string; cat?: string; lat?: number; lon?: number; horaires?: string; tel?: string; web?: string; description?: string; photo?: string; photo_credit?: string; nouveau_jusqu?: string; modifie?: string }
 type Osm = { cle: string; nom: string; cat: string; type: string; lat: number; lon: number; horaires: string; tel: string; web: string; details?: string[]; masque: boolean; correction?: Correction | null }
 type Travaux = { id?: string; titre: string; texte: string; gene: string; gene_label?: string; debut: string; fin: string; lat: number; lon: number; adresse: string; lien: string; modifie?: string }
+/** couche libre de la commune (composteurs, boîtes à livres…) : ses points sont des lieux de la mairie, de catégorie « couche-<id> » */
+type CoucheLibre = { id?: string; nom: string; picto: string; couleur: string; pratique: boolean; modifie?: string }
 type Marche = { id?: string; nom: string; jours: number[]; heure_debut: string; heure_fin: string; mois_debut: number | null; mois_fin: number | null; lat: number; lon: number; adresse: string; produits: string; modifie?: string }
 type Importe = { id: string; origine?: 'site' | 'datatourisme'; position?: string; titre?: string; nom?: string; debut?: string; fin?: string; lieu?: string; cat_label?: string; usage?: string; metres?: number; trace?: boolean; gene_label?: string; adresse?: string; source: string; lien: string; choix: '' | 'masque' | 'avant' }
 type Stats = { mois: string; jours: { jour: string; affichages: number }[]; historique: { mois: string; affichages: number; clics: number }[]; formats: [string, number][]; sites: [string, number][]; appareils: [string, number][] }
@@ -199,7 +201,7 @@ function rendre() {
   // chaque rubrique est un arrêt de la ligne ; l'état utile (messages en cours, affichages du mois) est porté par son arrêt
   const tabs: [typeof onglet, string, string, string][] = [
     ['messages', 'Messages', 'alert', enCours ? `${enCours} en cours` : 'aucun en cours'], ['lieux', 'Lieux utiles', 'pin', ''],
-    ['evenements', 'Événements', 'agenda', ''], ['couches', 'Travaux et marchés', 'chantier', ''], ['parcours', 'Parcours', 'trace', ''],
+    ['evenements', 'Événements', 'agenda', ''], ['couches', 'Travaux et marchés', 'chantier', 'et vos couches'], ['parcours', 'Parcours', 'trace', ''],
     ['stats', 'Statistiques', 'chart', `${affichagesMois} affichage${affichagesMois > 1 ? 's' : ''} ce mois-ci`], ['encart', 'Encart', 'code', ''],
     ['identite', 'Identité', 'palette', identite.logo || identite.couleur ? '' : 'logo et couleur à ajouter']]
   const n = ctx.lignes.length
@@ -783,30 +785,54 @@ function quandMarche(m: Marche) {
 }
 const quandTravaux = (t: Travaux) => t.debut === t.fin ? `le ${fmtDate(t.debut)}` : `du ${fmtDate(t.debut)} au ${fmtDate(t.fin)}`
 
-async function vueCouches(vue: HTMLElement, ouvrir?: { type: 'travaux'; item?: Travaux } | { type: 'marche'; item?: Marche }) {
+type OuvrirCouches = { type: 'travaux'; item?: Travaux } | { type: 'marche'; item?: Marche } | { type: 'couche'; item?: CoucheLibre } | { type: 'point'; cat: string; item?: Lieu }
+
+async function vueCouches(vue: HTMLElement, ouvrir?: OuvrirCouches) {
   const ouvert = !!ouvrir
-  const [{ travaux }, { marches }] = await Promise.all([
-    api<{ travaux: Travaux[] }>(`/communes/${commune.slug}/travaux`), api<{ marches: Marche[] }>(`/communes/${commune.slug}/marches`)])
+  const [{ travaux }, { marches }, { couches }, { ajouts }] = await Promise.all([
+    api<{ travaux: Travaux[] }>(`/communes/${commune.slug}/travaux`), api<{ marches: Marche[] }>(`/communes/${commune.slug}/marches`),
+    api<{ couches: CoucheLibre[] }>(`/communes/${commune.slug}/couches`), api<{ ajouts: Lieu[] }>(`/communes/${commune.slug}/lieux`)])
+  const points = (c: CoucheLibre) => ajouts.filter(l => l.cat === `couche-${c.id}`).sort((a, b) => a.nom.localeCompare(b.nom, 'fr'))
   const actifs = travaux.filter(t => t.fin >= auj())
   const itemT = (t: Travaux) => `<li class="m-item"><div class="t"><span>${t.debut <= auj() ? '<span class="m-badge ok">En cours</span>' : '<span class="m-badge">À venir</span>'}<span class="m-badge">${esc(t.gene_label ?? t.gene)}</span></span>
       <strong>${esc(t.titre)}</strong><span class="m-small m-muted">${esc(quandTravaux(t))}${t.adresse ? ' · ' + esc(t.adresse) : ''}</span></div>
       <div class="m-actions"><button class="m-btn small" data-edit-t="${t.id}">Modifier<span class="m-sr"> « ${esc(t.titre)} »</span></button><button class="m-btn small danger" data-del-t="${t.id}">Supprimer<span class="m-sr"> « ${esc(t.titre)} »</span></button></div></li>`
   const itemM = (m: Marche) => `<li class="m-item"><div class="t"><strong>${esc(m.nom)}</strong><span class="m-small m-muted">${esc(quandMarche(m))}${m.adresse ? ' · ' + esc(m.adresse) : ''}</span></div>
       <div class="m-actions"><button class="m-btn small" data-edit-m="${m.id}">Modifier<span class="m-sr"> « ${esc(m.nom)} »</span></button><button class="m-btn small danger" data-del-m="${m.id}">Supprimer<span class="m-sr"> « ${esc(m.nom)} »</span></button></div></li>`
-  const { liste, panneau } = volets(vue, ouvert, 'Travaux et marchés', `<button class="m-btn primary" type="button" id="b-travaux">${ic('plus')}${libelle('Signaler des travaux', 'Travaux')}</button><button class="m-btn" type="button" id="b-marche">${ic('plus')}${libelle('Ajouter un marché', 'Marché')}</button>`)
+  // une couche : sa pastille telle que sur la carte, son affichage, ses points (lieux de la mairie de cette catégorie)
+  const itemC = (c: CoucheLibre) => {
+    const pts = points(c)
+    return `<section class="m-card m-couche" aria-labelledby="couche-${c.id}">
+      <div class="m-couche-tete">${pastilleSvg(tracePicto('', c.picto), couleurLisible(c.couleur, 3), 'rond', 32)}
+        <div class="t"><h3 id="couche-${c.id}">${esc(c.nom)} <span class="m-count">${pts.length}</span></h3>
+          <span class="m-small m-muted">${c.pratique ? 'À activer par l’habitant dans la légende, visible en zoomant sur une rue' : 'Visible dès l’ouverture de la carte'}</span></div>
+        <div class="m-actions"><button class="m-btn small primary" data-point="${c.id}">${ic('plus')}Ajouter un point<span class="m-sr"> à « ${esc(c.nom)} »</span></button><button class="m-btn small" data-edit-c="${c.id}">Modifier<span class="m-sr"> la couche « ${esc(c.nom)} »</span></button><button class="m-btn small danger" data-del-c="${c.id}" data-n="${pts.length}">Supprimer<span class="m-sr"> la couche « ${esc(c.nom)} »</span></button></div>
+      </div>
+      ${pts.length ? `<ul class="m-list">${pts.map(l => `<li class="m-item"><div class="t"><strong>${esc(l.nom)}</strong><span class="m-small m-muted">${esc(l.adresse || `${l.lat.toFixed(5)}, ${l.lon.toFixed(5)}`)}${l.horaires ? ' · ' + esc(l.horaires) : ''}</span></div>
+        <div class="m-actions"><button class="m-btn small" data-edit-p="${l.id}">Modifier<span class="m-sr"> « ${esc(l.nom)} »</span></button><button class="m-btn small danger" data-del-p="${l.id}">Supprimer<span class="m-sr"> « ${esc(l.nom)} »</span></button></div></li>`).join('')}</ul>`
+        : '<p class="m-small m-muted">Aucun point pour l’instant : la couche n’apparaît sur la carte qu’à partir du premier.</p>'}
+    </section>`
+  }
+  const { liste, panneau } = volets(vue, ouvert, 'Travaux, marchés et couches', `<button class="m-btn primary" type="button" id="b-travaux">${ic('plus')}${libelle('Signaler des travaux', 'Travaux')}</button><button class="m-btn" type="button" id="b-marche">${ic('plus')}${libelle('Ajouter un marché', 'Marché')}</button><button class="m-btn" type="button" id="b-couche">${ic('plus')}${libelle('Créer une couche', 'Couche')}</button>`)
   liste.innerHTML = `
-    <p class="m-intro">Les travaux et les marchés apparaissent sur la carte, chacun avec sa fiche et l'itinéraire pour s'y rendre. Les travaux disparaissent d'eux-mêmes une fois terminés ; les marchés indiquent s'ils se tiennent en ce moment.</p>
+    <p class="m-intro">Les travaux, les marchés et les points de vos couches apparaissent sur la carte, chacun avec sa fiche et l'itinéraire pour s'y rendre. Les travaux disparaissent d'eux-mêmes une fois terminés ; les marchés indiquent s'ils se tiennent en ce moment.</p>
     <p class="m-small m-muted">Défibrillateurs, toilettes, parkings, bornes de recharge, aires de jeux et points d’apport sont repris d’OpenStreetMap, sans saisie : vérifiez-les, corrigez-les ou ajoutez ceux qui manquent dans <button class="m-lien" type="button" id="b-vers-lieux">Lieux utiles</button>.</p>
     <h2>Travaux <span class="m-count">${actifs.length}</span></h2>
     ${actifs.length ? `<ul class="m-list m-card">${actifs.map(itemT).join('')}</ul>` : vide('chantier', 'Aucuns travaux en cours ni à venir. Une route barrée, une circulation alternée ? Signalez-les : ils s’afficheront sur la carte jusqu’à leur dernier jour.')}
     <div id="m-imports-travaux"></div>
     <h2>Marchés <span class="m-count">${marches.length}</span></h2>
-    ${marches.length ? `<ul class="m-list m-card">${marches.map(itemM).join('')}</ul>` : vide('pin', 'Aucun marché pour l’instant. Indiquez ses jours et ses heures : la carte dira aux habitants s’il se tient en ce moment.')}`
+    ${marches.length ? `<ul class="m-list m-card">${marches.map(itemM).join('')}</ul>` : vide('pin', 'Aucun marché pour l’instant. Indiquez ses jours et ses heures : la carte dira aux habitants s’il se tient en ce moment.')}
+    <h2>Vos couches <span class="m-count">${couches.length}</span></h2>
+    ${couches.length ? couches.map(itemC).join('') : vide('pin', 'Composteurs partagés, boîtes à livres, bancs, fontaines… Ce que la carte ne connaît pas, regroupez-le dans une couche : chaque point aura sa fiche et l’itinéraire pour s’y rendre.')}`
   sectionImports($('#m-imports-travaux', vue), 'travaux')
   const fermer = () => { fermerTiroir(); vueCouches(vue) }
   $('#b-travaux', vue).onclick = () => ouvrirDepuis('#b-travaux', () => vueCouches(vue, { type: 'travaux' }))
   $('#b-vers-lieux', vue).onclick = () => { $<HTMLButtonElement>('#tab-lieux').click(); $<HTMLButtonElement>('#tab-lieux').focus() }
   $('#b-marche', vue).onclick = () => ouvrirDepuis('#b-marche', () => vueCouches(vue, { type: 'marche' }))
+  $('#b-couche', vue).onclick = () => ouvrirDepuis('#b-couche', () => vueCouches(vue, { type: 'couche' }))
+  $$('[data-edit-c]', vue).forEach(b => (b.onclick = () => ouvrirDepuis(`[data-edit-c="${b.dataset.editC}"]`, () => vueCouches(vue, { type: 'couche', item: couches.find(c => c.id === b.dataset.editC) }))))
+  $$('[data-point]', vue).forEach(b => (b.onclick = () => ouvrirDepuis(`[data-point="${b.dataset.point}"]`, () => vueCouches(vue, { type: 'point', cat: `couche-${b.dataset.point}` }))))
+  $$('[data-edit-p]', vue).forEach(b => (b.onclick = () => { const l = ajouts.find(x => x.id === b.dataset.editP)!; ouvrirDepuis(`[data-edit-p="${b.dataset.editP}"]`, () => vueCouches(vue, { type: 'point', cat: l.cat, item: l })) }))
   $$('[data-edit-t]', vue).forEach(b => (b.onclick = () => ouvrirDepuis(`[data-edit-t="${b.dataset.editT}"]`, () => vueCouches(vue, { type: 'travaux', item: travaux.find(t => t.id === b.dataset.editT) }))))
   $$('[data-edit-m]', vue).forEach(b => (b.onclick = () => ouvrirDepuis(`[data-edit-m="${b.dataset.editM}"]`, () => vueCouches(vue, { type: 'marche', item: marches.find(m => m.id === b.dataset.editM) }))))
   const suppr = (sel: string, chemin: string, question: string, fait: string) => $$<HTMLButtonElement>(`[${sel}]`, vue).forEach(b => (b.onclick = async () => {
@@ -815,9 +841,67 @@ async function vueCouches(vue: HTMLElement, ouvrir?: { type: 'travaux'; item?: T
   }))
   suppr('data-del-t', 'travaux', 'Supprimer ces travaux ?', 'Travaux supprimés.')
   suppr('data-del-m', 'marches', 'Supprimer ce marché ?', 'Marché supprimé.')
+  suppr('data-del-p', 'lieux', 'Supprimer ce point ?', 'Point supprimé.')
+  // supprimer une couche emporte ses points : la question le dit, avec leur nombre
+  $$<HTMLButtonElement>('[data-del-c]', vue).forEach(b => (b.onclick = async () => {
+    const c = couches.find(x => x.id === b.dataset.delC)!, n = Number(b.dataset.n)
+    if (!confirm(n ? `Supprimer la couche « ${c.nom} » et ${n > 1 ? `ses ${n} points` : 'son point'} ? Ils disparaîtront de la carte.` : `Supprimer la couche « ${c.nom} » ?`)) return
+    try { await api(`/communes/${commune.slug}/couches/${c.id}`, { method: 'DELETE' }); await majCouches(); statut('Couche supprimée.'); vueCouches(vue) } catch (err) { statut((err as Error).message) }
+  }))
   if (ouvrir?.type === 'marche') await formMarche(vue, panneau, fermer, ouvrir.item)
+  else if (ouvrir?.type === 'couche') await formCouche(vue, panneau, fermer, ouvrir.item)
+  else if (ouvrir?.type === 'point') await formLieu(vue, panneau, fermer, ouvrir.item, ouvrir.cat, ouvrir.item ? `[data-edit-p="${ouvrir.item.id}"]` : `[data-point="${ouvrir.cat.slice(7)}"]`)
   else if (ouvrir) await formTravaux(vue, panneau, fermer, ouvrir.item)
   if (vue.isConnected) finVolets(vue, ouvert, fermer)
+}
+
+/** Couches de la commune, relues après un changement : le formulaire des lieux les propose comme catégories. */
+async function majCouches() { ctx.couches = (await api<Contexte>(`/communes/${commune.slug}/contexte`)).couches }
+
+async function formCouche(vue: HTMLElement, panneau: HTMLElement, fermer: () => void, c?: CoucheLibre) {
+  panneau.innerHTML = `
+    <section class="m-card" aria-labelledby="t-couche">
+      <h2 id="t-couche">${c ? `Modifier la couche « ${esc(c.nom)} »` : 'Créer une couche'}</h2>
+      <p class="m-small m-muted">Une couche regroupe des points du même genre. Elle apparaît dans la légende de la carte, où l’habitant peut l’afficher ou la masquer.</p>
+      <form id="f-couche">
+        <label class="m-field"><span>Nom de la couche <small>(40 caractères au plus, au pluriel)</small></span><input type="text" name="nom" maxlength="40" required placeholder="Ex. : Composteurs partagés" /></label>
+        <div class="m-row m-couche-icone">
+          <label class="m-field"><span>Dessin</span><select name="picto">${Object.entries(PICTOS).map(([k, p]) => `<option value="${k}">${esc(p.nom)}</option>`).join('')}</select></label>
+          <label class="m-field"><span>Couleur</span><input type="color" name="couleur" /></label>
+          <div class="m-couche-apercu"><span id="couche-vue" aria-hidden="true"></span><small id="couche-note" aria-live="polite"></small></div>
+        </div>
+        <fieldset><legend>Sur la carte</legend><div class="m-radio m-radio-col">
+          <label><input type="radio" name="pratique" value="0" /> Visible dès l’ouverture de la carte <small class="m-muted">(quelques points)</small></label>
+          <label><input type="radio" name="pratique" value="1" /> À activer par l’habitant, comme les parkings <small class="m-muted">(points nombreux, visibles en zoomant sur une rue)</small></label>
+        </div></fieldset>
+        <div class="m-actions"><button class="m-btn primary" type="submit">${ic('check')}${c ? 'Enregistrer' : 'Créer la couche'}</button><button class="m-btn" type="button" id="b-annuler">Annuler</button></div>
+      </form>
+    </section>`
+  const f = $<HTMLFormElement>('#f-couche', vue)
+  const el = (n: string) => f.elements.namedItem(n) as HTMLInputElement
+  el('nom').value = c?.nom ?? ''
+  el('picto').value = c?.picto ?? 'etoile'
+  el('couleur').value = c?.couleur ?? '#0f766e'
+  $<HTMLInputElement>(`[name=pratique][value="${c?.pratique ? 1 : 0}"]`, f).checked = true
+  // aperçu de la pastille ; une couleur trop claire est foncée sur la carte pour que le dessin blanc reste lisible
+  const maj = () => {
+    const col = el('couleur').value
+    $('#couche-vue', vue).innerHTML = pastilleSvg(tracePicto('', el('picto').value), couleurLisible(col, 3), 'rond', 40)
+    $('#couche-note', vue).textContent = contrasteBlanc(col) < 3 ? `Couleur claire : affichée en ${couleurLisible(col, 3)} pour que le dessin reste visible.` : ''
+  }
+  el('picto').onchange = el('couleur').oninput = maj; maj()
+  $('#b-annuler', vue).onclick = () => { if (quitterPanneau()) fermer() }
+  f.onsubmit = async ev => {
+    ev.preventDefault()
+    const fd = new FormData(f)
+    const body = { nom: String(fd.get('nom') ?? '').trim(), picto: String(fd.get('picto')), couleur: String(fd.get('couleur')), pratique: fd.get('pratique') === '1' }
+    try {
+      const { id } = await api<{ id: string }>(`/communes/${commune.slug}/couches${c?.id ? '/' + c.id : ''}`, { method: c?.id ? 'PUT' : 'POST', body })
+      await majCouches()
+      statut(c?.id ? `La couche « ${body.nom} » est modifiée.` : `La couche « ${body.nom} » est créée : ajoutez-y ses points.`)
+      panneauModifie = false; focusApres = c?.id ? `[data-edit-c="${c.id}"]` : `[data-point="${id}"]`; fermer()  // créée : on enchaîne sur ses points
+    } catch (err) { statut((err as Error).message) }
+  }
 }
 
 /** Bloc « Où ? » : une carte où placer le point (glisser ou cliquer) et une adresse pour l'y placer. */
@@ -952,35 +1036,8 @@ async function formMarche(vue: HTMLElement, panneau: HTMLElement, fermer: () => 
 async function vueLieux(vue: HTMLElement, edition?: Lieu, ouvert = !!edition, corr?: Osm) {
   fermerCarteLieu()
   const { ajouts, osm, orphelines } = await api<{ ajouts: Lieu[]; osm: Osm[]; orphelines: (Correction & { cle: string })[] }>(`/communes/${commune.slug}/lieux`)
-  const catLabel = (c: string) => ctx.categories.find(x => x.id === c)?.label ?? c
+  const catLabel = (c: string) => [...ctx.categories, ...ctx.couches].find(x => x.id === c)?.label ?? c
   const { liste, panneau } = volets(vue, ouvert, 'Lieux utiles', `<button class="m-btn primary" type="button" data-nouveau>${ic('plus')}Ajouter un lieu</button>`)
-  panneau.innerHTML = corr ? '' : `
-    <section class="m-card" aria-labelledby="t-lieu">
-      <h2 id="t-lieu">${edition?.id ? `Modifier « ${esc(edition.nom)} »` : 'Ajouter un lieu'}</h2>
-      <p class="m-small m-muted">${edition?.id ? 'Lieu ajouté par la mairie.' : 'Un marché, une salle, un équipement qui manque sur la carte.'}</p>
-      <form id="f-lieu">
-        <div class="m-row">
-          <label class="m-field"><span>Nom</span><input type="text" name="nom" maxlength="90" required placeholder="Ex. : Marché du samedi" /></label>
-          <label class="m-field"><span>Catégorie</span><select name="cat" required>${ctx.categories.map(c => `<option value="${esc(c.id)}">${esc(c.label)}</option>`).join('')}</select></label>
-        </div>
-        <div class="m-field m-adr"><label for="adresse">Adresse <small>(à ${esc(ctx.nom)} : choisissez une suggestion)</small></label>
-          <input type="text" id="adresse" name="adresse" maxlength="160" placeholder="Ex. : 12 rue de Genève" autocomplete="off"
-            role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="adr-liste" aria-describedby="geo" />
-          <ul id="adr-liste" class="m-sugg" role="listbox" aria-label="Adresses suggérées" hidden></ul>
-          <span id="adr-nb" class="m-sr" aria-live="polite"></span></div>
-        <div class="m-actions" style="margin-top:0"><button class="m-btn small" type="button" id="b-geo">Trouver la position</button><span id="geo" class="m-geo" aria-live="polite"></span></div>
-        <input type="hidden" name="lat" /><input type="hidden" name="lon" />
-        <div class="m-row">
-          <label class="m-field"><span>Horaires <small>(facultatif)</small></span><input type="text" name="horaires" maxlength="200" placeholder="Ex. : samedi 8 h – 12 h" /></label>
-          <label class="m-field"><span>Téléphone <small>(facultatif)</small></span><input type="tel" name="tel" maxlength="30" /></label>
-        </div>
-        <label class="m-field"><span>Site <small>(facultatif, https://)</small></span><input type="url" name="web" placeholder="https://…" /></label>
-        <label class="m-field"><span>Description courte <small>(facultatif, 300 caractères au plus)</small></span><textarea name="description" maxlength="300" placeholder="Ex. : sous la halle, entrée par la place de l’église."></textarea></label>
-        ${blocNouveau(edition?.nouveau_jusqu)}
-        ${blocPhoto()}
-        <div class="m-actions"><button class="m-btn primary" type="submit">${edition?.id ? 'Enregistrer' : 'Ajouter le lieu'}</button>${edition?.id ? '<button class="m-btn" type="button" id="b-annuler">Annuler</button>' : ''}</div>
-      </form>
-    </section>`
   liste.innerHTML = `
     <p class="m-intro">Les lieux utiles apparaissent sur la carte, dans sa recherche et dans l'encart « Comment venir ». Ils viennent d'OpenStreetMap et des annuaires publics (Service-Public.fr, éducation, santé), mis à jour chaque semaine ; ajoutez ici ceux qui manquent et masquez ceux qui ne doivent pas apparaître.</p>
     <h2>Lieux ajoutés par la mairie <span class="m-count">${ajouts.length}</span></h2>
@@ -1001,28 +1058,7 @@ async function vueLieux(vue: HTMLElement, edition?: Lieu, ouvert = !!edition, co
     <p class="m-small m-muted">« Modifier » corrige la fiche dans Filanea : nom, catégorie, position, horaires, téléphone, site, description et photo. La correction est gardée à chaque mise à jour des données et publiée en données ouvertes (licence ODbL, comme OpenStreetMap). Pour qu’elle profite aussi aux autres cartes, corrigez le lieu sur openstreetmap.org, ou sa fiche Service-Public.fr pour un service public.</p>`
   const fermer = () => { fermerTiroir(); vueLieux(vue) }
   if (corr) await formCorrection(vue, panneau, corr, fermer)
-  else {
-    const f = $<HTMLFormElement>('#f-lieu', vue)
-    const e = edition
-    if (e) { for (const k of ['nom', 'cat', 'adresse', 'horaires', 'tel', 'web', 'description', 'photo_credit'] as const) (f.elements.namedItem(k) as HTMLInputElement).value = e[k] ?? ''; f.lat.value = String(e.lat); f.lon.value = String(e.lon); $('#geo', vue).textContent = `Position : ${e.lat.toFixed(5)}, ${e.lon.toFixed(5)}`; }
-    const annuler = $('#b-annuler', vue); if (annuler) annuler.onclick = () => { if (quitterPanneau()) fermer() }
-    champAdresse(vue, f)
-    const ph = brancherPhoto(vue, e?.photo ?? '', e?.nom ?? 'ce lieu')
-    const nouveau = brancherNouveau(f)
-    f.onsubmit = async ev => {
-      ev.preventDefault()
-      if (!f.lat.value) { statut('Choisissez une adresse dans les suggestions, ou cliquez sur « Trouver la position ».'); return }
-      if (!ph.verifier()) return
-      const fd = new FormData(f)
-      const body = { ...Object.fromEntries(['nom', 'cat', 'adresse', 'horaires', 'tel', 'web', 'lat', 'lon', 'description'].map(k => [k, String(fd.get(k) ?? '').trim()])),
-        ...ph.champs(String(fd.get('photo_credit') ?? '').trim()), nouveau_jusqu: nouveau() }
-      try {
-        await api(`/communes/${commune.slug}/lieux${e?.id ? '/' + e.id : ''}`, { method: e?.id ? 'PUT' : 'POST', body })
-        statut(e?.id ? 'Lieu modifié.' : 'Lieu ajouté : visible dans une minute au plus.')
-        panneauModifie = false; focusApres ||= '[data-nouveau]'; fermer()
-      } catch (err) { statut((err as Error).message) }
-    }
-  }
+  else await formLieu(vue, panneau, fermer, edition)
   $('[data-nouveau]', vue).onclick = () => ouvrirDepuis('[data-nouveau]', () => vueLieux(vue, undefined, true))
   $$('[data-edit]', vue).forEach(b => (b.onclick = () => ouvrirDepuis(`[data-edit="${b.dataset.edit}"]`, () => vueLieux(vue, ajouts.find(l => l.id === b.dataset.edit)))))
   $$('[data-del]', vue).forEach(b => (b.onclick = async () => {
@@ -1046,6 +1082,64 @@ async function vueLieux(vue: HTMLElement, edition?: Lieu, ouvert = !!edition, co
     $('#n-osm', vue).textContent = v || c ? `${n} lieu${n > 1 ? 'x' : ''} affiché${n > 1 ? 's' : ''} sur ${osm.length}` : ''
   }
   finVolets(vue, ouvert, fermer)
+}
+
+/** Formulaire d'un lieu de la mairie (rubrique Lieux utiles), ou d'un point d'une de ses couches (catégorie `cat` proposée).
+ * `retour` : bouton qui reprend le focus une fois le formulaire fermé. */
+async function formLieu(vue: HTMLElement, panneau: HTMLElement, fermer: () => void, e?: Lieu, cat?: string, retour = '[data-nouveau]') {
+  const couche = ctx.couches.find(c => c.id === (e?.cat ?? cat))
+  panneau.innerHTML = `
+    <section class="m-card" aria-labelledby="t-lieu">
+      <h2 id="t-lieu">${e?.id ? `Modifier « ${esc(e.nom)} »` : couche ? `Ajouter un point à « ${esc(couche.label)} »` : 'Ajouter un lieu'}</h2>
+      <p class="m-small m-muted">${e?.id ? 'Lieu ajouté par la mairie.' : couche ? 'Il aura sa fiche sur la carte, avec l’itinéraire pour s’y rendre.' : 'Un marché, une salle, un équipement qui manque sur la carte.'}</p>
+      <form id="f-lieu">
+        <div class="m-row">
+          <label class="m-field"><span>Nom</span><input type="text" name="nom" maxlength="90" required placeholder="${couche ? 'Ex. : Composteur du square' : 'Ex. : Marché du samedi'}" /></label>
+          <label class="m-field"><span>Catégorie</span><select name="cat" required>${ctx.categories.map(c => `<option value="${esc(c.id)}">${esc(c.label)}</option>`).join('')}${ctx.couches.length ? `<optgroup label="Vos couches">${ctx.couches.map(c => `<option value="${esc(c.id)}">${esc(c.label)}</option>`).join('')}</optgroup>` : ''}</select></label>
+        </div>
+        <div class="m-field m-adr"><label for="adresse">Adresse <small>(à ${esc(ctx.nom)} : choisissez une suggestion)</small></label>
+          <input type="text" id="adresse" name="adresse" maxlength="160" placeholder="Ex. : 12 rue de Genève" autocomplete="off"
+            role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="adr-liste" aria-describedby="geo" />
+          <ul id="adr-liste" class="m-sugg" role="listbox" aria-label="Adresses suggérées" hidden></ul>
+          <span id="adr-nb" class="m-sr" aria-live="polite"></span></div>
+        <div class="m-actions" style="margin-top:0"><button class="m-btn small" type="button" id="b-geo">Trouver la position</button><span id="geo" class="m-geo" aria-live="polite"></span></div>
+        <input type="hidden" name="lat" /><input type="hidden" name="lon" />
+        <div class="m-row">
+          <label class="m-field"><span>Horaires <small>(facultatif)</small></span><input type="text" name="horaires" maxlength="200" placeholder="Ex. : samedi 8 h – 12 h" /></label>
+          <label class="m-field"><span>Téléphone <small>(facultatif)</small></span><input type="tel" name="tel" maxlength="30" /></label>
+        </div>
+        <label class="m-field"><span>Site <small>(facultatif, https://)</small></span><input type="url" name="web" placeholder="https://…" /></label>
+        <label class="m-field"><span>Description courte <small>(facultatif, 300 caractères au plus)</small></span><textarea name="description" maxlength="300" placeholder="Ex. : sous la halle, entrée par la place de l’église."></textarea></label>
+        ${blocNouveau(e?.nouveau_jusqu)}
+        ${blocPhoto()}
+        <div class="m-actions"><button class="m-btn primary" type="submit">${e?.id ? 'Enregistrer' : couche ? 'Ajouter le point' : 'Ajouter le lieu'}</button>${e?.id || couche ? '<button class="m-btn" type="button" id="b-annuler">Annuler</button>' : ''}</div>
+      </form>
+    </section>`
+  const f = $<HTMLFormElement>('#f-lieu', vue)
+  if (e) {
+    for (const k of ['nom', 'cat', 'adresse', 'horaires', 'tel', 'web', 'description', 'photo_credit'] as const) (f.elements.namedItem(k) as HTMLInputElement).value = e[k] ?? ''
+    f.lat.value = String(e.lat); f.lon.value = String(e.lon); $('#geo', vue).textContent = `Position : ${e.lat.toFixed(5)}, ${e.lon.toFixed(5)}`
+  }
+  const annuler = $('#b-annuler', vue); if (annuler) annuler.onclick = () => { if (quitterPanneau()) fermer() }
+  champAdresse(vue, f)
+  const ph = brancherPhoto(vue, e?.photo ?? '', e?.nom ?? 'ce lieu')
+  const nouveau = brancherNouveau(f)
+  f.onsubmit = async ev => {
+    ev.preventDefault()
+    if (!f.lat.value) { statut('Choisissez une adresse dans les suggestions, ou cliquez sur « Trouver la position ».'); return }
+    if (!ph.verifier()) return
+    const fd = new FormData(f)
+    const body = { ...Object.fromEntries(['nom', 'cat', 'adresse', 'horaires', 'tel', 'web', 'lat', 'lon', 'description'].map(k => [k, String(fd.get(k) ?? '').trim()])),
+      ...ph.champs(String(fd.get('photo_credit') ?? '').trim()), nouveau_jusqu: nouveau() }
+    try {
+      await api(`/communes/${commune.slug}/lieux${e?.id ? '/' + e.id : ''}`, { method: e?.id ? 'PUT' : 'POST', body })
+      const nom = String(fd.get('nom') ?? '').trim()
+      statut(e?.id ? `« ${nom} » est modifié.` : `« ${nom} » est ajouté : visible dans une minute au plus.`)
+      panneauModifie = false; focusApres ||= retour; fermer()
+    } catch (err) { statut((err as Error).message) }
+  }
+  const choix = e?.cat ?? cat
+  if (choix) (f.elements.namedItem('cat') as HTMLSelectElement).value = choix
 }
 
 // ------------------------------------------------------------------ correction d'un lieu OpenStreetMap

@@ -107,6 +107,7 @@ def init_db():
           CREATE TABLE IF NOT EXISTS evenements (id TEXT PRIMARY KEY, commune TEXT, data TEXT, cree TEXT, modifie TEXT, auteur TEXT);
           CREATE TABLE IF NOT EXISTS travaux (id TEXT PRIMARY KEY, commune TEXT, data TEXT, cree TEXT, modifie TEXT, auteur TEXT);
           CREATE TABLE IF NOT EXISTS marches (id TEXT PRIMARY KEY, commune TEXT, data TEXT, cree TEXT, modifie TEXT, auteur TEXT);
+          CREATE TABLE IF NOT EXISTS couches (id TEXT PRIMARY KEY, commune TEXT, data TEXT, cree TEXT, modifie TEXT, auteur TEXT);
           CREATE TABLE IF NOT EXISTS masques (commune TEXT, cle TEXT, PRIMARY KEY (commune, cle));
           CREATE TABLE IF NOT EXISTS corrections (commune TEXT, cle TEXT, data TEXT, modifie TEXT, auteur TEXT, PRIMARY KEY (commune, cle));
           CREATE TABLE IF NOT EXISTS choix_imports (commune TEXT, type TEXT, id TEXT, choix TEXT, modifie TEXT, auteur TEXT, PRIMARY KEY (commune, type, id));
@@ -249,6 +250,7 @@ def publier(territoire):
         identites = {r["commune"]: json.loads(r["data"]) for r in c.execute(f"SELECT * FROM identites WHERE commune IN ({q})", slugs)}
         travaux = [dict(json.loads(r["data"]), id=r["id"], commune=r["commune"]) for r in c.execute(f"SELECT * FROM travaux WHERE commune IN ({q})", slugs)]
         marches = [dict(json.loads(r["data"]), id=r["id"], commune=r["commune"]) for r in c.execute(f"SELECT * FROM marches WHERE commune IN ({q})", slugs)]
+        couches = [dict(json.loads(r["data"]), id=r["id"], commune=r["commune"]) for r in c.execute(f"SELECT * FROM couches WHERE commune IN ({q}) ORDER BY json_extract(data,'$.nom')", slugs)]
         sources = {r["commune"]: r["url"] for r in c.execute(f"SELECT commune, url FROM sources_agenda WHERE commune IN ({q})", slugs)}
     # contenus repris des offices de tourisme et d'OpenStreetMap : masqués par la mairie (l'application les retire),
     # ou mis en avant (ajoutés à ses propres listes : en tête dans l'application, dans son encart et son calendrier)
@@ -299,7 +301,10 @@ def publier(territoire):
         x["commune_nom"] = noms.get(x["commune"], x["commune"])
     for x in corrections + ajouts:
         x.pop("photo_droits", None)
-    ecrire_json(os.path.join(CONTENUS_DIR, territoire, "lieux.json"), {"version": 1, "generated_at": gen, "ajouts": ajouts, "masques": masques, "corrections": corrections})
+    # couches créées par les mairies : des catégories de lieux en plus, dont les points sont des lieux ajoutés
+    couches = [categorie_couche(x) | {"commune": x["commune"], "commune_nom": noms.get(x["commune"], "")} for x in couches]
+    ecrire_json(os.path.join(CONTENUS_DIR, territoire, "lieux.json"), {"version": 1, "generated_at": gen, "ajouts": ajouts, "masques": masques,
+                                                                       "corrections": corrections, "couches": couches})
     # photos qui ne servent plus (correction annulée, photo remplacée) : retirées après une heure
     # (une photo envoyée attend l'enregistrement de sa fiche)
     dossier = os.path.join(CONTENUS_DIR, territoire, "photos")
@@ -449,7 +454,7 @@ def valider_message(d, ctx):
 
 def valider_lieu(d, ctx, photos_dir):
     cat = d.get("cat")
-    if cat not in CATEGORIES:
+    if cat not in CATEGORIES and cat not in {c["id"] for c in ctx["couches"]}:
         raise Refus(400, "catégorie inconnue")
     try:
         lat, lon = float(d.get("lat")), float(d.get("lon"))
@@ -651,6 +656,22 @@ def valider_icones(i):
 
 
 # ------------------------------------------------------------------ événements
+
+def valider_couche(d, ctx):
+    """Couche libre de la commune (composteurs, boîtes à livres, bancs…) : un nom, un pictogramme, une couleur, et
+    visible d'emblée ou à activer par l'habitant comme les couches pratiques. Ses points sont des lieux ajoutés."""
+    picto, couleur = d.get("picto") or "", d.get("couleur") or ""
+    if not isinstance(picto, str) or not re.fullmatch(r"[a-z0-9-]{1,24}", picto):
+        raise Refus(400, "choisissez un dessin")
+    if not isinstance(couleur, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", couleur):
+        raise Refus(400, "couleur invalide")
+    return {"nom": texte(d, "nom", 40), "picto": picto, "couleur": couleur.lower(), "pratique": d.get("pratique") is True}
+
+
+def categorie_couche(x):
+    """Catégorie de lieux d'une couche de la commune (identifiant préfixé : jamais confondu avec une catégorie d'origine)."""
+    return {"id": f"couche-{x['id']}", "label": x["nom"], "color": x["couleur"], "picto": x["picto"], "pratique": x["pratique"], "couche": True}
+
 
 EVT_CATEGORIES = {"fete": "Fête et animation", "culture": "Culture et spectacle", "sport": "Sport", "marche": "Marché et brocante",
                   "enfants": "Enfants et familles", "nature": "Nature et balade", "citoyen": "Vie citoyenne", "autre": "Autre"}
@@ -1044,11 +1065,13 @@ def contexte(slug):
             # couches pratiques : emplacement, places, prises… (distingue « Défibrillateur » de « Défibrillateur »)
             "details": (p[6] if len(p) > 6 else {}).get("d", [])}
            for p in pois.get("pois", []) if p[3] == (e.get("commune_osm") or e["nom"])]
+    with db() as c:
+        couches = [categorie_couche(dict(json.loads(r["data"]), id=r["id"])) for r in c.execute("SELECT * FROM couches WHERE commune=? ORDER BY json_extract(data,'$.nom')", (slug,))]
     # « commune_ban » : nom de la commune pour la Base adresse nationale (peut différer du nom affiché de la commune)
     return {"slug": slug, "nom": e["nom"], "commune_ban": e.get("commune_osm") or e["nom"], "territoire": t, "reseau": net.get("tenant", {}).get("name", t),
             "bbox": net.get("tenant", {}).get("bbox", [-180, -90, 180, 90]), "center": net.get("tenant", {}).get("center"),
             "lignes": lignes, "lignes_codes": {l["code"] for l in lignes}, "arrets": arrets, "arrets_noms": set(arrets),
-            "osm": osm, "categories": pois.get("categories", []),
+            "osm": osm, "categories": pois.get("categories", []), "couches": couches,
             "evt_categories": [{"id": k, "label": v} for k, v in EVT_CATEGORIES.items()],
             "genes": [{"id": k, "label": v} for k, v in GENES.items()]}
 
@@ -1218,7 +1241,7 @@ def limiter(cle, n, secondes):
 
 # ------------------------------------------------------------------ HTTP
 
-ROUTES = re.compile(r"^/api/mairie/communes/([a-z0-9-]+)/(contexte|messages|lieux|masques|corrections|photos|stats|parcours|trace|evenements|imports|signalements|identite|logo|travaux|marches|agenda-site)(?:/([A-Za-z0-9_-]{6,40}))?$")
+ROUTES = re.compile(r"^/api/mairie/communes/([a-z0-9-]+)/(contexte|messages|lieux|masques|corrections|photos|stats|parcours|trace|evenements|imports|signalements|identite|logo|travaux|marches|couches|agenda-site)(?:/([A-Za-z0-9_-]{6,40}))?$")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1338,15 +1361,16 @@ class Handler(BaseHTTPRequestHandler):
         self.envoyer(200, {"ok": True}, [("Set-Cookie", f"{COOKIE}={s}; Path=/api/mairie; Max-Age={SESSION_JOURS * 86400}; HttpOnly; Secure; SameSite=Strict")])
 
     def couche(self, methode, a, slug, ctx, table, ident, now):
-        """Travaux et marchés de la commune : liste, ajout, modification, suppression (publiés aussitôt)."""
-        nom = {"travaux": ("travaux", "titre", "travaux introuvables"), "marches": ("marché", "nom", "marché introuvable")}[table]
+        """Travaux, marchés et couches libres de la commune : liste, ajout, modification, suppression (publiés aussitôt)."""
+        nom = {"travaux": ("travaux", "titre", "travaux introuvables"), "marches": ("marché", "nom", "marché introuvable"),
+               "couches": ("couche", "nom", "couche introuvable")}[table]
         if methode == "GET":
             ordre = "json_extract(data,'$.debut')" if table == "travaux" else "json_extract(data,'$.nom')"
             with db() as c:
                 rows = c.execute(f"SELECT * FROM {table} WHERE commune=? ORDER BY {ordre}", (slug,)).fetchall()
             return self.envoyer(200, {table: [dict(json.loads(r["data"]), id=r["id"], modifie=r["modifie"], auteur=r["auteur"]) for r in rows]})
         if methode in ("POST", "PUT"):
-            doc = (valider_travaux if table == "travaux" else valider_marche)(self.corps(), ctx)
+            doc = {"travaux": valider_travaux, "marches": valider_marche, "couches": valider_couche}[table](self.corps(), ctx)
             with LOCK, db() as c:
                 if methode == "POST":
                     ident = secrets.token_urlsafe(9)
@@ -1359,7 +1383,9 @@ class Handler(BaseHTTPRequestHandler):
         if methode == "DELETE" and ident:
             with LOCK, db() as c:
                 c.execute(f"DELETE FROM {table} WHERE id=? AND commune=?", (ident, slug))
-                journal(c, a["email"], f"{nom[0]} supprimé", f"{slug} {ident}")
+                if table == "couches":  # ses points partent avec elle (l'espace mairie le dit avant de supprimer)
+                    c.execute("DELETE FROM lieux WHERE commune=? AND json_extract(data,'$.cat')=?", (slug, f"couche-{ident}"))
+                journal(c, a["email"], f"{nom[0]} supprimé{'e' if table == 'couches' else ''}", f"{slug} {ident}")
             publier(ctx["territoire"])
             return self.envoyer(200, {"ok": True})
         raise Refus(405, "méthode non prise en charge")
@@ -1481,7 +1507,7 @@ class Handler(BaseHTTPRequestHandler):
                     journal(c, a["email"], "événement supprimé", f"{slug} {ident}")
                 publier(t)
                 return self.envoyer(200, {"ok": True})
-        if quoi in ("travaux", "marches"):
+        if quoi in ("travaux", "marches", "couches"):
             return self.couche(methode, a, slug, ctx, quoi, ident, now)
         if quoi == "imports":
             with db() as c:
