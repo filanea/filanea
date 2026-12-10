@@ -9,7 +9,7 @@ Ouvrez un ticket en indiquant le territoire, l'écran (ou l'adresse de la page),
 avez vu. Pour un horaire ou un tracé faux, précisez la ligne, l'arrêt et le jour : l'erreur vient souvent des données
 publiées par le réseau, et nous la lui signalerons.
 
-Une faille de sécurité ne se signale pas dans un ticket public : écrivez à contact@tuatam.fr.
+Une faille de sécurité ne se signale pas dans un ticket public : écrivez à contact@filanea.fr.
 
 ## Proposer du code
 
@@ -34,4 +34,4 @@ En proposant une contribution, vous acceptez qu'elle soit publiée sous la licen
 ## Code de conduite
 
 Soyez courtois et constructifs. Les propos discriminants, le harcèlement et les attaques personnelles ne sont pas
-tolérés ; les messages concernés seront retirés et leurs auteurs exclus du projet. Signalement : contact@tuatam.fr.
+tolérés ; les messages concernés seront retirés et leurs auteurs exclus du projet. Signalement : contact@filanea.fr.
