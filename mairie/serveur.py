@@ -45,7 +45,9 @@ import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
+from email.headerregistry import Address
 from email.message import EmailMessage
+from email.utils import formatdate, make_msgid
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from zoneinfo import ZoneInfo
@@ -58,6 +60,8 @@ ENCARTS_FILE = os.environ.get("ENCARTS_FILE", os.path.join(HERE, "..", "pipeline
 USAGE_LOG = os.environ.get("USAGE_LOG", "")
 ORIGIN = os.environ.get("ORIGIN", "http://localhost:5199").rstrip("/")
 MAIL = os.environ.get("MAIL", "console")
+# adresse d'expédition (msmtp) : du même domaine que les liens envoyés, sinon des messageries écartent les e-mails
+MAIL_FROM = os.environ.get("MAIL_FROM", "")
 SMTP_HOST = os.environ.get("SMTP_HOST", "localhost")
 SMTP_PORT = int(os.environ.get("SMTP_PORT", "1025"))
 BRAND_FILE = os.environ.get("BRAND_FILE", os.path.join(HERE, "..", "brand.json"))
@@ -1367,25 +1371,19 @@ def envoyer_lien(email, nom, jeton):
         f"Il est valable {JETON_MIN} minutes et ne sert qu'une fois.\n"
         "Si vous n'êtes pas à l'origine de cette demande, ignorez ce message : rien ne change sans ce lien.\n\n"
         f"{nom_service} · {contact}\n")
-    # texte seul : Gmail écarte sans bruit la version HTML (bouton de connexion vers un autre domaine que l'expéditeur),
-    # alors que la version texte arrive (essais du 10/12/2026)
-    if MAIL == "msmtp":
-        subprocess.run(["msmtp", "-t"], input=msg.as_bytes(), check=True, timeout=60)
-    elif MAIL == "smtp":
-        msg["From"] = f"{nom_service} <espace-mairie@localhost>"
-        try:
-            with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=10) as smtp:
-                smtp.send_message(msg)
-            log(f"[e-mail pour {email}] déposé dans Mailpit ({SMTP_HOST}:{SMTP_PORT})")
-        except OSError as err:
-            log(f"[e-mail pour {email}] SMTP indisponible ({err}) : {url}")
-    else:
-        log(f"[e-mail pour {email}] {url}")
+    # texte seul : Gmail écartait sans bruit la version HTML (bouton de connexion vers un autre domaine que l'expéditeur),
+    # alors que la version texte arrivait (essais du 10/12/2026)
+    envoyer_mail(msg)
 
 
 def envoyer_mail(msg):
     nom_service, _ = marque()
+    if "Date" not in msg:
+        msg["Date"] = formatdate(localtime=True)
     if MAIL == "msmtp":
+        if MAIL_FROM:
+            msg["From"] = Address(nom_service, addr_spec=MAIL_FROM)
+            msg["Message-ID"] = make_msgid(domain=MAIL_FROM.rpartition("@")[2])
         subprocess.run(["msmtp", "-t"], input=msg.as_bytes(), check=True, timeout=60)
     elif MAIL == "smtp":
         msg["From"] = f"{nom_service} <espace-mairie@localhost>"

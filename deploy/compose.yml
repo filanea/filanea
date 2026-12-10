@@ -45,6 +45,8 @@ services:
       USAGE_LOG: /maillage/logs/usage.log
       ORIGIN: https://carte.filanea.fr
       MAIL: msmtp
+      # expéditeur des e-mails de l'espace mairie : boîte OVH du domaine des liens (filanea.fr), compte dans msmtprc-filanea
+      MAIL_FROM: espace-mairie@filanea.fr
       BRAND_FILE: /maillage/depot/demonstrateur/brand.json
       # « 1 » le jour où l'application est ouverte à tous (voir nginx.conf, location /) : l'extension WordPress affiche alors ses liens
       APPLI_PUBLIQUE: "0"
@@ -59,7 +61,7 @@ services:
       - ./contenus:/contenus
       # données en ligne, registre des communes, journal d'usage (dossier parent : donnees/ est renommé à chaque mise à jour)
       - .:/maillage:ro
-      - /srv/sites/_mail/msmtprc:/run/secrets-msmtp/msmtprc:ro
+      - /srv/sites/_mail/msmtprc-filanea:/run/secrets-msmtp/msmtprc:ro
     networks: [interne]
   # Relais du temps réel des bus (tempsreel/serveur.py) : joignable seulement par nginx (/api/tr/).
   # Même image que l'espace mairie (Python, certificats, fuseau horaire) ; sortie Internet vers les flux des réseaux.
