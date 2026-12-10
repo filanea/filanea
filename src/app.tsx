@@ -457,9 +457,13 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
     </nav>
   )
 
+  // fiche ouverte (arrêt, ligne, lieu…) sur téléphone : la barre du bas s'efface pour laisser la place à la carte,
+  // la fiche a son bouton retour
+  const sansBarre = !desktop && tab === 'explore' && detail != null
+
   return (
     <RoutePreview.Provider value={preview}>
-    <div class={`shell${desktop ? ' desktop' : ''}${!desktop && snap === 'full' ? ' sheet-full' : ''}`}>
+    <div class={`shell${desktop ? ' desktop' : ''}${!desktop && snap === 'full' ? ' sheet-full' : ''}${sansBarre ? ' sans-barre' : ''}`}>
       <a class="skip-link" href="#contenu" onClick={e => { e.preventDefault(); if (snap === 'peek') setSnap('half'); document.getElementById('contenu')?.focus() }}>Aller au contenu</a>
       {!mapReady && <div class="map-loading" role="status"><div class="spinner" /> Chargement de la carte…</div>}
       <MapView net={net} start={commune ? [commune.lon, commune.lat] : undefined} basemap={basemap} ambiance={ambiance} couleur={couleur} onReady={() => setMapReady(true)} user={pos} highlightRoute={highlightRoute} previewRoute={previewRoute} journey={journey} focus={focus} padding={padding} onPlace={openPlace} onRoute={openRoute} kinds={kinds}
@@ -502,11 +506,11 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
         </span>
       </div>
       </header>
-      <Sheet snap={snap} setSnap={setSnap} onHeight={setSheetH} desktop={desktop} rubrique={rubrique} scrollKey={`${tab}|${stack.length}|${trip.selected}|${trip.booking}`}>
+      <Sheet snap={snap} setSnap={setSnap} onHeight={setSheetH} desktop={desktop} barre={sansBarre ? 0 : 56} rubrique={rubrique} scrollKey={`${tab}|${stack.length}|${trip.selected}|${trip.booking}`}>
         {sousNav}
         {content}
       </Sheet>
-      <nav class="tabbar" aria-label="Navigation principale" style={{ '--n': sections.length }}>
+      <nav class="tabbar" aria-label="Navigation principale" style={{ '--n': sections.length }} inert={sansBarre} aria-hidden={sansBarre || undefined}>
         {sections.map(([t, label]) => (
           <button key={t} class={section === t ? 'on' : ''} data-r={t} aria-current={section === t ? 'page' : undefined} onClick={() => allerSection(t)}>
             <span class="tab-ic"><Icon name={SECTION_ICONE[t]} /></span><span>{label}</span>
@@ -564,19 +568,19 @@ function PoiLegend({ pois, shown, onShown, masquees, basculer, onClose }: {
 }
 
 /** Feuille glissante (mobile) / panneau latéral (bureau). */
-function Sheet({ snap, setSnap, onHeight, desktop, rubrique, scrollKey, children }: {
-  snap: Snap; setSnap: (s: Snap) => void; onHeight: (h: number) => void; desktop: boolean; rubrique: Theme; scrollKey: string; children: ComponentChildren
+function Sheet({ snap, setSnap, onHeight, desktop, barre, rubrique, scrollKey, children }: {
+  snap: Snap; setSnap: (s: Snap) => void; onHeight: (h: number) => void; desktop: boolean; barre: number; rubrique: Theme; scrollKey: string; children: ComponentChildren
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
   const drag = useRef<{ y: number; h: number } | null>(null)
   const [dragH, setDragH] = useState<number | null>(null)
   const vh = typeof window !== 'undefined' ? window.innerHeight : 800
-  const tabbar = 64
+  const tabbar = barre
   // replié : la poignée et le titre de l'écran seulement, pour laisser presque toute la place à la carte
   const heights: Record<Snap, number> = { peek: 118, half: 0.5 * vh, full: vh - tabbar - 56 }
   const h = dragH ?? heights[snap]
-  useEffect(() => { onHeight(desktop ? 0 : h + tabbar) }, [h, desktop])
+  useEffect(() => { onHeight(desktop ? 0 : h + tabbar) }, [h, desktop, tabbar])
   useEffect(() => { scroller.current?.scrollTo({ top: 0 }) }, [scrollKey])
 
   const down = (e: PointerEvent) => { drag.current = { y: e.clientY, h }; (e.target as HTMLElement).setPointerCapture(e.pointerId) }
