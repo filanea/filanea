@@ -184,6 +184,9 @@ fieldset .m-check:last-child input { margin-top: .15rem; }
 /* badges d'état */
 .m-badge { display: inline-flex; align-items: center; gap: .25rem; font-size: var(--t-xs); font-weight: 700; padding: .1rem .55rem; border-radius: 999px; background: var(--info-bg); color: var(--info); margin-right: .35rem; }
 .m-badge.warn { background: var(--warn-bg); color: var(--warn); }
+/* contenu recoupant celui d'une commune voisine : information, ou alerte quand la carte montre celui de la voisine */
+.m-doublon { color: var(--info); }
+.m-doublon.warn { color: var(--warn); font-weight: 600; }
 .m-badge.ok { background: var(--ok-bg); color: var(--ok); }
 .m-badge.off { background: var(--surface-2); color: var(--muted); }
 .m-badge.danger { background: #fdecec; color: #a11a1a; }

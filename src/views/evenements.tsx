@@ -171,7 +171,7 @@ export function EvenementView({ net, e, now, pos, onBack, onPlace, onGo, pois, o
           : <>Repris de l’agenda du site de {mairie(e.commune_nom)}{site ? ` (${site})` : ''}.</>}{e.heure_debut ? '' : ' Les horaires ne sont pas indiqués : vérifiez-les auprès des organisateurs.'}</>
         : e.source
         ? <>{e.avant && <>Événement mis en avant par {mairie(e.commune_nom)}. </>}Source : {e.source}, via DATAtourisme. Les horaires ne sont pas fournis : vérifiez-les auprès des organisateurs.</>
-        : <>Événement proposé par {mairie(e.commune_nom)}. Vérifiez auprès des organisateurs en cas de météo défavorable.</>}</p>
+        : <>Événement proposé par {mairie(e.commune_nom)}{e.aussi?.length ? ` et ${e.aussi.map(a => mairie(a.commune_nom)).join(' et ')}` : ''}. Vérifiez auprès des organisateurs en cas de météo défavorable.</>}</p>
     </div>
   )
 }
