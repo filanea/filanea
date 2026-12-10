@@ -19,7 +19,9 @@ type Evenement = { id?: string; doublon?: string; titre: string; texte: string; 
 type Message = { id?: string; titre: string; texte: string; debut: string; fin: string; gravite: 'info' | 'perturbation' | 'alerte'; lignes: string[]; arrets: string[]; lien: string; modifie?: string; auteur?: string }
 type Lieu = { id?: string; doublon?: string; nom: string; cat: string; lat: number; lon: number; adresse: string; horaires: string; tel: string; web: string; description?: string; photo?: string; photo_credit?: string; nouveau_jusqu?: string }
 type Correction = { nom?: string; cat?: string; lat?: number; lon?: number; horaires?: string; tel?: string; web?: string; description?: string; photo?: string; photo_credit?: string; nouveau_jusqu?: string; modifie?: string }
-type Osm = { cle: string; nom: string; cat: string; type: string; lat: number; lon: number; horaires: string; tel: string; web: string; details?: string[]; masque: boolean; correction?: Correction | null }
+type Osm = { cle: string; nom: string; cat: string; type: string; lat: number; lon: number; horaires: string; tel: string; web: string; details?: string[]; masque: boolean; correction?: Correction | null
+  /** correction à proposer à OpenStreetMap : texte de la note ; dernière note envoyée (état OSM : open, closed, hidden) */
+  note_texte?: string; note?: { note: number; envoye: string; statut: string; ferme: string; a_jour: boolean } }
 type Travaux = { id?: string; doublon?: string; titre: string; texte: string; gene: string; gene_label?: string; debut: string; fin: string; lat: number; lon: number; adresse: string; lien: string; modifie?: string }
 /** couche libre de la commune (composteurs, boîtes à livres…) : ses points sont des lieux de la mairie, de catégorie « couche-<id> » */
 type CoucheLibre = { id?: string; nom: string; picto: string; couleur: string; pratique: boolean; modifie?: string }
@@ -1045,6 +1047,7 @@ async function vueLieux(vue: HTMLElement, edition?: Lieu, ouvert = !!edition, co
     <h2>Lieux ajoutés par la mairie <span class="m-count">${ajouts.length}</span></h2>
     ${ajouts.length ? `<ul class="m-list m-card">${ajouts.map(l => `<li class="m-item"><div class="t"><span class="m-badge">${esc(catLabel(l.cat))}</span>${l.nouveau_jusqu && l.nouveau_jusqu >= auj() ? `<span class="m-badge ok">Nouveau jusqu’au ${fmtDate(l.nouveau_jusqu)}</span>` : ''}<strong>${esc(l.nom)}</strong><span class="m-small m-muted">${esc(l.adresse || `${l.lat.toFixed(5)}, ${l.lon.toFixed(5)}`)}${l.horaires ? ' · ' + esc(l.horaires) : ''}</span>${doublon(l.doublon)}</div>
       <div class="m-actions"><button class="m-btn small" data-edit="${l.id}">Modifier<span class="m-sr"> « ${esc(l.nom)} »</span></button><button class="m-btn small danger" data-del="${l.id}">Supprimer<span class="m-sr"> « ${esc(l.nom)} »</span></button></div></li>`).join('')}</ul>` : vide('pin', 'Aucun lieu ajouté pour l’instant. Un marché, une salle, un équipement manque ? Ajoutez-le avec « Ajouter un lieu ».')}
+    ${blocOsm(osm.filter(p => p.correction))}
     <h2>Lieux issus d'OpenStreetMap et des annuaires publics <span class="m-count">${osm.length}</span></h2>
     <div class="m-row m-filtres">
       <label class="m-field"><span class="m-sr">Filtrer par nom</span><input type="search" id="q-osm" placeholder="Filtrer : mairie, école, pharmacie…" /></label>
@@ -1057,7 +1060,7 @@ async function vueLieux(vue: HTMLElement, edition?: Lieu, ouvert = !!edition, co
         <div class="m-actions"><button class="m-btn small danger" data-orph="${esc(o.cle)}">Supprimer la correction<span class="m-sr"> de « ${esc(o.cle.split('|')[0])} »</span></button></div></li>`).join('')}</ul></div>` : ''}
     <ul class="m-list m-card" id="l-osm">${osm.map(p => { const n = p.correction?.nom ?? p.nom; return `<li class="m-item" data-c="${esc(p.correction?.cat ?? p.cat)}" data-n="${esc((n + ' ' + p.nom + ' ' + p.type + ' ' + (p.details ?? []).join(' ')).toLowerCase())}"><div class="t"><span>${p.correction ? '<span class="m-badge ok">Corrigé</span>' : ''}<span class="m-badge ${p.masque ? 'off' : ''}">${esc(catLabel(p.correction?.cat ?? p.cat))}</span></span><strong>${esc(n)}</strong><span class="m-small m-muted">${esc(p.type)}${p.details?.length ? ` · ${esc(p.details.join(' · '))}` : ''}${p.correction?.nom ? ` · nom d’origine : ${esc(p.nom)}` : ''}${p.masque ? ' · masqué' : ''}</span></div>
       <div class="m-actions">${p.masque ? '' : `<button class="m-btn small" data-corr="${esc(p.cle)}">Modifier<span class="m-sr"> « ${esc(n)} »</span></button>`}<button class="m-btn small" data-mask="${esc(p.cle)}" data-v="${p.masque ? '0' : '1'}">${p.masque ? 'Afficher' : 'Masquer'}<span class="m-sr"> « ${esc(n)} »</span></button></div></li>` }).join('')}</ul>
-    <p class="m-small m-muted">« Modifier » corrige la fiche dans Filanea : nom, catégorie, position, horaires, téléphone, site, description et photo. La correction est gardée à chaque mise à jour des données et publiée en données ouvertes (licence ODbL, comme OpenStreetMap). Pour qu’elle profite aussi aux autres cartes, corrigez le lieu sur openstreetmap.org, ou sa fiche Service-Public.fr pour un service public.</p>`
+    <p class="m-small m-muted">« Modifier » corrige la fiche dans Filanea : nom, catégorie, position, horaires, téléphone, site, description et photo. La correction est gardée à chaque mise à jour des données et publiée en données ouvertes (licence ODbL, comme OpenStreetMap). Pour qu’elle profite aussi aux autres cartes, proposez-la à OpenStreetMap (rubrique « Vos corrections et OpenStreetMap »), ou corrigez la fiche Service-Public.fr d’un service public.</p>`
   const fermer = () => { fermerTiroir(); vueLieux(vue) }
   if (corr) await formCorrection(vue, panneau, corr, fermer)
   else await formLieu(vue, panneau, fermer, edition)
@@ -1068,6 +1071,11 @@ async function vueLieux(vue: HTMLElement, edition?: Lieu, ouvert = !!edition, co
     try { await api(`/communes/${commune.slug}/lieux/${b.dataset.del}`, { method: 'DELETE' }); statut('Lieu supprimé.'); vueLieux(vue) } catch (err) { statut((err as Error).message) }
   }))
   $$('[data-corr]', vue).forEach(b => (b.onclick = () => ouvrirDepuis(`[data-corr="${CSS.escape(b.dataset.corr!)}"]`, () => vueLieux(vue, undefined, true, osm.find(p => p.cle === b.dataset.corr)!))))
+  $$<HTMLButtonElement>('[data-osm]', vue).forEach(b => (b.onclick = async () => {
+    if (!confirm('Envoyer cette note à OpenStreetMap ? Elle sera publique sur openstreetmap.org, et des contributeurs bénévoles la vérifieront avant de corriger la carte.')) return
+    b.disabled = true
+    try { await api(`/communes/${commune.slug}/osm`, { body: { cle: b.dataset.osm } }); statut('Note envoyée à OpenStreetMap.'); vueLieux(vue) } catch (err) { b.disabled = false; statut((err as Error).message) }
+  }))
   $$('[data-orph]', vue).forEach(b => (b.onclick = async () => {
     if (!confirm('Supprimer cette correction ? Elle ne s’applique déjà plus.')) return
     try { await api(`/communes/${commune.slug}/corrections`, { body: { cle: b.dataset.orph, annuler: true } }); statut('Correction supprimée.'); vueLieux(vue) } catch (err) { statut((err as Error).message) }
@@ -1084,6 +1092,26 @@ async function vueLieux(vue: HTMLElement, edition?: Lieu, ouvert = !!edition, co
     $('#n-osm', vue).textContent = v || c ? `${n} lieu${n > 1 ? 'x' : ''} affiché${n > 1 ? 's' : ''} sur ${osm.length}` : ''
   }
   finVolets(vue, ouvert, fermer)
+}
+
+/** Lieux corrigés par la mairie et leur proposition à OpenStreetMap (étape M6) : texte exact de la note, état de la dernière envoyée. */
+function blocOsm(corriges: Osm[]) {
+  if (!corriges.length) return ''
+  const lienNote = (n: number) => `<a href="https://www.openstreetmap.org/note/${n}" target="_blank" rel="noopener">voir la note<span class="m-sr"> (nouvel onglet)</span></a>`
+  const etat = (p: Osm) => {
+    const n = p.note
+    if (!p.note_texte) return 'Rien à proposer : la description et la photo restent à la mairie.'
+    if (!n) return 'Pas encore proposée.'
+    const quand = n.statut === 'closed' ? `Traitée par un contributeur le ${fmtDate(n.ferme || n.envoye)}` : n.statut === 'hidden' ? 'Retirée par la modération d’OpenStreetMap' : `Proposée le ${fmtDate(n.envoye)}, en attente de vérification`
+    return `${quand} (${lienNote(n.note)})${n.a_jour ? '.' : ' ; vous avez modifié la fiche depuis.'}`
+  }
+  const bouton = (p: Osm) => !p.note_texte || (p.note?.a_jour && p.note.statut === 'open') ? ''
+    : `<button class="m-btn small" data-osm="${esc(p.cle)}">${p.note ? 'Proposer de nouveau' : 'Proposer à OpenStreetMap'}<span class="m-sr"> : « ${esc(p.correction?.nom ?? p.nom)} »</span></button>`
+  return `<h2>Vos corrections et OpenStreetMap <span class="m-count">${corriges.length}</span></h2>
+    <p class="m-small m-muted">Proposez vos corrections à OpenStreetMap : elles profiteront à toutes les cartes qui s’en servent. Chacune part en note publique, que des contributeurs bénévoles vérifient avant de corriger la carte (souvent en quelques jours ou semaines). Seuls le nom, la catégorie, la position, les horaires, le téléphone et le site sont envoyés ; jamais la description ni la photo.</p>
+    <ul class="m-list m-card">${corriges.map(p => `<li class="m-item"><div class="t"><strong>${esc(p.correction?.nom ?? p.nom)}</strong><span class="m-small m-muted">${etat(p)}</span>
+      ${p.note_texte ? `<details class="m-note"><summary>Texte de la note</summary><p>${esc(p.note_texte)}</p></details>` : ''}</div>
+      <div class="m-actions">${bouton(p)}</div></li>`).join('')}</ul>`
 }
 
 /** Formulaire d'un lieu de la mairie (rubrique Lieux utiles), ou d'un point d'une de ses couches (catégorie `cat` proposée).

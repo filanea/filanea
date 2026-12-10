@@ -428,7 +428,8 @@ def main():
             seen.setdefault((name, cat, gi, gj), []).append((la, lo))
             stop_name = places[pi][0]
             commune = stop_name.split(",")[0].strip() if "," in stop_name else (tags.get("addr:city") or "")
-            extra = {}
+            # élément d'origine (« node/123 ») : les corrections des mairies peuvent y renvoyer (notes OpenStreetMap)
+            extra = {"o": f"{el['type']}/{el['id']}"} if el.get("type") and el.get("id") else {}
             if tags.get("opening_hours"):
                 extra["h"] = tags["opening_hours"][:200]
             if cat != "defibrillateurs" and (tags.get("phone") or tags.get("contact:phone")):

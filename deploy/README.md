@@ -24,6 +24,9 @@ Même schéma que les autres sites statiques du VPS (voir `/srv/sites/README.md`
   alors leurs liens vers la carte), puis `./deploy/deploy-vps.sh --config`. Côté vitrine (`vitrine/index.html`) :
   retirer `&liens=non` de l'encart de démonstration et remettre le bouton « Explorer la carte d'Annonay »
   (`https://carte.filanea.fr/?reseau=coqueligo&commune=07010`) à la place de « Demander la carte de votre commune ».
+- Notes OpenStreetMap (corrections des lieux proposées par les mairies) : `OSM_API` dans le service `mairie` de
+  `compose.yml` (vide = envoi désactivé). Elles partent anonymes ; pour les signer du compte OpenStreetMap de
+  Filanea, fournir son jeton OAuth 2 (droit « write_notes ») dans `OSM_JETON`, hors du dépôt.
 
 ## Publier une mise à jour (depuis le Mac)
 

@@ -50,6 +50,8 @@ services:
       APPLI_PUBLIQUE: "0"
       # moteurs de calcul des chemins de l'éditeur de parcours, par territoire (sinon : serveurs publics de FOSSGIS)
       CHEMINS: '{"paysdegex": {"pied": "http://maillage-chemins-pied:5000", "velo": "http://maillage-chemins-velo:5000"}}'
+      # corrections des lieux proposées en notes OpenStreetMap (anonymes tant qu'OSM_JETON, jeton OAuth 2 du compte Filanea, n'est pas fourni)
+      OSM_API: https://api.openstreetmap.org
     volumes:
       - ./depot/demonstrateur/mairie:/app:ro
       - ./espace:/espace
