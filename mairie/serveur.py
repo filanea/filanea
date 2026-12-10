@@ -612,7 +612,7 @@ def valider_accueil(a):
     return {"texte": t, **({"lien": adresse, "intitule": intitule or "En savoir plus"} if adresse else {})}
 
 
-CARTE_FONDS = ("plan", "satellite", "velo")
+CARTE_FONDS = ("plan", "ign", "satellite", "velo")
 CARTE_AMBIANCES = ("sobre", "nature", "commune")
 CARTE_COUCHES = ("urbain", "tad", "scolaire", "region", "gares", "lieux", "parcours", "evenements")
 

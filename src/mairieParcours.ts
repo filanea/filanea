@@ -3,6 +3,7 @@
 import { Map as MLMap, Marker, LngLatBounds, type GeoJSONSource } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import './mairieParcours.css'
+import { detaillerFond } from './fondDetaille'
 
 type LngLat = [number, number]
 type Usage = 'pied' | 'velo' | 'mixte'
@@ -196,6 +197,7 @@ async function editeur(vue: HTMLElement, o: Outils, p?: Parcours) {
     })
   }
   m.on('load', () => {
+    detaillerFond(m)
     m.addSource('lieux', { type: 'geojson', data: { type: 'FeatureCollection', features: lieux.map(l => ({ type: 'Feature', properties: { nom: l.nom }, geometry: { type: 'Point', coordinates: [l.lon, l.lat] } })) } })
     m.addSource('trace', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
     const rond = { 'line-cap': 'round', 'line-join': 'round' } as const

@@ -1411,7 +1411,7 @@ async function vueIdentite(vue: HTMLElement) {
           <label class="m-format"><input type="radio" name="prereglage" value="" /><span class="m-carte-vignette" data-fond="plan" data-ambiance="sobre" aria-hidden="true"><i class="c-perso"></i></span><strong>Sur mesure</strong><span>Vos propres réglages, ci-dessous.</span></label>
         </div></fieldset>
         <details class="m-pli-carte"><summary>Régler en détail</summary>
-          <fieldset><legend>Fond</legend><div class="m-radio">${([['plan', 'Plan'], ['satellite', 'Photos aériennes'], ['velo', 'Plan vélo']] as const).map(([v, l]) => `<label><input type="radio" name="fond" value="${v}" />${l}</label>`).join('')}</div></fieldset>
+          <fieldset><legend>Fond</legend><div class="m-radio">${([['plan', 'Plan'], ['ign', 'Plan IGN'], ['satellite', 'Photos aériennes'], ['velo', 'Plan vélo']] as const).map(([v, l]) => `<label><input type="radio" name="fond" value="${v}" />${l}</label>`).join('')}</div></fieldset>
           <fieldset><legend>Ambiance du plan</legend><div class="m-radio">${([['sobre', 'Sobre'], ['nature', 'Nature'], ['commune', 'Aux couleurs de la commune']] as const).map(([v, l]) => `<label><input type="radio" name="ambiance" value="${v}" />${l}</label>`).join('')}</div></fieldset>
           <fieldset><legend>Couches affichées au départ</legend><div class="m-radio">${COUCHES.map(([v, l]) => `<label><input type="checkbox" name="couche" value="${v}" />${l}</label>`).join('')}</div></fieldset>
         </details>
@@ -1492,7 +1492,7 @@ async function vueIdentite(vue: HTMLElement) {
     majCompteur()
     const acc = accueilForm()
     const carte = carteForm()
-    const fondCarte = carte.fond === 'satellite' ? 'linear-gradient(135deg,#5d6b48,#8a8f6a 40%,#6f7f5a)' : carte.fond === 'velo' ? '#f2f0e8'
+    const fondCarte = carte.fond === 'satellite' ? 'linear-gradient(135deg,#5d6b48,#8a8f6a 40%,#6f7f5a)' : carte.fond === 'velo' ? '#f2f0e8' : carte.fond === 'ign' ? '#f7f3ea'
       : (peintureAmbiance(carte.ambiance, c).find(x => x[0] === 'background')?.[2] ?? '#f2f3f0')
     $('#id-apercu', vue).style.background = fondCarte
     const icones = iconesForm()

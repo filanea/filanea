@@ -254,10 +254,10 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
   }
   // fond de carte : le choix fait sur l'appareil, sinon celui que propose la commune
   const [basemapChoix, setBasemapState] = useState<Basemap | null>(() => {
-    try { const v = localStorage.getItem('maillage:basemap'); if (v === 'plan' || v === 'satellite' || v === 'velo') return v } catch { /* stockage indisponible */ }
+    try { const v = localStorage.getItem('maillage:basemap'); if (v === 'plan' || v === 'ign' || v === 'satellite' || v === 'velo') return v } catch { /* stockage indisponible */ }
     return null
   })
-  const basemap: Basemap = basemapChoix ?? (carte?.fond === 'satellite' || carte?.fond === 'velo' ? carte.fond : 'plan')
+  const basemap: Basemap = basemapChoix ?? (carte?.fond && carte.fond !== 'plan' ? carte.fond : 'plan')
   const setBasemap = (b: Basemap) => { setBasemapState(b); try { localStorage.setItem('maillage:basemap', b) } catch { /* idem */ } }
   const [basemapOpen, setBasemapOpen] = useState(false)
   const [mapReady, setMapReady] = useState(false)
@@ -495,7 +495,7 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
             {basemapOpen && (
               <div class="basemap-menu" id="basemap-menu" role="group" aria-label="Fond de carte"
                 onKeyDown={e => { if (e.key === 'Escape') { setBasemapOpen(false); basemapBtn.current?.focus() } }}>
-                {([['plan', 'Plan', 'Rues et lieux'], ['satellite', 'Satellite', 'Photos aériennes IGN'], ['velo', 'Vélo', 'Pistes et bandes cyclables']] as const).map(([k, label, sub]) => (
+                {([['plan', 'Plan', 'Rues et lieux'], ['ign', 'Plan IGN', 'Numéros, bâtiments publics'], ['satellite', 'Satellite', 'Photos aériennes IGN'], ['velo', 'Vélo', 'Pistes et bandes cyclables']] as const).map(([k, label, sub]) => (
                   <button key={k} aria-pressed={basemap === k} class={`basemap-opt${basemap === k ? ' on' : ''}`}
                     onClick={() => { setBasemap(k); setBasemapOpen(false); basemapBtn.current?.focus() }}>
                     <span class={`basemap-thumb thumb-${k}`} aria-hidden="true" />

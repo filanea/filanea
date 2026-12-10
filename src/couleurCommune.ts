@@ -27,7 +27,7 @@ export function couleurLisible(hex: string, seuil = 4.5): string {
 
 // ------------------------------------------------------------------ carte proposée par la commune (rubrique « Identité »)
 
-export type Fond = 'plan' | 'satellite' | 'velo'
+export type Fond = 'plan' | 'ign' | 'satellite' | 'velo'
 export type Ambiance = 'sobre' | 'nature' | 'commune'
 export type Couche = 'urbain' | 'tad' | 'scolaire' | 'region' | 'gares' | 'lieux' | 'parcours' | 'evenements'
 export interface CarteCommune { fond: Fond; ambiance: Ambiance; couches: Couche[] }

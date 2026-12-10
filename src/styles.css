@@ -378,6 +378,7 @@ table.quality td { padding: 5px 4px; border-bottom: 1px solid var(--line); }
 .basemap-opt small { color: var(--muted); font-size: 12.5px; }
 .basemap-thumb { width: 40px; height: 40px; border-radius: 8px; flex: none; box-shadow: inset 0 0 0 1px rgba(0,0,0,.12); }
 .thumb-plan { background: linear-gradient(135deg, #f2f2ef 0 45%, #ffffff 45% 55%, #e9e7e1 55%); }
+.thumb-ign { background: linear-gradient(160deg, #fbf8f1 0 40%, #f6c78e 40% 47%, #fbf8f1 47% 70%, #ffffff 70% 75%, #e3dccd 75%); }
 .thumb-satellite { background: radial-gradient(circle at 30% 30%, #6b7f4e, #3f5232 60%, #2c3a24); }
 .thumb-velo { background: linear-gradient(135deg, #f4f1e8 0 40%, #2f8f46 40% 48%, #f4f1e8 48% 70%, #2f6fb3 70% 76%, #f4f1e8 76%); }
 
