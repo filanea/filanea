@@ -1,0 +1,14 @@
+[Unit]
+Description=Filanea : envoi de la mesure d'usage de la carte (journal sans IP) à Matomo
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+# reprise (position dans le journal) : /var/lib/maillage-matomo/etat.json
+StateDirectory=maillage-matomo
+Environment=MATOMO_URL=https://stats.filanea.fr/matomo.php MATOMO_SITE=10 USAGE_LOG=/srv/sites/maillage/logs/usage.log
+ExecStart=/usr/bin/python3 -I /srv/sites/maillage/depot/demonstrateur/deploy/vps/matomo-usage.py
+TimeoutStartSec=300
+Nice=10
