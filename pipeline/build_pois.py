@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Lieux utiles du territoire (mairies, écoles, santé, équipements, commerces…) depuis OpenStreetMap,
-complétés par les annuaires publics (pipeline/lieux_publics.py : Service-Public.fr, éducation, FINESS).
+complétés par les annuaires publics (pipeline/lieux_publics.py : Service-Public.fr, éducation, FINESS, déchèteries
+de l'ADEME, offices de tourisme de DATAtourisme).
 
 Lit <datadir>/network.json (emprise du réseau, arrêts), interroge l'API Overpass et écrit <datadir>/pois.json :
   {"version": 1, "generated_at", "source", "categories": [{id, label, color, pratique?}],
@@ -466,6 +467,10 @@ def main():
         if label == "Mairie":
             # une mairie par commune : le nom OSM cite la commune (« Mairie de Ferney-Voltaire »)
             return d < 1500 and (bool(commune) and sans_accent(commune) in sans_accent(p[0]) or d < 150)
+        if label == "Déchetterie":
+            # noms trop variables (« Déchèterie Ornex », « Déchetterie d'Ornex ») : la position suffit, mais pas pour une
+            # ressourcerie ou un centre de tri voisins, rangés dans la même catégorie par OpenStreetMap
+            return d < 600 and "dech" in sans_accent(p[0])
         a, b = mots(nom) - mots(commune), mots(p[0]) - mots(commune)
         commun = len(a & b) if a and b else 0
         # même nom distinctif : dans la même commune, ou sans ambiguïté (deux mots en commun au moins)
@@ -503,7 +508,7 @@ def main():
                      key=lambda p: haversine(la, lo, p[4], p[5]), default=None)
         if proche:
             x = proche[6]
-            for k in ("h", "t", "w"):
+            for k in ("h", "t", "w", "d"):
                 # services publics : la fiche officielle fait foi ; ailleurs, elle comble seulement les manques
                 if extra.get(k) and (cat == "services" or not x.get(k)):
                     x[k] = extra[k]

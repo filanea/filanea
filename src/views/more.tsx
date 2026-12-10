@@ -207,7 +207,7 @@ export function SourcesView({ net, onBack }: { net: Network; onBack: () => void 
         <strong>Non disponibles en open data</strong>
         <ul class="small">{(net.tenant.data_gaps ?? []).map(g => <li key={g}>{g}</li>)}</ul>
       </div>
-      <p class="small muted">Fond de carte et lieux utiles (mairies, écoles, santé, équipements) © contributeurs OpenStreetMap, ODbL (OpenFreeMap pour le fond) ; services publics, établissements scolaires et de santé complétés par Service-Public.fr, l'annuaire de l'éducation et FINESS (Licence Ouverte). Adresses : Base Adresse Nationale. {net.tenant.credits}</p>
+      <p class="small muted">Fond de carte et lieux utiles (mairies, écoles, santé, équipements) © contributeurs OpenStreetMap, ODbL (OpenFreeMap pour le fond) ; services publics, établissements scolaires et de santé, déchèteries et offices de tourisme complétés par Service-Public.fr, l'annuaire de l'éducation, FINESS, l'annuaire des déchèteries de l'ADEME et DATAtourisme (Licence Ouverte). Adresses : Base Adresse Nationale. {net.tenant.credits}</p>
     </div>
   )
 }
