@@ -1,6 +1,6 @@
 // Parcours à pied et à vélo des mairies et balades des sources publiques : liste, fiche, arrêts proches et prochains départs.
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
-import { addDays, distance, fmtHM, lieuPrecis, type Evenement, type Network, type Parcours, type Poi, type Pois } from '../net'
+import { addDays, distance, fmtHM, lieuPrecis, parAuteur, type Evenement, type Network, type Parcours, type Poi, type Pois } from '../net'
 import { EvtRow } from './evenements'
 import { PoiBadge } from '../poiIcons'
 import { DistanceVous, Header, Icon } from '../ui'
@@ -16,7 +16,7 @@ export const temps = (p: Parcours) => [p.usage !== 'velo' && `${hmin(minutes(p.m
 /** Résumé d'une balade dans les listes : distance et temps, ou « point de départ » quand le tracé n'est pas connu. */
 export const resume = (p: Parcours) => (p.trace === false ? `${USAGE[p.usage]} · point de départ` : `${USAGE[p.usage]} · ${km(p.metres)} · ${temps(p)}`)
 /** Qui propose la balade, pour l'en-tête de sa fiche. */
-const auteur = (p: Parcours) => (!p.source || p.avant ? (p.commune_nom ? ` · ${p.avant ? 'conseillé' : 'proposé'} par la mairie (${p.commune_nom})` : '') : p.source === 'OpenStreetMap' ? ' · itinéraire balisé' : ' · office de tourisme')
+const auteur = (p: Parcours) => (!p.source || p.avant ? (p.commune_nom ? ` · ${p.avant ? 'conseillé' : 'proposé'} par ${p.agglo ? p.commune_nom : `la mairie (${p.commune_nom})`}` : '') : p.source === 'OpenStreetMap' ? ' · itinéraire balisé' : ' · office de tourisme')
 
 export function ParcoursList({ parcours, onOpen, titre = true }: { parcours: Parcours[]; onOpen: (id: string) => void; titre?: boolean }) {
   if (!parcours.length) return null
@@ -225,7 +225,7 @@ export function ParcoursView({ net, p, pois, onPoi, now, pos, onBack, onPlace, e
       </section>
       {!sansTrace && <p class="notice"><Icon name="info" size={16} /> Durée indicative : {p.usage === 'velo' ? '14 km/h' : '4 km/h'}{p.montee != null ? ', plus le temps de montée' : ', sans le dénivelé'}. {p.verifie_le ? `Parcours vérifié sur le terrain le ${new Date(p.verifie_le + 'T12:00:00').toLocaleDateString('fr-FR')}. ` : ''}Restez prudent et respectez le code de la route.</p>}
       <p class="muted small">{credit(p)}</p>
-      {!p.source && <p class="muted small">Parcours proposé par {p.commune_nom ? `la mairie ${/^[aeiouyhàâéèêëîïôöûü]/i.test(p.commune_nom) ? 'd’' : 'de '}${p.commune_nom}` : 'la mairie'}, tracé sur les chemins d’OpenStreetMap · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">contributeurs OpenStreetMap<span class="sr-only"> (nouvel onglet)</span></a>, licence ODbL{p.profil ? ' · altitudes IGN' : ''}.</p>}
+      {!p.source && <p class="muted small">Parcours proposé par {parAuteur(p.commune_nom, p.agglo)}, tracé sur les chemins d’OpenStreetMap · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">contributeurs OpenStreetMap<span class="sr-only"> (nouvel onglet)</span></a>, licence ODbL{p.profil ? ' · altitudes IGN' : ''}.</p>}
     </div>
   )
 }

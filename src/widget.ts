@@ -223,7 +223,7 @@ new ResizeObserver(() => {
 }).observe(root)
 
 // Messages et lieux publiés par la mairie (espace mairie) : contenus/<territoire>/messages.json, lieux.json
-interface WMessage { commune: string; titre: string; texte: string; debut: string; fin: string; gravite: string; arrets: string[]; lien: string }
+interface WMessage { commune: string; communes?: string[]; titre: string; texte: string; debut: string; fin: string; gravite: string; arrets: string[]; lien: string }
 let messages: WMessage[] = []
 const RANG: Record<string, number> = { alerte: 0, perturbation: 1, info: 2 }
 const contenu = (f: string) => fetch(`./contenus/${reseau}/${f}`, { cache: 'no-cache' }).then(r => (r.ok ? r.json() : null)).catch(() => null)
@@ -231,7 +231,7 @@ const contenu = (f: string) => fetch(`./contenus/${reseau}/${f}`, { cache: 'no-c
 function bannerHtml(data: WData) {
   const today = parisNow().date
   const names = new Set(data.stops.map(s => s.name))
-  const active = messages.filter(m => m.debut <= today && m.fin >= today && (m.commune === commune || m.arrets.some(a => names.has(a))))
+  const active = messages.filter(m => m.debut <= today && m.fin >= today && (m.commune === commune || m.communes?.includes(commune) || m.arrets.some(a => names.has(a))))
     .sort((a, b) => (RANG[a.gravite] ?? 2) - (RANG[b.gravite] ?? 2))
   if (!active.length) return ''
   return `<div class="w-msgs" role="status">${active.map(m => `<div class="w-msg${m.gravite === 'alerte' ? ' danger' : m.gravite === 'perturbation' ? ' warn' : ''}">

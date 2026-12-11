@@ -1,0 +1,245 @@
+{
+ "_note": "Intercommunalités clientes : espace agglo (pipeline/nouvelle_agglo.py). Membres : API Géo.",
+ "agglos": [
+  {
+   "territoire": "paysdegex",
+   "slug": "pays-de-gex-agglo",
+   "nom": "Pays de Gex agglo",
+   "siren": "240100750",
+   "membres": [
+    {
+     "insee": "01071",
+     "nom": "Cessy"
+    },
+    {
+     "insee": "01078",
+     "nom": "Challex"
+    },
+    {
+     "insee": "01103",
+     "nom": "Chevry"
+    },
+    {
+     "insee": "01104",
+     "nom": "Chézery-Forens"
+    },
+    {
+     "insee": "01109",
+     "nom": "Collonges"
+    },
+    {
+     "insee": "01135",
+     "nom": "Crozet"
+    },
+    {
+     "insee": "01143",
+     "nom": "Divonne-les-Bains"
+    },
+    {
+     "insee": "01153",
+     "nom": "Échenevex"
+    },
+    {
+     "insee": "01158",
+     "nom": "Farges"
+    },
+    {
+     "insee": "01160",
+     "nom": "Ferney-Voltaire"
+    },
+    {
+     "insee": "01173",
+     "nom": "Gex"
+    },
+    {
+     "insee": "01180",
+     "nom": "Grilly"
+    },
+    {
+     "insee": "01209",
+     "nom": "Léaz"
+    },
+    {
+     "insee": "01210",
+     "nom": "Lélex"
+    },
+    {
+     "insee": "01247",
+     "nom": "Mijoux"
+    },
+    {
+     "insee": "01281",
+     "nom": "Ornex"
+    },
+    {
+     "insee": "01288",
+     "nom": "Péron"
+    },
+    {
+     "insee": "01308",
+     "nom": "Pougny"
+    },
+    {
+     "insee": "01313",
+     "nom": "Prévessin-Moëns"
+    },
+    {
+     "insee": "01354",
+     "nom": "Saint-Genis-Pouilly"
+    },
+    {
+     "insee": "01360",
+     "nom": "Saint-Jean-de-Gonville"
+    },
+    {
+     "insee": "01397",
+     "nom": "Sauverny"
+    },
+    {
+     "insee": "01399",
+     "nom": "Ségny"
+    },
+    {
+     "insee": "01401",
+     "nom": "Sergy"
+    },
+    {
+     "insee": "01419",
+     "nom": "Thoiry"
+    },
+    {
+     "insee": "01435",
+     "nom": "Versonnex"
+    },
+    {
+     "insee": "01436",
+     "nom": "Vesancy"
+    }
+   ]
+  },
+  {
+   "territoire": "coqueligo",
+   "slug": "annonay-rhone-agglo",
+   "nom": "Annonay Rhône Agglo",
+   "siren": "200072015",
+   "membres": [
+    {
+     "insee": "07010",
+     "nom": "Annonay"
+    },
+    {
+     "insee": "07013",
+     "nom": "Ardoix"
+    },
+    {
+     "insee": "07036",
+     "nom": "Bogy"
+    },
+    {
+     "insee": "07041",
+     "nom": "Boulieu-lès-Annonay"
+    },
+    {
+     "insee": "07044",
+     "nom": "Brossainc"
+    },
+    {
+     "insee": "07056",
+     "nom": "Charnas"
+    },
+    {
+     "insee": "07067",
+     "nom": "Colombier-le-Cardinal"
+    },
+    {
+     "insee": "07078",
+     "nom": "Davézieux"
+    },
+    {
+     "insee": "07089",
+     "nom": "Félines"
+    },
+    {
+     "insee": "07143",
+     "nom": "Limony"
+    },
+    {
+     "insee": "07160",
+     "nom": "Monestier"
+    },
+    {
+     "insee": "07172",
+     "nom": "Peaugres"
+    },
+    {
+     "insee": "07188",
+     "nom": "Quintenas"
+    },
+    {
+     "insee": "07197",
+     "nom": "Roiffieux"
+    },
+    {
+     "insee": "07225",
+     "nom": "Saint-Clair"
+    },
+    {
+     "insee": "07227",
+     "nom": "Saint-Cyr"
+    },
+    {
+     "insee": "07228",
+     "nom": "Saint-Désirat"
+    },
+    {
+     "insee": "07243",
+     "nom": "Saint-Jacques-d'Atticieux"
+    },
+    {
+     "insee": "07258",
+     "nom": "Saint-Julien-Vocance"
+    },
+    {
+     "insee": "07265",
+     "nom": "Saint-Marcel-lès-Annonay"
+    },
+    {
+     "insee": "07310",
+     "nom": "Savas"
+    },
+    {
+     "insee": "07313",
+     "nom": "Serrières"
+    },
+    {
+     "insee": "07317",
+     "nom": "Talencieux"
+    },
+    {
+     "insee": "07321",
+     "nom": "Thorrenc"
+    },
+    {
+     "insee": "07333",
+     "nom": "Vanosc"
+    },
+    {
+     "insee": "07337",
+     "nom": "Vernosc-lès-Annonay"
+    },
+    {
+     "insee": "07342",
+     "nom": "Villevocance"
+    },
+    {
+     "insee": "07344",
+     "nom": "Vinzieux"
+    },
+    {
+     "insee": "07347",
+     "nom": "Vocance"
+    }
+   ]
+  }
+ ]
+}

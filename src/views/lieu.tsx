@@ -1,6 +1,6 @@
 // Fiche d'un lieu de la carte : infos pratiques, ce qui s'y passe, balades qui y passent, arrêts proches, « comment y aller ».
 import { useMemo } from 'preact/hooks'
-import { distance, estNouveau, lieuPrecis, etatOuverture, hoursLabel, POI_SOURCES, type Evenement, type Network, type Parcours, type Poi, type Pois } from '../net'
+import { distance, estNouveau, parAuteur, lieuPrecis, etatOuverture, hoursLabel, POI_SOURCES, type Evenement, type Network, type Parcours, type Poi, type Pois } from '../net'
 import { normalize } from '../search'
 import { PoiBadge } from '../poiIcons'
 import { DistanceVous, Header, Icon } from '../ui'
@@ -83,9 +83,9 @@ export function LieuView({ net, poi, pois, evenements, parcours, now, pos, onBac
           : <p class="muted">Aucun arrêt à moins de 500 m : « Comment y aller » propose aussi la marche.</p>}
       </section>
       <p class="tip-src">{poi.ajout
-        ? `Fiche publiée par la mairie ${de(poi.mairie ?? '')}${poi.mairie ?? ''}.`
+        ? `Fiche publiée par ${parAuteur(poi.mairie, poi.mairieAgglo)}.`
         : `${poi.src ? `Données : ${POI_SOURCES[poi.src] ?? 'annuaire public'} et OpenStreetMap` : 'Données OpenStreetMap'}${poi.mairie
-          ? `, fiche complétée par la mairie ${de(poi.mairie)}${poi.mairie} (ODbL).`
+          ? `, fiche complétée par ${parAuteur(poi.mairie, poi.mairieAgglo)} (ODbL).`
           : '. Une erreur ? La mairie peut corriger cette fiche.'}`}</p>
     </div>
   )
