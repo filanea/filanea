@@ -525,7 +525,7 @@ async function sectionImports(el: HTMLElement, type: TypeImporte) {
 type EtatAgendaSite = { url: string; modifie: string; etat: null | { url?: string; statut: 'ok' | 'cache' | 'erreur'; lu_le?: string; evenements?: number; message?: string; recurrences_non_gerees?: number } }
 const fmtLecture = (s: string) => new Date(s).toLocaleString('fr-FR', { weekday: 'short', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })
 
-/** Adresse de l'agenda du site de la commune (iCal, API de The Events Calendar, ou agenda OpenAgenda) : lue à chaque mise à jour des données,
+/** Adresse de l'agenda du site de la commune (iCal, API de The Events Calendar, agenda OpenAgenda ou page d'agenda Concrete CMS) : lue à chaque mise à jour des données,
  * ses événements rejoignent les contenus repris (masquer, mettre en avant, signaler). */
 async function sectionAgendaSite(el: HTMLElement, rafraichir: () => void) {
   let d: EtatAgendaSite
@@ -551,6 +551,7 @@ async function sectionAgendaSite(el: HTMLElement, rafraichir: () => void) {
           <li><strong>Events Manager, Modern Events Calendar</strong> : clic droit sur le lien « iCal » ou « S’abonner » de l’agenda, puis « Copier l’adresse du lien ».</li>
           <li><strong>Google Agenda</strong> (agenda rendu public) : Paramètres de l’agenda › Intégrer l’agenda › « Adresse publique au format iCal ».</li>
           <li><strong>OpenAgenda</strong> : l’adresse de la page de votre agenda, par exemple <code>https://openagenda.com/agenda-de-ma-commune</code>.</li>
+          <li><strong>Agenda présenté mois par mois</strong>, dont les fiches s’ouvrent sur le côté de la page (sites Concrete CMS) : l’adresse de la page de l’agenda, par exemple <code>https://www.ma-commune.fr/agenda-des-evenements</code>.</li>
           <li>Une adresse qui commence par <code>webcal://</code> convient aussi.</li>
         </ul>
         <p>Sont repris les événements publics des 90 prochains jours, avec les heures de votre site. Sans adresse précise, un événement est rattaché à la commune, et sa fiche le dit. Votre site n’est lu qu’une fois par mise à jour : il n’est pas ralenti.</p>

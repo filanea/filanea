@@ -382,6 +382,101 @@ class LectureSure(unittest.TestCase):
         self.assertEqual((genre, etat["statut"]), (None, "erreur"))
 
 
+class Panneaux(unittest.TestCase):
+    """Page d'agenda Concrete CMS à panneaux : liste par mois, fiche JSON de chaque événement."""
+    URL = "https://www.exempleville.test/agenda"
+
+    @staticmethod
+    def page(ids, suivant=True):
+        nav = '<a href="?params=eyJmaWx0ZXIiOiIiLCJtb250aCI6IjQiLCJ5ZWFyIjoiMjAyNyJ9" class="owl-next">Suivant</a>' if suivant else ""
+        return ("<!doctype html><html><body>" + nav + '<div id="panelAgenda"></div>' + "".join(
+            f'<a href="/agenda/e{i}" data-open-panel="{i}" role="button" aria-controls="panelAgenda">x</a>' for i in ids)
+            + "</body></html>").encode()
+
+    @staticmethod
+    def ts(j):
+        return str(int(dt.datetime.combine(j, dt.time(0), tzinfo=A.PARIS).timestamp()))
+
+    def fiches(self):
+        f = lambda **k: dict({"type": "agenda", "event_heure_debut": "", "event_heure_fin": "", "event_adresse": "", "event_cp": "",
+                              "event_ville": "", "event_tel": "04 00 00 00 00", "event_email": "contact@exemple.test"}, **k)
+        return {
+            "11": f(nom="Concert de l&#039;harmonie", event_date_debut=self.ts(dt.date(2027, 3, 6)), event_date_fin=self.ts(dt.date(2027, 3, 7)),
+                    event_heure_debut="18:00", event_heure_fin="18:00", event_adresse="Place du Marché", event_cp="99999",
+                    event_ville="EXEMPLEVILLE", event_tarif="Gratuit", resume="<p>Deux soirées.</p>", url="https://www.exempleville.test/agenda/e11"),
+            "12": f(nom="Conférence", event_date_debut=self.ts(dt.date(2027, 4, 2)), event_date_fin=self.ts(dt.date(2027, 4, 2)),
+                    event_heure_debut="14h30", event_heure_fin="16:00", event_adresse="Salle des fêtes", event_ville="Exempleville"),
+            "13": f(nom="Exposition", event_date_debut=self.ts(dt.date(2027, 2, 20)), event_date_fin=self.ts(dt.date(2027, 3, 10))),
+            "14": f(nom="Déjà passé", event_date_debut=self.ts(dt.date(2027, 2, 1)), event_date_fin=self.ts(dt.date(2027, 2, 2))),
+            "15": {"type": "actualite", "nom": "Pas un événement"},
+        }
+
+    def lecteur(self, lus, mois_ids):
+        fiches = self.fiches()
+
+        def lire(url, **k):
+            lus.append(url)
+            u = urllib.parse.urlsplit(url)
+            if u.path.startswith("/api/page/"):
+                i = u.path.rsplit("/", 1)[1]
+                if i not in fiches:
+                    raise A.Refus("introuvable")
+                return json.dumps(fiches[i]).encode(), "application/json", url
+            q = dict(urllib.parse.parse_qsl(u.query))
+            if "params" in q:
+                m = json.loads(A.base64.b64decode(q["params"]))["month"]
+                return self.page(mois_ids.get(m, [])), "text/html", url
+            return self.page(["11"]), "text/html", url
+        return lire
+
+    def test_lecture(self):
+        lus = []
+        genre, fiches = A.recuperer(self.URL, AUJ, self.lecteur(lus, {"3": ["11", "13", "14"], "4": ["12", "11", "15"], "5": ["16"]}))
+        self.assertEqual(genre, "panneaux")
+        mois = [json.loads(A.base64.b64decode(dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(u).query))["params"]))
+                for u in lus if "params=" in u]
+        self.assertEqual([(m["month"], m["year"], m["filter"]) for m in mois], [("3", "2027", ""), ("4", "2027", ""), ("5", "2027", "")])
+        self.assertTrue(all(urllib.parse.urlsplit(u).hostname == "www.exempleville.test" for u in lus))
+        self.assertEqual(sorted(f["_id"] for f in fiches), ["11", "12", "13", "14", "15"])  # 16 illisible : ignoré, une seule lecture de 11
+        self.assertEqual(sum(u.endswith("/api/page/11") for u in lus), 1)
+        b = {e["titre"]: e for e in A.occurrences_panneaux(fiches, AUJ)}
+        self.assertEqual(sorted(b), ["Concert de l'harmonie", "Conférence", "Exposition"])
+        evts, _ = A.evenements_source(dict(SOURCE, url=self.URL), list(b.values()), AUJ, HORIZON, CENTRE, FauxGeocodeur(), POIS)
+        t = par_titre(evts)
+        e = t["Concert de l'harmonie"]
+        self.assertEqual((e["debut"], e["fin"], e["heure_debut"], e["heure_fin"]), ("2027-03-06", "2027-03-07", "18:00", ""))
+        self.assertEqual((e["lat"], e["prix"], e["texte"], e["lien"]), (46.2711, "Gratuit", "Deux soirées.", "https://www.exempleville.test/agenda/e11"))
+        self.assertEqual(e["adresse"], "Place du Marché, 99999 Exempleville")
+        self.assertNotIn("contact@exemple.test", json.dumps(evts))  # coordonnées de contact jamais reprises
+        self.assertEqual((t["Conférence"]["heure_debut"], t["Conférence"]["heure_fin"]), ("14:30", "16:00"))
+        self.assertEqual((t["Exposition"]["heure_debut"], t["Exposition"]["fin"]), ("", "2027-03-10"))
+
+    def test_filtre_garde_et_page_sans_navigation(self):
+        lus = []
+        filtre = A.base64.b64encode(json.dumps({"filter": "Culture", "month": "1", "year": "2020"}).encode()).decode()
+        A.recuperer(self.URL + "?params=" + filtre, AUJ, self.lecteur(lus, {}))
+        self.assertTrue(all(json.loads(A.base64.b64decode(dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(u).query))["params"]))["filter"] == "Culture"
+                            for u in lus[1:] if "params=" in u))
+        self.assertEqual(A.recuperer_panneaux(self.URL, self.page(["12"], suivant=False), self.URL, AUJ, self.lecteur([], {}))[0]["_id"], "12")
+
+    def test_page_ordinaire_refusee(self):
+        with self.assertRaises(A.Refus):
+            A.recuperer(self.URL, AUJ, lambda url, **k: (b"<!doctype html><p>Agenda</p>", "text/html", url))
+
+
+class Geocodage(unittest.TestCase):
+    def test_voie_voisine_refusee(self):
+        def ban(url):
+            q = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(url).query))["q"]
+            nom = "Place des Halles" if "Halles" in q else "Place du Marché"
+            return json.dumps({"features": [{"geometry": {"coordinates": [6.1011, 46.2711]}, "properties": {
+                "score": 0.7, "type": "street", "city": "Exempleville", "name": nom, "label": f"{nom} 99999 Exempleville"}}]}).encode()
+        with tempfile.TemporaryDirectory() as d:
+            g = A.Geocodeur(d, ban)
+            self.assertEqual(g.adresse("Place du Marché, 99999 Exempleville", CENTRE), (46.2711, 6.1011))
+            self.assertIsNone(g.adresse("Place des Forges, 99999 Exempleville", CENTRE))
+
+
 class Lieux(unittest.TestCase):
     def test_decouper(self):
         d = A.decouper_lieu
