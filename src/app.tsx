@@ -581,7 +581,7 @@ function Sheet({ snap, setSnap, onHeight, desktop, barre, rubrique, scrollKey, c
   const vh = typeof window !== 'undefined' ? window.innerHeight : 800
   const tabbar = barre
   // replié : la poignée et le titre de l'écran seulement, pour laisser presque toute la place à la carte
-  const heights: Record<Snap, number> = { peek: 118, half: 0.5 * vh, full: vh - tabbar - 56 }
+  const heights: Record<Snap, number> = { peek: 128, half: 0.5 * vh, full: vh - tabbar - 56 }
   const h = dragH ?? heights[snap]
   useEffect(() => { onHeight(desktop ? 0 : h + tabbar) }, [h, desktop, tabbar])
   useEffect(() => { scroller.current?.scrollTo({ top: 0 }) }, [scrollKey])
