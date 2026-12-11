@@ -5,11 +5,31 @@ import { execFile } from 'node:child_process'
 import { resolve } from 'node:path'
 import marque from './brand.json'
 
-/** Nom et contact du service (brand.json) remplacés dans toutes les pages HTML : {{NOM}}, {{CONTACT}}. */
+/**
+ * Fichier d'application (manifest.json : type connu du serveur web, qui ignore .webmanifest) : la carte ajoutée à l'écran d'accueil s'ouvre en plein écran, avec
+ * l'icône et le nom du service (brand.json). Sans start_url : l'application rouvre l'adresse d'où elle a été ajoutée
+ * (sa commune, ?reseau=…&commune=…). Aucun service worker : rien n'est gardé ni suivi sur le téléphone.
+ */
+const manifeste = () => JSON.stringify({
+  id: './', name: marque.nom, short_name: marque.nom, lang: 'fr', dir: 'ltr',
+  description: 'La carte de votre commune, reliée à tous ses transports.',
+  display: 'standalone', background_color: '#f3f4fa', theme_color: '#3348d6',
+  icons: [
+    { src: 'marque/icone-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+    { src: 'marque/icone-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+    { src: 'marque/icone-masquable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+  ],
+}, null, 1)
+
+/** Nom et contact du service (brand.json) remplacés dans toutes les pages HTML : {{NOM}}, {{CONTACT}} ; fichier d'application. */
 function nomDuService(): Plugin {
   return {
     name: 'nom-du-service',
     transformIndexHtml: { order: 'pre', handler: html => html.replaceAll('{{NOM}}', marque.nom).replaceAll('{{CONTACT}}', marque.contact) },
+    configureServer(server) {
+      server.middlewares.use('/manifest.json', (_req, res) => { res.setHeader('Content-Type', 'application/json'); res.end(manifeste()) })
+    },
+    generateBundle() { this.emitFile({ type: 'asset', fileName: 'manifest.json', source: manifeste() }) },
   }
 }
 
