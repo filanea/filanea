@@ -66,10 +66,11 @@ code { font-size: 0.9em; }
 
 .sheet { position: absolute; left: 0; right: 0; bottom: calc(56px + env(safe-area-inset-bottom)); background: var(--surface); border-radius: 20px 20px 0 0; box-shadow: var(--shadow); z-index: 4; display: flex; flex-direction: column; transition: height 0.25s cubic-bezier(.2,.8,.2,1), bottom 0.25s cubic-bezier(.2,.8,.2,1); }
 .sheet.dragging { transition: none; }
-.handle { height: 30px; flex: none; display: grid; place-items: center; touch-action: none; cursor: grab; }
-.handle-bar { width: 44px; height: 5px; border-radius: 3px; background: var(--line); }
-.handle-bar::before { content: ''; position: absolute; inset: -12px -40px; }
-.handle-bar { position: relative; }
+/* languette : toute la bande (40 px de haut, toute la largeur) se saisit ou se touche ; barre visible (3:1 sur le fond) */
+.handle { height: 40px; flex: none; position: relative; display: grid; place-items: center; touch-action: none; cursor: grab; }
+.handle-bar { width: 52px; height: 6px; border-radius: 3px; background: var(--line-strong); transition: width .15s, background .15s; }
+.handle-bar::before { content: ''; position: absolute; inset: 0; }
+.handle:hover .handle-bar, .handle:active .handle-bar, .sheet.dragging .handle-bar { width: 64px; background: var(--muted); }
 .sheet-scroll { overflow-y: auto; flex: 1; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
 .sheet-body { padding: 4px 16px 28px; display: flex; flex-direction: column; gap: 14px; }
 
