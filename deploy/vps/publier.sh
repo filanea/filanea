@@ -116,7 +116,7 @@ if [ "$MODE" != "aucun" ]; then
       python3 -I pipeline/build_balades.py "$TRAVAIL/data/$t" --cache .cache || log "Balades des sources publiques non construites ($t)"
       python3 -I pipeline/build_travaux.py "$TRAVAIL/data/$t" --cache .cache || log "Travaux des arrêtés de circulation non construits ($t)"
     done
-    python3 -I pipeline/build_encarts.py "$TRAVAIL/data"
+    python3 -I pipeline/build_encarts.py "$TRAVAIL/data" --cache .cache --activees "$BASE/espace/communes-activees.json"
     python3 -I pipeline/build_communes.py "$TRAVAIL/data" --cache .cache
     arreter_osrm
   elif [ "$MODE" = "--contenus" ]; then
@@ -128,6 +128,8 @@ if [ "$MODE" != "aucun" ]; then
       python3 -I pipeline/build_agenda.py "$TRAVAIL/data/$t" --cache .cache --contenus "$BASE/contenus" || log "Agenda (offices de tourisme, sites des mairies) non relu ($t)"
       python3 -I pipeline/build_travaux.py "$TRAVAIL/data/$t" --cache .cache || log "Travaux des arrêtés de circulation non relus ($t)"
     done
+    # communes activées la veille par leur intercommunalité : leur encart sans attendre une mise à jour des horaires
+    python3 -I pipeline/build_encarts.py "$TRAVAIL/data" --cache .cache --activees "$BASE/espace/communes-activees.json" || log "Encarts non reconstruits"
   fi
 
   log "Contrôle des données"

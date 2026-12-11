@@ -275,7 +275,8 @@ export interface Poi {
   /** annuaire public qui a fourni ou complété la fiche ('sp' Service-Public.fr, 'edu' éducation, 'finess' santé, 'ademe' déchèteries, 'dt' offices de tourisme) */
   src?: string
   /** fiche complétée ou corrigée par la mairie (espace mairie) : nom de la commune, description, photo et son crédit */
-  mairie?: string; desc?: string; photo?: string; photoCredit?: string
+  /** mairieAgglo : la fiche est publiée ou complétée par l'intercommunalité (mairie : son nom) */
+  mairie?: string; mairieAgglo?: boolean; desc?: string; photo?: string; photoCredit?: string
   /** lieu créé par la mairie elle-même (pas une fiche OpenStreetMap corrigée) */
   ajout?: boolean
   /** signalé « nouveau » par la mairie jusqu'à cette date incluse (commerce, association, service ouvert récemment) */
@@ -316,9 +317,9 @@ export async function loadPois(): Promise<Pois | null> {
       return c ? appliquerCorrection(poi, c, cats) : poi
     })
     for (const a of extra.ajouts) {
-      pois.push({ i: pois.length, name: a.nom, cat: a.cat, type: a.type || (cats.find(c => c.id === a.cat)?.label ?? a.cat), commune: a.commune_nom ?? '',
+      pois.push({ i: pois.length, name: a.nom, cat: a.cat, type: a.type || (cats.find(c => c.id === a.cat)?.label ?? a.cat), commune: a.agglo ? '' : a.commune_nom ?? '',
         lat: a.lat, lon: a.lon, hours: a.horaires || undefined, phone: a.tel || undefined, web: a.web || undefined,
-        ajout: true, mairie: a.commune_nom || a.commune, desc: a.description || undefined,
+        ajout: true, mairie: a.commune_nom || a.commune, mairieAgglo: a.agglo, desc: a.description || undefined,
         photo: a.photo ? contenusUrl(`photos/${a.photo}`) : undefined, photoCredit: a.photo ? a.photo_credit : undefined, nouveau: a.nouveau_jusqu || undefined })
     }
     const pratiques = new Set(cats.filter(c => c.pratique).map(c => c.id))
@@ -329,7 +330,7 @@ export async function loadPois(): Promise<Pois | null> {
 
 /** Fiche d'un lieu corrigée par sa mairie : les champs qu'elle a changés remplacent ceux d'OpenStreetMap. */
 export function appliquerCorrection(poi: Poi, c: CorrectionLieu, cats: PoiCategory[]): Poi {
-  const p = { ...poi, mairie: c.commune_nom || c.commune }
+  const p = { ...poi, mairie: c.commune_nom || c.commune, mairieAgglo: c.agglo }
   if (c.nom) p.name = c.nom
   if (c.cat) { p.cat = c.cat; p.type = cats.find(k => k.id === c.cat)?.label ?? c.cat }
   if (c.lat != null && c.lon != null) { p.lat = c.lat; p.lon = c.lon }
@@ -344,17 +345,25 @@ export function appliquerCorrection(poi: Poi, c: CorrectionLieu, cats: PoiCatego
 
 // ------------------------------------------------------------------ contenus des mairies (espace mairie)
 
+/** Auteur d'un contenu de l'espace de gestion : « la mairie d’Ornex », ou l'intercommunalité à son nom (agglo). */
+export function parAuteur(nom?: string, agglo?: boolean, majuscule = false): string {
+  const s = !nom ? 'la mairie' : agglo ? nom : `la mairie ${/^[aeiouyhàâéèêëîïôöûü]/i.test(nom) ? 'd’' : 'de '}${nom}`
+  return majuscule ? s[0].toUpperCase() + s.slice(1) : s
+}
+
 export interface MairieMessage {
   id: string; commune: string; commune_nom: string; titre: string; texte: string; debut: string; fin: string
+  /** publié par l'intercommunalité (commune_nom : son nom) ; communes : celles dont l'encart l'affiche */
+  agglo?: boolean; communes?: string[]
   /** alerte : vigilance météo, coupure d'eau, consigne de sécurité ; affichée en tête de l'accueil */
   gravite: 'info' | 'perturbation' | 'alerte'; lignes: string[]; arrets: string[]; lien: string
 }
 /** Ordre d'urgence des messages : alerte, perturbation, information. */
 export const RANG_GRAVITE: Record<string, number> = { alerte: 0, perturbation: 1, info: 2 }
 /** Correction d'un lieu OpenStreetMap par une mairie : seuls les champs changés (ODbL, ADR-032). */
-export interface CorrectionLieu { commune: string; commune_nom?: string; cle: string; nom?: string; cat?: string; lat?: number; lon?: number
+export interface CorrectionLieu { commune: string; commune_nom?: string; agglo?: boolean; cle: string; nom?: string; cat?: string; lat?: number; lon?: number
   horaires?: string; tel?: string; web?: string; description?: string; photo?: string; photo_credit?: string; nouveau_jusqu?: string }
-interface LieuxMairie { ajouts: { nom: string; cat: string; type?: string; lat: number; lon: number; horaires: string; tel: string; web: string; commune: string; commune_nom?: string
+interface LieuxMairie { ajouts: { nom: string; cat: string; type?: string; lat: number; lon: number; horaires: string; tel: string; web: string; commune: string; commune_nom?: string; agglo?: boolean
     description?: string; photo?: string; photo_credit?: string; nouveau_jusqu?: string }[]
   masques: { commune: string; cle: string }[]; corrections: CorrectionLieu[]
   /** couches créées par les mairies : des catégories en plus, dont les points sont parmi les lieux ajoutés */
@@ -388,7 +397,7 @@ export function useIdentite(nomCommune: string | undefined): IdentiteCommune | n
 }
 
 /** Travaux publiés par les mairies (contenus/<territoire>/travaux.json) : gêne, période et emplacement. */
-export interface Travaux { id: string; commune: string; commune_nom?: string; titre: string; texte: string; gene: 'barree' | 'alternee' | 'genee' | 'pietons'; gene_label: string
+export interface Travaux { id: string; commune: string; commune_nom?: string; agglo?: boolean; titre: string; texte: string; gene: 'barree' | 'alternee' | 'genee' | 'pietons'; gene_label: string
   debut: string; fin: string; lat: number; lon: number; adresse: string; lien: string
   /** travaux repris d'une source publique (data/<territoire>/travaux.json) : « DiaLog », « Bison Futé » ; absente pour ceux des mairies */
   source?: string; source_detail?: string }
@@ -424,7 +433,7 @@ export function useMessages(): MairieMessage[] {
   return m.filter(x => x.fin >= today)
 }
 
-export interface Parcours { id: string; nom: string; texte: string; usage: 'pied' | 'velo' | 'mixte'; metres: number; forme: 'boucle' | 'aller-retour' | 'simple'; commune_nom?: string; verifie_le?: string; coords: [number, number][]
+export interface Parcours { id: string; nom: string; texte: string; usage: 'pied' | 'velo' | 'mixte'; metres: number; forme: 'boucle' | 'aller-retour' | 'simple'; commune_nom?: string; agglo?: boolean; verifie_le?: string; coords: [number, number][]
   /** profil d'altitude [mètres depuis le départ, altitude], montée et descente cumulées (IGN), quand ils ont pu être calculés */
   profil?: [number, number][]; montee?: number; descente?: number
   /** balade reprise d'une source publique (data/<territoire>/balades.json) : office de tourisme ou « OpenStreetMap » ; absente pour celles des mairies */
@@ -464,9 +473,9 @@ export function useParcours(): Parcours[] {
 
 export interface Evenement {
   id: string; titre: string; texte: string; cat: string; cat_label: string; debut: string; fin: string; heure_debut: string; heure_fin: string
-  lieu: string; adresse: string; lat: number; lon: number; prix: string; lien: string; commune_nom?: string
+  lieu: string; adresse: string; lat: number; lon: number; prix: string; lien: string; commune_nom?: string; agglo?: boolean
   /** autres communes du territoire qui ont saisi le même événement (un seul exemplaire publié) */
-  aussi?: { commune: string; commune_nom: string }[]
+  aussi?: { commune: string; commune_nom: string; agglo?: boolean }[]
   /** événement repris d'une source publique : son auteur (office de tourisme, « Site de la mairie (domaine) », « OpenAgenda : agenda (openagenda.com) ») ; absent pour ceux saisis par les mairies */
   source?: string
   /** « site » : repris de l'agenda du site de la mairie (ou de son agenda OpenAgenda) ; absent : DATAtourisme (ou saisi par la mairie, sans source) */

@@ -1,6 +1,6 @@
 // Travaux publiés par les mairies : période, gêne, emplacement, arrêts proches et « comment y aller ».
 import { useMemo } from 'preact/hooks'
-import { distance, type Network, type Travaux } from '../net'
+import { distance, parAuteur, type Network, type Travaux } from '../net'
 import { normalize } from '../search'
 import { Bloc, DistanceVous, Header, Icon } from '../ui'
 import { PlaceCard } from './explore'
@@ -68,7 +68,7 @@ export function TravauxView({ net, t, now, pos, onBack, onPlace, onGo }: {
       )}
       <p class="muted small">{t.source
         ? <>Information reprise de {t.source}{t.source_detail ? ` (${t.source_detail})` : ''}.</>
-        : <>Information publiée par la mairie{t.commune_nom ? ` ${/^[aeiouyhàâéèêëîïôöûü]/i.test(t.commune_nom) ? 'd’' : 'de '}${t.commune_nom}` : ''}.</>} Les dates peuvent changer selon l’avancement du chantier.</p>
+        : <>Information publiée par {parAuteur(t.commune_nom, t.agglo)}.</>} Les dates peuvent changer selon l’avancement du chantier.</p>
     </div>
   )
 }

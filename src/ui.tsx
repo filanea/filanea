@@ -2,7 +2,7 @@
 import { BRAND } from './brand'
 import { createContext, type ComponentChildren } from 'preact'
 import { useContext, useState } from 'preact/hooks'
-import { Network, Route, fmtHM, fmtDay, addDays, parisNow, RANG_GRAVITE, distance, walkSeconds, type IdentiteCommune, type MairieMessage } from './net'
+import { Network, Route, fmtHM, fmtDay, addDays, parisNow, RANG_GRAVITE, distance, parAuteur, walkSeconds, type IdentiteCommune, type MairieMessage } from './net'
 import { storageKey } from './tenant'
 import type { BusStatus } from './busRealtime'
 
@@ -252,7 +252,7 @@ export function MairieMessages({ messages, title }: { messages: MairieMessage[];
               <strong>{m.gravite === 'alerte' && <span class="msg-type">Alerte · </span>}{m.titre}</strong>
               {m.texte && <div class="small">{m.texte}</div>}
               <div class="small muted">
-                {upcoming ? `À partir du ${fmt(m.debut)}` : `Jusqu'au ${fmt(m.fin)}`}{m.lignes.length ? ` · ligne${m.lignes.length > 1 ? 's' : ''} ${m.lignes.join(', ')}` : ''} · Mairie {/^[aeiouyhâéèêîôûAEIOUYHÉÈÊÎÔÛ]/.test(m.commune_nom) ? `d'${m.commune_nom}` : `de ${m.commune_nom}`}
+                {upcoming ? `À partir du ${fmt(m.debut)}` : `Jusqu'au ${fmt(m.fin)}`}{m.lignes.length ? ` · ligne${m.lignes.length > 1 ? 's' : ''} ${m.lignes.join(', ')}` : ''} · {parAuteur(m.commune_nom, m.agglo, true)}
               </div>
               {m.lien && <a class="small" href={m.lien} target="_blank" rel="noopener">En savoir plus ↗</a>}
             </div>

@@ -57,6 +57,8 @@ ESPACE_DIR = os.environ.get("ESPACE_DIR", os.path.join(HERE, "espace"))
 CONTENUS_DIR = os.environ.get("CONTENUS_DIR", os.path.join(HERE, "contenus"))
 DONNEES_DIR = os.environ.get("DONNEES_DIR", os.path.join(HERE, "..", "public", "data"))
 ENCARTS_FILE = os.environ.get("ENCARTS_FILE", os.path.join(HERE, "..", "pipeline", "encarts.json"))
+# intercommunalités clientes : registre versionné ; communes qu'elles ont activées elles-mêmes : fichier du serveur
+AGGLOS_FILE = os.environ.get("AGGLOS_FILE", os.path.join(HERE, "..", "pipeline", "agglos.json"))
 USAGE_LOG = os.environ.get("USAGE_LOG", "")
 ORIGIN = os.environ.get("ORIGIN", "http://localhost:5199").rstrip("/")
 MAIL = os.environ.get("MAIL", "console")
@@ -228,14 +230,49 @@ def comptes():
     return {a["email"].strip().lower(): a for a in doc.get("comptes", []) if a.get("email")}
 
 
+def activees_file():
+    return os.path.join(ESPACE_DIR, "communes-activees.json")
+
+
 def communes():
-    """Communes clientes (pipeline/encarts.json) : slug → {territoire, nom, poles}."""
-    doc = lire_json(ENCARTS_FILE, {"encarts": []})
-    return {e["slug"]: e for e in doc.get("encarts", [])}
+    """Communes clientes : slug → {territoire, nom, poles}. Registre versionné (pipeline/encarts.json), plus les communes
+    activées par leur intercommunalité depuis son espace (encart construit à la mise à jour suivante des données)."""
+    out = {e["slug"]: e for e in lire_json(activees_file(), {"encarts": []}).get("encarts", [])}
+    out.update({e["slug"]: e for e in lire_json(ENCARTS_FILE, {"encarts": []}).get("encarts", [])})
+    return out
+
+
+def agglos():
+    """Intercommunalités clientes (pipeline/agglos.json) : slug → {territoire, nom, membres [{insee, nom}]}."""
+    return {a["slug"]: dict(a, genre="agglo") for a in lire_json(AGGLOS_FILE, {"agglos": []}).get("agglos", [])}
+
+
+def espaces():
+    """Tout ce qui a un espace de gestion : communes et intercommunalités. Chaque contenu appartient à l'un d'eux."""
+    return communes() | agglos()
+
+
+def espaces_du_territoire(territoire):
+    return {s: e for s, e in espaces().items() if e["territoire"] == territoire}
+
+
+def membres(agglo):
+    """Communes membres d'une intercommunalité : [{insee, nom, slug (si active)}], dans l'ordre alphabétique."""
+    actives = {}
+    for s, e in communes().items():
+        if e["territoire"] == agglo["territoire"]:
+            actives[e.get("insee") or sans_accent(e.get("commune_osm") or e["nom"])] = s
+    par_elle = {e["slug"] for e in lire_json(activees_file(), {"encarts": []}).get("encarts", []) if e.get("agglo") == agglo["slug"]}
+    out = []
+    for m in sorted(agglo.get("membres", []), key=lambda m: sans_accent(m["nom"])):
+        s = actives.get(m["insee"]) or actives.get(sans_accent(m["nom"]), "")
+        # activée par l'intercommunalité : elle peut y ajouter des agents ; sinon, la commune gère seule ses comptes
+        out.append(dict(m, slug=s, par_agglo=s in par_elle))
+    return out
 
 
 def communes_du_compte(compte):
-    toutes = communes()
+    toutes = espaces()
     if "*" in compte.get("communes", []):
         return toutes
     return {s: toutes[s] for s in compte.get("communes", []) if s in toutes}
@@ -245,9 +282,11 @@ def communes_du_compte(compte):
 
 def publier(territoire):
     """Réécrit les fichiers publiés de contenus/<territoire>/ (toutes les communes du territoire)."""
-    slugs = [s for s, e in communes().items() if e["territoire"] == territoire]
+    esp = espaces_du_territoire(territoire)
+    slugs = list(esp)
     if not slugs:
         return
+    ag = {s: e for s, e in esp.items() if e.get("genre") == "agglo"}
     q = ",".join("?" * len(slugs))
     jour = today().isoformat()
     with db() as c:
@@ -276,7 +315,7 @@ def publier(territoire):
     travaux = sorted((x for x in travaux if x["fin"] >= jour), key=lambda x: (x["debut"], x["titre"]))
     # marchés : publiés comme des lieux de la mairie (fiche, ouvert ou fermé, « Y aller »), horaires au format OpenStreetMap
     ajouts += [marche_en_lieu(x) | {"_cree": x["_cree"]} for x in sorted(marches, key=lambda x: x["nom"].lower())]
-    noms = {s: communes()[s]["nom"] for s in slugs}
+    noms = {s: e["nom"] for s, e in esp.items()}
     # même contenu saisi par deux communes du territoire : un seul exemplaire publié, les autres communes notées (« aussi »)
     ajouts = regrouper("lieux", ajouts, noms)[0]
     travaux = sorted(regrouper("travaux", travaux, noms)[0], key=lambda x: (x["debut"], x["titre"]))
@@ -284,6 +323,10 @@ def publier(territoire):
         x.pop("_cree", None)
     for m in msgs + ajouts + travaux:
         m["commune_nom"] = noms.get(m["commune"], m["commune"])
+    # messages d'une intercommunalité : dans l'encart de chacune de ses communes actives
+    for m in msgs:
+        if m["commune"] in ag:
+            m["communes"] = [x["slug"] for x in membres(ag[m["commune"]]) if x["slug"]]
     # parcours enregistrés avant le calcul des altitudes (ou quand le service ne répondait pas) : calculées une fois, puis gardées
     for p in parcours:
         if p["publie"] and "profil" not in p and (alt := profil_altitude(p["coords"])):
@@ -309,6 +352,13 @@ def publier(territoire):
     cree = {e["id"]: e.get("_cree") for e in evts_bruts}
     gardes = {g["id"]: g.get("aussi") for g in regrouper("evenements", [dict(e, _cree=cree.get(e["id"])) for e in evts], noms)[0]}
     evts = [dict(e, aussi=gardes[e["id"]]) if gardes[e["id"]] else e for e in evts if e["id"] in gardes]
+    # contenus de l'intercommunalité : l'application les présente en son nom (« proposé par … »), pas comme ceux d'une mairie
+    for x in msgs + ajouts + travaux + parcours + evts + tous_evts + corrections:
+        if x["commune"] in ag:
+            x["agglo"] = True
+        for y in x.get("aussi") or []:
+            if y["commune"] in ag:
+                y["agglo"] = True
     gen = dt.datetime.now(PARIS).isoformat(timespec="seconds")
     ecrire_json(os.path.join(CONTENUS_DIR, territoire, "evenements.json"), {"version": 1, "generated_at": gen, "evenements": evts})
     # un calendrier par commune, auquel s'abonner (agenda du téléphone, site de la commune)
@@ -324,7 +374,8 @@ def publier(territoire):
     for x in corrections + ajouts:
         x.pop("photo_droits", None)
     # couches créées par les mairies : des catégories de lieux en plus, dont les points sont des lieux ajoutés
-    couches = [categorie_couche(x) | {"commune": x["commune"], "commune_nom": noms.get(x["commune"], "")} for x in couches]
+    couches = [categorie_couche(x) | {"commune": x["commune"], "commune_nom": noms.get(x["commune"], "")} | ({"agglo": True} if x["commune"] in ag else {})
+               for x in couches]
     ecrire_json(os.path.join(CONTENUS_DIR, territoire, "lieux.json"), {"version": 1, "generated_at": gen, "ajouts": ajouts, "masques": masques,
                                                                        "corrections": corrections, "couches": couches})
     # photos qui ne servent plus (correction annulée, photo remplacée) : retirées après une heure
@@ -340,8 +391,8 @@ def publier(territoire):
     ecrire_json(os.path.join(CONTENUS_DIR, territoire, "imports.json"), {"version": 1, "generated_at": gen, "masques": masques_imports})
     # adresses des agendas des sites des communes : lues par le pipeline (build_agenda.py) à chaque mise à jour des données
     ecrire_json(os.path.join(CONTENUS_DIR, territoire, "sources-agenda.json"), {"version": 1, "generated_at": gen, "sources": [
-        {"commune": s_, "commune_nom": noms[s_], "commune_ban": communes()[s_].get("commune_osm") or noms[s_], "url": sources[s_]}
-        for s_ in slugs if sources.get(s_)]})
+        {"commune": s_, "commune_nom": noms[s_], "commune_ban": esp[s_].get("commune_osm") or noms[s_], "url": sources[s_]}
+        for s_ in slugs if sources.get(s_) and s_ not in ag]})
     # identité des communes (logo, couleur) : l'application la reconnaît au nom de la commune, l'encart à son identifiant
     ecrire_json(os.path.join(CONTENUS_DIR, territoire, "identites.json"), {"version": 1, "generated_at": gen, "communes": [
         {"commune": s_, "commune_nom": noms[s_], **{k: v for k, v in identites[s_].items() if v}} for s_ in slugs if s_ in identites]})
@@ -408,11 +459,11 @@ def de_commune(nom):
 
 def doublons_commune(genre, slug):
     """Espace mairie : contenus de la commune qui recoupent ceux d'une autre commune du territoire, {identifiant: explication}."""
-    territoire = communes()[slug]["territoire"]
-    slugs = [s for s, e in communes().items() if e["territoire"] == territoire]
+    esp = espaces_du_territoire(espaces()[slug]["territoire"])
+    slugs = list(esp)
     if len(slugs) < 2:
         return {}
-    noms = {s: communes()[s]["nom"] for s in slugs}
+    noms = {s: e["nom"] for s, e in esp.items()}
     q, jour = ",".join("?" * len(slugs)), today().isoformat()
     lire = lambda c, table: [dict(json.loads(r["data"]), id=r["id"], commune=r["commune"], _cree=r["cree"])  # noqa: E731
                              for r in c.execute(f"SELECT * FROM {table} WHERE commune IN ({q})", slugs)]
@@ -430,7 +481,8 @@ def doublons_commune(genre, slug):
     for ident, g in copies.items():
         if any(x["id"] == ident and x["commune"] == slug for x in items):
             reste = "Le vôtre reste dans votre agenda et votre encart." if genre == "evenements" else "Supprimez le vôtre s’il fait double emploi."
-            out[ident] = f"Déjà publié par la mairie {de_commune(noms[g['commune']])} (« {titre(g)} ») : la carte ne montre que le sien. {reste}"
+            qui = noms[g["commune"]] if esp[g["commune"]].get("genre") == "agglo" else f"la mairie {de_commune(noms[g['commune']])}"
+            out[ident] = f"Déjà publié par {qui} (« {titre(g)} ») : la carte ne montre que le sien. {reste}"
     return out
 
 
@@ -484,7 +536,7 @@ def publier_index():
 
 
 def publier_tout():
-    for t in sorted({e["territoire"] for e in communes().values()}):
+    for t in sorted({e["territoire"] for e in espaces().values()}):
         publier(t)
     publier_index()
 
@@ -1151,8 +1203,55 @@ def suivre_chemins(d, ctx):
     return {"coords": simplifier(coords), "routes": [f"{k} ({round(m / 10) * 10:.0f} m)" for k, m in refs.items() if m >= 30]}
 
 
+def lieux_osm(pois, garder):
+    """Lieux d'OpenStreetMap et des annuaires publics que la mairie ou l'intercommunalité peut corriger ou masquer."""
+    return [{"cle": cle_lieu((p[6] if len(p) > 6 else {}).get("n") or p[0], p[4], p[5]), "nom": p[0], "cat": p[1], "type": p[2], "lat": p[4], "lon": p[5],
+             "horaires": (p[6] if len(p) > 6 else {}).get("h", ""), "tel": (p[6] if len(p) > 6 else {}).get("t", ""), "web": (p[6] if len(p) > 6 else {}).get("w", ""),
+             # couches pratiques : emplacement, places, prises… (distingue « Défibrillateur » de « Défibrillateur »)
+             "details": (p[6] if len(p) > 6 else {}).get("d", []),
+             # élément OpenStreetMap d'origine (« node/123 ») ; absent pour un lieu repris des seuls annuaires publics
+             "ref": (p[6] if len(p) > 6 else {}).get("o", "")}
+            for p in pois.get("pois", []) if garder(p)]
+
+
+# lieux qu'une intercommunalité gère d'ordinaire (catégorie, type) : les autres restent aux mairies
+LIEUX_AGGLO_CATS = {"dechets"}
+LIEUX_AGGLO_TYPES = {"Office de tourisme", "Déchetterie", "Piscine", "Médiathèque", "Gare routière"}
+
+
+def contexte_agglo(slug):
+    """Intercommunalité : lignes de bus et de car du territoire (pas les trains), arrêts de ses communes actives,
+    lieux qu'elle gère d'ordinaire."""
+    e = agglos()[slug]
+    t = e["territoire"]
+    net = lire_json(os.path.join(DONNEES_DIR, t, "network.json"), {})
+    pois = lire_json(os.path.join(DONNEES_DIR, t, "pois.json"), {"pois": [], "categories": []})
+    mb = membres(e)
+    noms = {sans_accent(m["nom"]) for m in mb}
+    lignes = sorted(({"code": r[0], "nom": r[1], "couleur": "#" + r[2], "texte": "#" + r[3]} for r in net.get("routes", []) if r[0] and r[4] != "train"),
+                    key=lambda l: (len(l["code"]), l["code"]))
+    lignes = list({l["code"]: l for l in lignes}.values())
+    arrets = set()
+    for m in mb:
+        if m["slug"]:
+            w = lire_json(os.path.join(DONNEES_DIR, t, f"widget-{m['slug']}.json"), {})
+            arrets |= {x["name"] for x in w.get("stops", [])} | set(communes()[m["slug"]].get("poles", []))
+    gerable = lambda p: sans_accent(p[3]) in noms and (p[1] in LIEUX_AGGLO_CATS or p[2] in LIEUX_AGGLO_TYPES or any(  # noqa: E731
+        sans_accent(e["nom"]) in sans_accent(d) for d in (p[6] if len(p) > 6 else {}).get("d", [])))
+    with db() as c:
+        couches = [categorie_couche(dict(json.loads(r["data"]), id=r["id"])) for r in c.execute("SELECT * FROM couches WHERE commune=? ORDER BY json_extract(data,'$.nom')", (slug,))]
+    return {"slug": slug, "nom": e["nom"], "genre": "agglo", "commune_ban": "", "territoire": t, "reseau": net.get("tenant", {}).get("name", t),
+            "bbox": net.get("tenant", {}).get("bbox", [-180, -90, 180, 90]), "center": net.get("tenant", {}).get("center"),
+            "lignes": lignes, "lignes_codes": {l["code"] for l in lignes}, "arrets": sorted(arrets), "arrets_noms": arrets,
+            "osm": lieux_osm(pois, gerable), "categories": pois.get("categories", []), "couches": couches,
+            "evt_categories": [{"id": k, "label": v} for k, v in EVT_CATEGORIES.items()],
+            "genes": [{"id": k, "label": v} for k, v in GENES.items()]}
+
+
 def contexte(slug):
     """Lignes, arrêts et lieux OpenStreetMap d'une commune (données en ligne)."""
+    if slug in agglos():
+        return contexte_agglo(slug)
     e = communes()[slug]
     t = e["territoire"]
     net = lire_json(os.path.join(DONNEES_DIR, t, "network.json"), {})
@@ -1162,17 +1261,11 @@ def contexte(slug):
     lignes = [{"code": r["short"], "nom": r["long"], "couleur": r["color"], "texte": r["text"]} for r in w.get("routes", [])]
     arrets = sorted({s["name"] for s in w.get("stops", [])} | set(e.get("poles", [])))
     # clé de masquage : nom d'origine du lieu (« Crèche »), même s'il est affiché précisé par sa commune (« Crèche, Annonay »)
-    osm = [{"cle": cle_lieu((p[6] if len(p) > 6 else {}).get("n") or p[0], p[4], p[5]), "nom": p[0], "cat": p[1], "type": p[2], "lat": p[4], "lon": p[5],
-            "horaires": (p[6] if len(p) > 6 else {}).get("h", ""), "tel": (p[6] if len(p) > 6 else {}).get("t", ""), "web": (p[6] if len(p) > 6 else {}).get("w", ""),
-            # couches pratiques : emplacement, places, prises… (distingue « Défibrillateur » de « Défibrillateur »)
-            "details": (p[6] if len(p) > 6 else {}).get("d", []),
-            # élément OpenStreetMap d'origine (« node/123 ») ; absent pour un lieu repris des seuls annuaires publics
-            "ref": (p[6] if len(p) > 6 else {}).get("o", "")}
-           for p in pois.get("pois", []) if p[3] == (e.get("commune_osm") or e["nom"])]
+    osm = lieux_osm(pois, lambda p: p[3] == (e.get("commune_osm") or e["nom"]))
     with db() as c:
         couches = [categorie_couche(dict(json.loads(r["data"]), id=r["id"])) for r in c.execute("SELECT * FROM couches WHERE commune=? ORDER BY json_extract(data,'$.nom')", (slug,))]
     # « commune_ban » : nom de la commune pour la Base adresse nationale (peut différer du nom affiché de la commune)
-    return {"slug": slug, "nom": e["nom"], "commune_ban": e.get("commune_osm") or e["nom"], "territoire": t, "reseau": net.get("tenant", {}).get("name", t),
+    return {"slug": slug, "nom": e["nom"], "genre": "commune", "commune_ban": e.get("commune_osm") or e["nom"], "territoire": t, "reseau": net.get("tenant", {}).get("name", t),
             "bbox": net.get("tenant", {}).get("bbox", [-180, -90, 180, 90]), "center": net.get("tenant", {}).get("center"),
             "lignes": lignes, "lignes_codes": {l["code"] for l in lignes}, "arrets": arrets, "arrets_noms": set(arrets),
             "osm": osm, "categories": pois.get("categories", []), "couches": couches,
@@ -1348,6 +1441,55 @@ def stats(slug, mois):
             "formats": formats.most_common(), "sites": sites.most_common(10), "appareils": appareils.most_common()}
 
 
+def affichages_du_mois(mois):
+    """Affichages des encarts du mois, par commune (rubrique « Communes » de l'intercommunalité)."""
+    n = collections.Counter()
+    try:
+        fh = open(USAGE_LOG, encoding="utf-8", errors="replace") if USAGE_LOG else None
+    except OSError:
+        fh = None
+    if fh:
+        with fh:
+            for line in fh:
+                p = line.split()
+                if len(p) in (8, 9) and p[1] == "encart" and p[0][:7] == mois:
+                    n[p[5][:-1] if p[5].endswith("-") else p[5]] += 1
+    return n
+
+
+def activer_commune(agglo, insee, email, nom_agent, auteur):
+    """Commune membre activée par son intercommunalité : espace mairie aussitôt, encart à la mise à jour suivante."""
+    m = next((x for x in membres(agglo) if x["insee"] == insee), None)
+    if not m:
+        raise Refus(404, "commune inconnue de l'intercommunalité")
+    if email and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[a-z]{2,}", email):
+        raise Refus(400, "adresse e-mail invalide")
+    if m["slug"] and not (email and m["par_agglo"]):
+        # commune déjà cliente pour son compte : ses agents, c'est elle (ou nous) qui les choisit
+        raise Refus(409, f"{m['nom']} est déjà active" if not email else f"{m['nom']} gère elle-même ses comptes")
+    ident = m["slug"]
+    if not ident:
+        ident = re.sub(r"[^a-z0-9]+", "-", sans_accent(m["nom"])).strip("-")
+        if ident in espaces():
+            ident = f"{ident}-{insee}"
+        doc = lire_json(activees_file(), {"encarts": []})
+        doc.setdefault("encarts", []).append({"territoire": agglo["territoire"], "slug": ident, "nom": m["nom"], "insee": insee,
+                                              "agglo": agglo["slug"], "active_le": today().isoformat(), "poles": []})
+        ecrire_json(activees_file(), doc)
+    if email:
+        f = os.path.join(ESPACE_DIR, "comptes.json")
+        cpt = lire_json(f, {"comptes": []})
+        deja = next((c for c in cpt["comptes"] if c["email"].strip().lower() == email), None)
+        if deja:
+            deja["communes"] = sorted(set(deja.get("communes", [])) | {ident})
+        else:
+            cpt["comptes"].append({"email": email, "nom": nom_agent or f"Mairie {de_commune(m['nom'])}", "communes": [ident]})
+        ecrire_json(f, cpt)
+    with db() as c:
+        journal(c, auteur, "agent ajouté" if m["slug"] else "commune activée", f"{agglo['slug']} {ident} {insee}" + (f" compte {email}" if email else ""))
+    return ident, m["nom"]
+
+
 # ------------------------------------------------------------------ e-mail
 
 def marque():
@@ -1373,6 +1515,21 @@ def envoyer_lien(email, nom, jeton):
         f"{nom_service} · {contact}\n")
     # texte seul : Gmail écartait sans bruit la version HTML (bouton de connexion vers un autre domaine que l'expéditeur),
     # alors que la version texte arrivait (essais du 10/12/2026)
+    envoyer_mail(msg)
+
+
+def envoyer_invitation(email, nom_commune, nom_agglo):
+    """Agent d'une commune que son intercommunalité vient d'activer : où se connecter (sans lien de connexion)."""
+    msg = EmailMessage()
+    msg["To"] = email
+    nom_service, contact = marque()
+    msg["Subject"] = f"Votre espace mairie {nom_service} est ouvert"
+    msg.set_content(
+        f"Bonjour,\n\n{nom_agglo} a ouvert à la mairie {de_commune(nom_commune)} un espace pour tenir à jour la carte de la commune : "
+        "lieux, messages, événements, travaux, balades.\n\n"
+        f"Pour vous connecter, ouvrez {ORIGIN}/mairie.html et indiquez cette adresse e-mail : "
+        "vous recevrez un lien de connexion, sans mot de passe à retenir.\n\n"
+        f"{nom_service} · {contact}\n")
     envoyer_mail(msg)
 
 
@@ -1430,7 +1587,7 @@ def limiter(cle, n, secondes):
 
 # ------------------------------------------------------------------ HTTP
 
-ROUTES = re.compile(r"^/api/mairie/communes/([a-z0-9-]+)/(contexte|messages|lieux|masques|corrections|photos|stats|parcours|trace|evenements|imports|signalements|identite|logo|travaux|marches|couches|agenda-site|osm)(?:/([A-Za-z0-9_-]{6,40}))?$")
+ROUTES = re.compile(r"^/api/mairie/communes/([a-z0-9-]+)/(contexte|messages|lieux|masques|corrections|photos|stats|parcours|trace|evenements|imports|signalements|identite|logo|travaux|marches|couches|agenda-site|osm|membres)(?:/([A-Za-z0-9_-]{6,40}))?$")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1502,7 +1659,8 @@ class Handler(BaseHTTPRequestHandler):
             mes = communes_du_compte(a)
             if path == "/api/mairie/moi" and methode == "GET":
                 return self.envoyer(200, {"email": a["email"], "nom": a.get("nom", ""), "communes": [
-                    {"slug": s, "nom": e["nom"], "territoire": e["territoire"]} for s, e in sorted(mes.items())]})
+                    {"slug": s, "nom": e["nom"], "territoire": e["territoire"], "genre": e.get("genre", "commune")}
+                    for s, e in sorted(mes.items(), key=lambda x: (x[1].get("genre") != "agglo", x[0]))]})
             m = ROUTES.match(path)
             if not m:
                 raise Refus(404, "inconnu")
@@ -1585,10 +1743,42 @@ class Handler(BaseHTTPRequestHandler):
         ctx = contexte(slug)
         t = ctx["territoire"]
         now = dt.datetime.now(PARIS).isoformat(timespec="seconds")
+        agglo = ctx["genre"] == "agglo"
+        # l'intercommunalité n'a ni encart, ni identité, ni agenda de site, ni contenus importés à trier : ceux des communes
+        if agglo and quoi in ("stats", "imports", "agenda-site", "identite", "logo", "osm"):
+            raise Refus(404, "rubrique réservée aux communes")
+        if quoi == "membres":
+            if not agglo:
+                raise Refus(404, "rubrique réservée aux intercommunalités")
+            ag = agglos()[slug]
+            if methode == "GET":
+                mois = f"{today():%Y-%m}"
+                vus = affichages_du_mois(mois)
+                cpt = comptes().values()
+                return self.envoyer(200, {"mois": mois, "membres": [
+                    m | {"comptes": sum(1 for c in cpt if m["slug"] and m["slug"] in c.get("communes", [])),
+                         "affichages": vus[m["slug"]] if m["slug"] else 0,
+                         "encart": bool(m["slug"]) and os.path.exists(os.path.join(DONNEES_DIR, t, f"widget-{m['slug']}.json"))}
+                    for m in membres(ag)]})
+            if methode == "POST":
+                d = self.corps()
+                email = str(d.get("email") or "").strip().lower()[:200]
+                with LOCK:
+                    ident, nom = activer_commune(ag, str(d.get("insee") or ""), email, texte(d, "nom_agent", 80, requis=False), a["email"])
+                publier(t)
+                publier_index()
+                invite = False
+                if email:
+                    try:
+                        envoyer_invitation(email, nom, ag["nom"])
+                        invite = True
+                    except Exception as e:
+                        log("invitation impossible", repr(e))
+                return self.envoyer(200, {"ok": True, "slug": ident, "invite": invite})
         if quoi == "contexte" and methode == "GET":
             out = {k: v for k, v in ctx.items() if k not in ("lignes_codes", "arrets_noms", "osm")}
             # osm_envoi : proposition des corrections à OpenStreetMap ouverte sur ce serveur
-            return self.envoyer(200, out | {"progres": progres(slug), "osm_envoi": bool(OSM_API)})
+            return self.envoyer(200, out | {"progres": progres(slug), "osm_envoi": bool(OSM_API) and ctx["genre"] != "agglo"})
         if quoi == "stats" and methode == "GET":
             mois = (query.get("mois") or [f"{today():%Y-%m}"])[0]
             return self.envoyer(200, stats(slug, mois))
@@ -1897,7 +2087,7 @@ def resume_lieux(heures=24):
     with db() as c:
         corr = c.execute("SELECT commune, cle FROM corrections ORDER BY commune, cle").fetchall()
         faits = c.execute("SELECT * FROM journal WHERE ts >= ? AND action LIKE 'lieu%' ORDER BY ts", (depuis,)).fetchall()
-    tous, connus, orph = communes(), {}, []
+    tous, connus, orph = espaces(), {}, []
     for r in corr:
         s_ = r["commune"]
         if s_ not in tous:

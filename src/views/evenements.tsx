@@ -1,6 +1,6 @@
 // Événements publiés par les mairies : liste « À venir », fiche, arrêts proches et itinéraire pour s'y rendre.
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
-import { addDays, distance, fmtHM, inWindow, lieuPrecis, type Evenement, type Network, type Pois } from '../net'
+import { addDays, distance, fmtHM, inWindow, lieuPrecis, parAuteur, type Evenement, type Network, type Pois } from '../net'
 import { lieuDeLEvenement } from './lieu'
 import { normalize } from '../search'
 import { FILTRE_VIDE, PERIODES, filtreActif, type FiltreAgenda, type Salle } from '../agenda'
@@ -25,7 +25,7 @@ export function quand(e: Evenement, today: string) {
 }
 
 const de = (nom: string) => `${/^[aeiouyhàâéèêëîïôöûü]/i.test(nom) ? 'd’' : 'de '}${nom}`
-const mairie = (nom?: string) => (nom ? `la mairie ${de(nom)}` : 'la mairie')
+const mairie = (nom?: string, agglo?: boolean) => parAuteur(nom, agglo)
 
 /** Ligne d'un événement : date en pastille, titre, quand et (si utile) où. */
 export function EvtRow({ e, today, onOpen, lieu = true }: { e: Evenement; today: string; onOpen: (id: string) => void; lieu?: boolean }) {
@@ -166,12 +166,12 @@ export function EvenementView({ net, e, now, pos, onBack, onPlace, onGo, pois, o
         {stops.length ? stops.map(s => <PlaceCard key={s.i} net={net} place={s.i} now={jourEvt ?? now} dist={s.d} onOpen={onPlace} autreJour={!!jourEvt} />) : <p class="muted">Aucun arrêt à moins de 500 m : « Comment y aller » propose aussi la marche.</p>}
       </section>}
       <p class="muted small">{e.origine === 'site'
-        ? <>{e.avant && <>Événement mis en avant par {mairie(e.commune_nom)}. </>}{openAgenda
+        ? <>{e.avant && <>Événement mis en avant par {mairie(e.commune_nom, e.agglo)}. </>}{openAgenda
           ? <>Repris d’OpenAgenda{openAgenda[1] ? ` (${openAgenda[1]})` : ''}{e.licence ? `, ${e.licence}` : ''}.</>
-          : <>Repris de l’agenda du site de {mairie(e.commune_nom)}{site ? ` (${site})` : ''}.</>}{e.heure_debut ? '' : ' Les horaires ne sont pas indiqués : vérifiez-les auprès des organisateurs.'}</>
+          : <>Repris de l’agenda du site de {mairie(e.commune_nom, e.agglo)}{site ? ` (${site})` : ''}.</>}{e.heure_debut ? '' : ' Les horaires ne sont pas indiqués : vérifiez-les auprès des organisateurs.'}</>
         : e.source
-        ? <>{e.avant && <>Événement mis en avant par {mairie(e.commune_nom)}. </>}Source : {e.source}, via DATAtourisme. Les horaires ne sont pas fournis : vérifiez-les auprès des organisateurs.</>
-        : <>Événement proposé par {mairie(e.commune_nom)}{e.aussi?.length ? ` et ${e.aussi.map(a => mairie(a.commune_nom)).join(' et ')}` : ''}. Vérifiez auprès des organisateurs en cas de météo défavorable.</>}</p>
+        ? <>{e.avant && <>Événement mis en avant par {mairie(e.commune_nom, e.agglo)}. </>}Source : {e.source}, via DATAtourisme. Les horaires ne sont pas fournis : vérifiez-les auprès des organisateurs.</>
+        : <>Événement proposé par {mairie(e.commune_nom, e.agglo)}{e.aussi?.length ? ` et ${e.aussi.map(a => mairie(a.commune_nom, a.agglo)).join(' et ')}` : ''}. Vérifiez auprès des organisateurs en cas de météo défavorable.</>}</p>
     </div>
   )
 }

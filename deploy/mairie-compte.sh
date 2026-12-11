@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Comptes de l'espace mairie (fichier /srv/sites/maillage/espace/comptes.json sur le VPS). Depuis le Mac :
 #   ./deploy/mairie-compte.sh liste
-#   ./deploy/mairie-compte.sh ajoute <e-mail> "<nom affiché>" <commune>[,<commune>…]   (communes : slugs de pipeline/encarts.json, ou *)
+#   ./deploy/mairie-compte.sh ajoute <e-mail> "<nom affiché>" <commune>[,<commune>…]   (slugs de pipeline/encarts.json ou pipeline/agglos.json, ou *)
 #   ./deploy/mairie-compte.sh retire <e-mail>
 # Effet immédiat (le fichier est relu à chaque requête) ; retirer un compte coupe aussi ses sessions ouvertes.
 set -euo pipefail
