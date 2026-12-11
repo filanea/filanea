@@ -30,6 +30,8 @@ export interface MapProps {
   onRoute: (i: number) => void
   /** Appelé quand la carte et les couches du réseau sont prêtes. */
   onReady?: () => void
+  /** la personne commence à faire glisser la carte (pas les déplacements programmés) */
+  onDrag?: () => void
   /** Fond de carte : plan (OSM vectoriel), Plan IGN, satellite (IGN) ou vélo (CyclOSM). */
   basemap: Basemap
   /** Ambiance du plan choisie par la commune (couleurs du fond vectoriel) et sa couleur. */
@@ -190,6 +192,8 @@ export function MapView(props: MapProps) {
   const parcoursFitted = useRef<string | null>(null)
   const onReady = useRef(props.onReady)
   onReady.current = props.onReady
+  const onDrag = useRef(props.onDrag)
+  onDrag.current = props.onDrag
   const [hover, setHover] = useState<Hover | null>(null)
   const hoverRef = useRef<Hover | null>(null)
   const fittedFor = useRef<number | null>(null)
@@ -412,6 +416,7 @@ export function MapView(props: MapProps) {
       })
       m.getCanvas().addEventListener('mouseleave', () => { if (!hoverRef.current?.pinned) setHover(null) })
       m.on('movestart', () => { if (!hoverRef.current?.pinned) setHover(null) })
+      m.on('dragstart', () => onDrag.current?.())
       ready.current = true
       pending.current.splice(0).forEach(fn => fn())
       onReady.current?.()

@@ -397,7 +397,7 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
   const [sheetH, setSheetH] = useState(0)
   const [desktop, setDesktop] = useState(isDesktop())
   useEffect(() => { const f = () => setDesktop(isDesktop()); window.addEventListener('resize', f); return () => window.removeEventListener('resize', f) }, [])
-  const padding = desktop ? { top: 70, bottom: 20, left: 504 } : { top: 110, bottom: Math.min(sheetH, window.innerHeight * 0.62), left: 0 }
+  const padding = desktop ? { top: 70, bottom: 20, left: snap === 'peek' ? 110 : 504 } : { top: 110, bottom: Math.min(sheetH, window.innerHeight * 0.62), left: 0 }
 
   // titre de la page : l'écran courant, puis le territoire (RGAA 8.6)
   // rubriques proposées (celles qui ont du contenu) et rubrique en cours
@@ -441,14 +441,14 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
 
   const allerSection = (t: Theme) => {
     setStack([]); setRecherche(null); setTab('explore'); setTheme(t)
-    if (snap === 'peek') setSnap('half')
+    if (snap === 'peek' && desktop) setSnap('half')  // téléphone : un panneau réduit le reste (la carte change de rubrique)
   }
   const switchTab = (t: Tab) => {
     if (t === tab && t === 'explore') setStack([])
     if (t === tab && t === 'trip') setTrip(s => ({ ...s, selected: null, booking: null }))
     setRecherche(null)
     ouvrir(t)
-    if (snap === 'peek') setSnap('half')
+    if (snap === 'peek' && desktop) setSnap('half')  // téléphone : un panneau réduit le reste (la carte change de rubrique)
   }
   // sous-rubriques des transports : en tête du panneau, hors fiche et recherche
   const sousNav = section === 'transports' && !(tab === 'explore' && (stack.length || recherche != null)) && (
@@ -465,10 +465,10 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
 
   return (
     <RoutePreview.Provider value={preview}>
-    <div class={`shell${desktop ? ' desktop' : ''}${!desktop && snap === 'full' ? ' sheet-full' : ''}${sansBarre ? ' sans-barre' : ''}`}>
+    <div class={`shell${desktop ? ' desktop' : ''}${desktop && snap === 'peek' ? ' panneau-masque' : ''}${!desktop && snap === 'full' ? ' sheet-full' : ''}${sansBarre ? ' sans-barre' : ''}`}>
       <a class="skip-link" href="#contenu" onClick={e => { e.preventDefault(); if (snap === 'peek') setSnap('half'); document.getElementById('contenu')?.focus() }}>Aller au contenu</a>
       {!mapReady && <div class="map-loading" role="status"><div class="spinner" /> Chargement de la carte…</div>}
-      <MapView net={net} start={commune ? [commune.lon, commune.lat] : undefined} basemap={basemap} ambiance={ambiance} couleur={couleur} onReady={() => setMapReady(true)} user={pos} highlightRoute={highlightRoute} previewRoute={previewRoute} journey={journey} focus={focus} padding={padding} onPlace={openPlace} onRoute={openRoute} kinds={kinds}
+      <MapView net={net} start={commune ? [commune.lon, commune.lat] : undefined} basemap={basemap} ambiance={ambiance} couleur={couleur} onReady={() => setMapReady(true)} onDrag={() => { if (!desktop && snap !== 'peek') setSnap('peek') }} user={pos} highlightRoute={highlightRoute} previewRoute={previewRoute} journey={journey} focus={focus} padding={padding} onPlace={openPlace} onRoute={openRoute} kinds={kinds}
         parcours={themeOn && theme === 'balades' && usageBalade !== 'tout' ? parcours.filter(p => p.usage === usageBalade || p.usage === 'mixte' || (detail?.kind === 'parcours' && p.id === detail.id)) : parcours} parcoursId={tab === 'explore' && detail?.kind === 'parcours' ? detail.id : null} onParcours={openParcours}
         salles={salleSel && !sallesPeriode.some(x => x.cle === salleSel) ? [...sallesPeriode, ...toutesSalles.filter(x => x.cle === salleSel)] : sallesPeriode} salleSel={salleSel} onSalle={openSalle}
         pois={pois} poiHidden={poiMasquees} onPoi={openPoi} poiId={tab === 'explore' && detail?.kind === 'poi' ? detail.id : null}
@@ -570,6 +570,10 @@ function PoiLegend({ pois, shown, onShown, masquees, basculer, onClose }: {
   )
 }
 
+const ORDRE: Snap[] = ['peek', 'half', 'full']
+// zones du haut du panneau qui le déplacent au doigt (elles ne défilent pas verticalement)
+const ZONE_HAUT = '.sheet-header, .sous-nav, .rubriques'
+
 /** Feuille glissante (mobile) / panneau latéral (bureau). */
 function Sheet({ snap, setSnap, onHeight, desktop, barre, rubrique, scrollKey, children }: {
   snap: Snap; setSnap: (s: Snap) => void; onHeight: (h: number) => void; desktop: boolean; barre: number; rubrique: Theme; scrollKey: string; children: ComponentChildren
@@ -586,27 +590,103 @@ function Sheet({ snap, setSnap, onHeight, desktop, barre, rubrique, scrollKey, c
   useEffect(() => { onHeight(desktop ? 0 : h + tabbar) }, [h, desktop, tabbar])
   useEffect(() => { scroller.current?.scrollTo({ top: 0 }) }, [scrollKey])
 
-  const down = (e: PointerEvent) => { drag.current = { y: e.clientY, h }; (e.target as HTMLElement).setPointerCapture(e.pointerId) }
-  const move = (e: PointerEvent) => { if (drag.current) setDragH(Math.max(heights.peek * 0.6, Math.min(heights.full, drag.current.h + drag.current.y - e.clientY))) }
-  const up = () => {
-    if (!drag.current) return
-    const cur = dragH ?? h
-    drag.current = null
+  const borne = (v: number) => Math.max(heights.peek * 0.6, Math.min(heights.full, v))
+  const etat = useRef({ snap, h, heights })
+  etat.current = { snap, h, heights }
+  // lâché : la hauteur la plus proche, ou le cran suivant dans le sens du geste dès 40 px (un petit coup de doigt suffit)
+  const finir = (depart: Snap, cur: number, monte: number) => {
     setDragH(null)
-    const best = (Object.keys(heights) as Snap[]).sort((a, b) => Math.abs(heights[a] - cur) - Math.abs(heights[b] - cur))[0]
-    setSnap(best)
+    const H = etat.current.heights, i = ORDRE.indexOf(depart)
+    let s = ORDRE.reduce((a, b) => (Math.abs(H[b] - cur) < Math.abs(H[a] - cur) ? b : a))
+    if (monte < -40 && ORDRE.indexOf(s) >= i) s = ORDRE[Math.max(0, i - 1)]
+    else if (monte > 40 && ORDRE.indexOf(s) <= i) s = ORDRE[Math.min(2, i + 1)]
+    setSnap(s)
   }
-  // moitié → plein écran → replié → moitié : chaque hauteur est atteignable sans glisser (clavier, lecteur d'écran)
-  const cycle = () => setSnap(snap === 'peek' ? 'half' : snap === 'half' ? 'full' : 'peek')
+
+  // languette, à la souris comme au doigt ; un glissé n'est pas un toucher
+  const glisse = useRef(false)
+  const down = (e: PointerEvent) => { drag.current = { y: e.clientY, h }; glisse.current = false; (e.target as HTMLElement).setPointerCapture(e.pointerId) }
+  const move = (e: PointerEvent) => {
+    if (!drag.current) return
+    if (Math.abs(e.clientY - drag.current.y) > 4) glisse.current = true
+    setDragH(borne(drag.current.h + drag.current.y - e.clientY))
+  }
+  const up = (e: PointerEvent) => {
+    const d = drag.current
+    if (!d) return
+    drag.current = null
+    if (glisse.current) finir(snap, borne(d.h + d.y - e.clientY), d.y - e.clientY)
+    else setDragH(null)
+  }
+  // toucher : réduit (depuis la moitié ou le plein écran) ou rouvre à moitié ; flèches haut et bas : un cran (clavier)
+  const basculer = () => { if (glisse.current) { glisse.current = false; return } setSnap(snap === 'peek' ? 'half' : 'peek') }
+  const touche = (e: KeyboardEvent) => {
+    const i = ORDRE.indexOf(snap), j = e.key === 'ArrowUp' ? Math.min(2, i + 1) : e.key === 'ArrowDown' ? Math.max(0, i - 1) : -1
+    if (j < 0) return
+    e.preventDefault()
+    setSnap(ORDRE[j])
+  }
+
+  // au doigt, ailleurs que sur la languette : l'en-tête et les rubriques déplacent le panneau ; le contenu aussi, vers le bas
+  // quand il est remonté tout en haut, vers le haut tant que le panneau n'est pas en plein écran (sinon, le contenu défile)
+  useEffect(() => {
+    const el = ref.current
+    if (!el || desktop) return
+    let t: { x: number; y: number; h: number; snap: Snap; haut: boolean; mode: '' | 'panneau' | 'defile' } | null = null
+    const debut = (e: TouchEvent) => {
+      const c = e.target as HTMLElement
+      t = e.touches.length !== 1 || c.closest('.handle, input, textarea, select') ? null
+        : { x: e.touches[0].clientX, y: e.touches[0].clientY, h: etat.current.h, snap: etat.current.snap, haut: !!c.closest(ZONE_HAUT), mode: '' }
+    }
+    const bouge = (e: TouchEvent) => {
+      if (!t) return
+      const dx = e.touches[0].clientX - t.x, dy = e.touches[0].clientY - t.y
+      if (!t.mode) {
+        if (t.haut && Math.abs(dx) < 6 && Math.abs(dy) < 6) return
+        const haut = !scroller.current || scroller.current.scrollTop <= 0
+        t.mode = !e.cancelable || Math.abs(dx) > Math.abs(dy) ? 'defile'
+          : t.haut || (dy > 0 && haut) || (dy < 0 && t.snap !== 'full') ? 'panneau' : 'defile'
+      }
+      if (t.mode !== 'panneau') return
+      e.preventDefault()
+      setDragH(Math.max(etat.current.heights.peek * 0.6, Math.min(etat.current.heights.full, t.h - dy)))
+    }
+    const fin = (e: TouchEvent) => {
+      if (t?.mode === 'panneau') {
+        const dy = (e.changedTouches[0]?.clientY ?? t.y) - t.y
+        finir(t.snap, Math.max(etat.current.heights.peek * 0.6, Math.min(etat.current.heights.full, t.h - dy)), -dy)
+      }
+      t = null
+    }
+    el.addEventListener('touchstart', debut, { passive: true })
+    el.addEventListener('touchmove', bouge, { passive: false })
+    el.addEventListener('touchend', fin)
+    el.addEventListener('touchcancel', fin)
+    return () => {
+      el.removeEventListener('touchstart', debut)
+      el.removeEventListener('touchmove', bouge)
+      el.removeEventListener('touchend', fin)
+      el.removeEventListener('touchcancel', fin)
+    }
+  }, [desktop])
+  // ordinateur : le panneau latéral se masque (état « replié ») pour laisser toute la carte
+  const masque = desktop && snap === 'peek'
+  const plier = desktop && (
+    <button class="sheet-plier" onClick={() => setSnap(masque ? 'half' : 'peek')} aria-controls="contenu" aria-expanded={!masque}
+      aria-label={masque ? 'Afficher le panneau' : 'Masquer le panneau'} title={masque ? 'Afficher le panneau' : 'Masquer le panneau'}>
+      <Icon name="back" size={18} />
+    </button>
+  )
 
   return (
-    <div ref={ref} class={`sheet${dragH != null ? ' dragging' : ''}`} data-r={rubrique} style={desktop ? undefined : { height: `${h}px` }}>
+    <>{plier}<div ref={ref} class={`sheet${dragH != null ? ' dragging' : ''}${masque ? ' masque' : ''}`} inert={masque} data-r={rubrique} style={desktop ? undefined : { height: `${h}px` }}>
       {!desktop && (
         <div class="handle" onPointerDown={down as any} onPointerMove={move as any} onPointerUp={up} onPointerCancel={up}>
-          <button class="handle-bar" onClick={cycle} aria-label={snap === 'full' ? 'Replier le panneau' : 'Agrandir le panneau'} />
+          <button class="handle-bar" onClick={basculer} onKeyDown={touche as any} aria-keyshortcuts="ArrowUp ArrowDown"
+            aria-label={snap === 'peek' ? 'Agrandir le panneau' : 'Réduire le panneau'} />
         </div>
       )}
       <main class="sheet-scroll" id="contenu" tabIndex={-1} ref={scroller as any}>{children}</main>
-    </div>
+    </div></>
   )
 }
