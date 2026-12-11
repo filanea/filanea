@@ -42,6 +42,7 @@ services:
       CONTENUS_DIR: /contenus
       DONNEES_DIR: /maillage/donnees
       ENCARTS_FILE: /maillage/depot/demonstrateur/pipeline/encarts.json
+      AGGLOS_FILE: /maillage/depot/demonstrateur/pipeline/agglos.json
       USAGE_LOG: /maillage/logs/usage.log
       ORIGIN: https://carte.filanea.fr
       MAIL: msmtp
