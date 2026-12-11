@@ -484,6 +484,8 @@ export interface Evenement {
   licence?: string
   /** « commune » : le site ne donne pas de lieu précis, l'événement est rattaché à la commune (position = centre de la commune) */
   position?: 'commune'
+  /** commune où a lieu un événement relayé par le site d'une commune voisine (commune_nom : celle qui le publie) */
+  ville?: string
   /** événement repris que la mairie met en avant (publié avec ses événements) */
   avant?: boolean
   /** photo publiée par la mairie (contenus/<territoire>/photos/) et son crédit */

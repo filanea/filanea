@@ -126,6 +126,7 @@ def init_db():
           CREATE TABLE IF NOT EXISTS journal (ts TEXT, email TEXT, action TEXT, details TEXT);
           CREATE TABLE IF NOT EXISTS identites (commune TEXT PRIMARY KEY, data TEXT, modifie TEXT, auteur TEXT);
           CREATE TABLE IF NOT EXISTS sources_agenda (commune TEXT PRIMARY KEY, url TEXT, modifie TEXT, auteur TEXT);
+          CREATE TABLE IF NOT EXISTS agendas_membres (agglo TEXT, insee TEXT, url TEXT, modifie TEXT, auteur TEXT, PRIMARY KEY (agglo, insee));
           CREATE TABLE IF NOT EXISTS notes_osm (note INTEGER PRIMARY KEY, commune TEXT, cle TEXT, texte TEXT, envoye TEXT, auteur TEXT,
                                                 statut TEXT, ferme TEXT, verifie TEXT);
         """)
@@ -302,6 +303,7 @@ def publier(territoire):
         marches = [dict(json.loads(r["data"]), id=r["id"], commune=r["commune"], _cree=r["cree"]) for r in c.execute(f"SELECT * FROM marches WHERE commune IN ({q})", slugs)]
         couches = [dict(json.loads(r["data"]), id=r["id"], commune=r["commune"]) for r in c.execute(f"SELECT * FROM couches WHERE commune IN ({q}) ORDER BY json_extract(data,'$.nom')", slugs)]
         sources = {r["commune"]: r["url"] for r in c.execute(f"SELECT commune, url FROM sources_agenda WHERE commune IN ({q})", slugs)}
+        par_agglo = {s_: {r["insee"]: r["url"] for r in c.execute("SELECT insee, url FROM agendas_membres WHERE agglo=?", (s_,))} for s_ in ag}
     # contenus repris des offices de tourisme et d'OpenStreetMap : masqués par la mairie (l'application les retire),
     # ou mis en avant (ajoutés à ses propres listes : en tête dans l'application, dans son encart et son calendrier)
     masques_imports = [{"type": x["type"], "id": x["id"], "commune": x["commune"]} for x in choix if x["choix"] == "masque"]
@@ -392,7 +394,11 @@ def publier(territoire):
     # adresses des agendas des sites des communes : lues par le pipeline (build_agenda.py) à chaque mise à jour des données
     ecrire_json(os.path.join(CONTENUS_DIR, territoire, "sources-agenda.json"), {"version": 1, "generated_at": gen, "sources": [
         {"commune": s_, "commune_nom": noms[s_], "commune_ban": esp[s_].get("commune_osm") or noms[s_], "url": sources[s_]}
-        for s_ in slugs if sources.get(s_) and s_ not in ag]})
+        for s_ in slugs if sources.get(s_) and s_ not in ag] + [
+        # agendas des sites des communes membres pas encore actives, enregistrés par leur intercommunalité (« membre » : code INSEE) :
+        # événements repris au nom de la commune ; une commune active tient elle-même son agenda
+        {"commune": s_, "membre": m["insee"], "commune_nom": m["nom"], "commune_ban": m["nom"], "url": par_agglo[s_][m["insee"]]}
+        for s_ in ag for m in membres(ag[s_]) if not m["slug"] and par_agglo[s_].get(m["insee"])]})
     # identité des communes (logo, couleur) : l'application la reconnaît au nom de la commune, l'encart à son identifiant
     ecrire_json(os.path.join(CONTENUS_DIR, territoire, "identites.json"), {"version": 1, "generated_at": gen, "communes": [
         {"commune": s_, "commune_nom": noms[s_], **{k: v for k, v in identites[s_].items() if v}} for s_ in slugs if s_ in identites]})
@@ -868,10 +874,11 @@ def valider_adresse_agenda(url):
     return urllib.parse.urlunsplit(u._replace(fragment=""))
 
 
-def etat_agenda_site(territoire, slug):
-    """Dernière lecture de l'agenda du site par le pipeline (agenda.json) : statut, date, nombre d'événements, message."""
+def etat_agenda_site(territoire, slug, membre=None):
+    """Dernière lecture de l'agenda du site par le pipeline (agenda.json) : statut, date, nombre d'événements, message.
+    membre : code INSEE d'une commune dont l'intercommunalité (slug) a enregistré l'agenda."""
     for x in lire_json(os.path.join(DONNEES_DIR, territoire, "agenda.json"), {}).get("sites", []):
-        if x.get("commune") == slug:
+        if x.get("commune") == slug and x.get("membre") == membre:
             return {k: x[k] for k in ("url", "statut", "lu_le", "evenements", "message", "recurrences_non_gerees") if k in x}
     return None
 
@@ -1487,7 +1494,30 @@ def activer_commune(agglo, insee, email, nom_agent, auteur):
         ecrire_json(f, cpt)
     with db() as c:
         journal(c, auteur, "agent ajouté" if m["slug"] else "commune activée", f"{agglo['slug']} {ident} {insee}" + (f" compte {email}" if email else ""))
+        r = c.execute("SELECT url, modifie, auteur FROM agendas_membres WHERE agglo=? AND insee=?", (agglo["slug"], insee)).fetchone()
+        if r and not m["slug"]:  # l'agenda du site enregistré par l'intercommunalité devient celui de la commune
+            c.execute("INSERT OR IGNORE INTO sources_agenda VALUES (?,?,?,?)", (ident, r["url"], r["modifie"], r["auteur"]))
+            c.execute("DELETE FROM agendas_membres WHERE agglo=? AND insee=?", (agglo["slug"], insee))
     return ident, m["nom"]
+
+
+def agenda_membre(agglo, insee, url, auteur):
+    """Adresse de l'agenda du site d'une commune membre non active, enregistrée (ou retirée, url vide) par son intercommunalité."""
+    m = next((x for x in membres(agglo) if x["insee"] == insee), None)
+    if not m:
+        raise Refus(404, "commune inconnue de l'intercommunalité")
+    if m["slug"]:
+        raise Refus(409, f"{m['nom']} est active : son agenda se règle dans son espace mairie")
+    url = valider_adresse_agenda(url)
+    now = dt.datetime.now(PARIS).isoformat(timespec="seconds")
+    with LOCK, db() as c:
+        if url:
+            c.execute("INSERT INTO agendas_membres VALUES (?,?,?,?,?) ON CONFLICT(agglo, insee) DO UPDATE SET url=excluded.url, modifie=excluded.modifie, auteur=excluded.auteur",
+                      (agglo["slug"], insee, url, now, auteur))
+        else:
+            c.execute("DELETE FROM agendas_membres WHERE agglo=? AND insee=?", (agglo["slug"], insee))
+        journal(c, auteur, "agenda d'une commune " + ("enregistré" if url else "retiré"), f"{agglo['slug']} {insee} {url}")
+    return url
 
 
 # ------------------------------------------------------------------ e-mail
@@ -1587,7 +1617,7 @@ def limiter(cle, n, secondes):
 
 # ------------------------------------------------------------------ HTTP
 
-ROUTES = re.compile(r"^/api/mairie/communes/([a-z0-9-]+)/(contexte|messages|lieux|masques|corrections|photos|stats|parcours|trace|evenements|imports|signalements|identite|logo|travaux|marches|couches|agenda-site|osm|membres)(?:/([A-Za-z0-9_-]{6,40}))?$")
+ROUTES = re.compile(r"^/api/mairie/communes/([a-z0-9-]+)/(contexte|messages|lieux|masques|corrections|photos|stats|parcours|trace|evenements|imports|signalements|identite|logo|travaux|marches|couches|agenda-site|agenda-membre|osm|membres)(?:/([A-Za-z0-9_-]{6,40}))?$")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1755,10 +1785,14 @@ class Handler(BaseHTTPRequestHandler):
                 mois = f"{today():%Y-%m}"
                 vus = affichages_du_mois(mois)
                 cpt = comptes().values()
+                with db() as c:
+                    agendas = {r["insee"]: dict(r) for r in c.execute("SELECT insee, url, modifie FROM agendas_membres WHERE agglo=?", (slug,))}
                 return self.envoyer(200, {"mois": mois, "membres": [
                     m | {"comptes": sum(1 for c in cpt if m["slug"] and m["slug"] in c.get("communes", [])),
                          "affichages": vus[m["slug"]] if m["slug"] else 0,
                          "encart": bool(m["slug"]) and os.path.exists(os.path.join(DONNEES_DIR, t, f"widget-{m['slug']}.json"))}
+                    | ({"agenda": {"url": agendas[m["insee"]]["url"], "modifie": agendas[m["insee"]]["modifie"],
+                                   "etat": etat_agenda_site(t, slug, m["insee"])}} if not m["slug"] and m["insee"] in agendas else {})
                     for m in membres(ag)]})
             if methode == "POST":
                 d = self.corps()
@@ -1775,6 +1809,13 @@ class Handler(BaseHTTPRequestHandler):
                     except Exception as e:
                         log("invitation impossible", repr(e))
                 return self.envoyer(200, {"ok": True, "slug": ident, "invite": invite})
+        if quoi == "agenda-membre" and methode == "PUT":
+            if not agglo:
+                raise Refus(404, "rubrique réservée aux intercommunalités")
+            d = self.corps()
+            url = agenda_membre(agglos()[slug], str(d.get("insee") or ""), d.get("url"), a["email"])
+            publier(t)
+            return self.envoyer(200, {"ok": True, "url": url})
         if quoi == "contexte" and methode == "GET":
             out = {k: v for k, v in ctx.items() if k not in ("lignes_codes", "arrets_noms", "osm")}
             # osm_envoi : proposition des corrections à OpenStreetMap ouverte sur ce serveur

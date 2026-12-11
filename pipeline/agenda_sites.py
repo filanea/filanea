@@ -789,7 +789,7 @@ def occurrences_panneaux(fiches, today):
         lieu = ", ".join(x for x in (nettoyer(str(f.get("event_adresse") or ""), 200),
                                      " ".join(y for y in (nettoyer(str(f.get("event_cp") or ""), 10), ville) if y)) if x)
         res.append({"uid": f"panneau-{f.get('_id') or f.get('url')}", "titre": nettoyer(str(f.get("nom") or ""), 140),
-                    "texte": nettoyer(str(f.get("resume") or ""), 1500), "lieu": nettoyer(lieu, 300),
+                    "texte": nettoyer(str(f.get("resume") or ""), 1500), "lieu": nettoyer(lieu, 300), "ville": ville,
                     "lien": lien_web(str(f.get("url") or "")), "cats": nettoyer(str(f.get("event_categorie") or ""), 200),
                     "geo": None, "journee": not h0, "sans_heure_fin": sans_fin, "debut": debut, "fin": fin,
                     "prix": nettoyer(str(f.get("event_tarif") or ""), 60)})
@@ -996,21 +996,28 @@ def evenements_source(source, bruts, today, horizon, centre, geocodeur, pois, du
             ecartes["doublons"] += 1
             continue
         vus.add(cle)
-        nom_lieu, adresse = decouper_lieu(x["lieu"], commune)
+        # événement relayé, qui a lieu dans une commune voisine (indiquée par le site) : situé dans celle-ci
+        ville, centre_lieu = commune, centre
+        if x.get("ville") and centre and sans_accent(x["ville"]) != sans_accent(commune):
+            c_ = geocodeur.commune(x["ville"], centre)
+            if c_ and km(*centre, *c_) <= RAYON_KM:
+                ville, centre_lieu = x["ville"], c_
+        nom_lieu, adresse = decouper_lieu(x["lieu"], ville)
         pos, precis = None, True
         if x["geo"] and centre and km(*centre, *x["geo"]) <= RAYON_KM:
             pos = x["geo"]
         if not pos and adresse and centre:
-            q = adresse if sans_accent(commune) in sans_accent(adresse) else f"{adresse} {commune}"
-            pos = geocodeur.adresse(q, centre)
-        if not pos and nom_lieu and (p := lieu_utile(nom_lieu, commune, pois)):
+            q = adresse if sans_accent(ville) in sans_accent(adresse) else f"{adresse} {ville}"
+            pos = geocodeur.adresse(q, centre_lieu)
+        # lieu connu de la carte, cherché dans les deux communes (un lieu en limite peut être rattaché à l'autre)
+        if not pos and nom_lieu and (p := lieu_utile(nom_lieu, ville, pois) or (ville != commune and lieu_utile(nom_lieu, commune, pois))):
             pos = (p[4], p[5])
         if not pos:
             if not centre:
                 ecartes.setdefault("sans position", 0)
                 ecartes["sans position"] += 1
                 continue
-            pos, precis = centre, False
+            pos, precis = centre_lieu, False
         horaire = not x["journee"]
         h0 = f"{x['debut']:%H:%M}" if horaire else ""
         h1 = f"{x['fin']:%H:%M}" if horaire and x["fin"] > x["debut"] and not x.get("sans_heure_fin") else ""
@@ -1018,10 +1025,11 @@ def evenements_source(source, bruts, today, horizon, centre, geocodeur, pois, du
             d1 = d0
         cat, cat_label = categorie(x["titre"], x["cats"])
         e = {
-            "id": "site-" + hashlib.sha1(f"{source['commune']}|{x['uid']}".encode()).hexdigest()[:14],
+            "id": "site-" + hashlib.sha1((f"{source['commune']}|{source['membre']}|{x['uid']}" if source.get("membre")
+                                          else f"{source['commune']}|{x['uid']}").encode()).hexdigest()[:14],
             "titre": x["titre"], "texte": x["texte"], "cat": cat, "cat_label": cat_label,
             "debut": d0.isoformat(), "fin": d1.isoformat(), "heure_debut": h0, "heure_fin": h1,
-            "lieu": (nom_lieu or commune)[:140], "adresse": (adresse if adresse != nom_lieu else "")[:200],
+            "lieu": (nom_lieu or ville)[:140], "adresse": (adresse if adresse != nom_lieu else "")[:200],
             "lat": round(pos[0], 6), "lon": round(pos[1], 6), "prix": x.get("prix", ""), "lien": x["lien"],
             "commune": source["commune"], "commune_nom": commune, "source": (x.get("source") or f"Site de la mairie ({hote})")[:120],
             "origine": "site",
@@ -1030,6 +1038,8 @@ def evenements_source(source, bruts, today, horizon, centre, geocodeur, pois, du
             e["licence"] = x["licence"]
         if not precis:
             e["position"] = "commune"
+        if ville != commune:
+            e["ville"] = ville
         evts.append(e)
         if len(evts) >= MAX_EVENEMENTS:
             break
@@ -1050,7 +1060,8 @@ def evenements_des_sites(sources, cache, today, horizon, pres, pois, lecteur=lir
     geocodeur = geocodeur or Geocodeur(cache)
     evts, etats = [], []
     for s in sources:
-        etat = {"commune": s["commune"], "url": s["url"]}
+        etat = {"commune": s["commune"], "url": s["url"]} | ({"membre": s["membre"]} if s.get("membre") else {})
+        nom = f"{s['commune']} › {s['commune_nom']}" if s.get("membre") else s["commune"]
         genre, contenu, e = recuperer_avec_cache(s["url"], cache, today, lecteur)
         etat.update(e)
         if genre:
@@ -1064,17 +1075,41 @@ def evenements_des_sites(sources, cache, today, horizon, pres, pois, lecteur=lir
                 bruts, non_gerees = occurrences_tec(contenu, today), 0
             centre = geocodeur.commune(s["commune_ban"], pres)
             liste, ecartes = evenements_source(s, bruts, today, horizon, centre, geocodeur, pois)
+            liste, relais = sans_relais(evts, liste)
+            if relais:
+                ecartes["déjà repris d'un autre site"] = relais
             etat["evenements"] = len(liste)
             if non_gerees:
                 etat["recurrences_non_gerees"] = non_gerees
             evts += liste
-            log(f"{s['commune']} : {len(liste)} événements ({e['statut']}) ; écartés : "
+            log(f"{nom} : {len(liste)} événements ({e['statut']}) ; écartés : "
                 + ", ".join(f"{k} {v}" for k, v in ecartes.items() if v) + (f" ; récurrences réduites à leur 1re date : {non_gerees}" if non_gerees else ""))
         else:
-            log(f"{s['commune']} : source illisible ({e.get('message')})")
+            log(f"{nom} : source illisible ({e.get('message')})")
         etats.append(etat)
     geocodeur.enregistrer()
     return evts, etats
+
+
+def chez_elle(e):
+    """L'événement a lieu dans la commune du site qui le publie (son nom figure dans le lieu ou l'adresse)."""
+    return bool(e.get("commune_nom")) and sans_accent(e["commune_nom"]) in sans_accent(f"{e.get('lieu', '')} {e.get('adresse', '')}")
+
+
+def sans_relais(deja, liste):
+    """Un événement relayé par plusieurs sites (même titre, même jour) n'est gardé qu'une fois : de préférence celui du site
+    de la commune où il a lieu, sinon le premier lu. Remplace sur place dans « deja » ; renvoie (nouveaux, nombre écartés)."""
+    index = {(sans_accent(e["titre"]), e["debut"]): i for i, e in enumerate(deja)}
+    garde, n = [], 0
+    for e in liste:
+        i = index.get((sans_accent(e["titre"]), e["debut"]))
+        if i is None:
+            garde.append(e)
+            continue
+        n += 1
+        if chez_elle(e) and not chez_elle(deja[i]):
+            deja[i] = e
+    return garde, n
 
 
 def meme_evenement(a, b):

@@ -451,6 +451,18 @@ class Panneaux(unittest.TestCase):
         self.assertEqual((t["Conférence"]["heure_debut"], t["Conférence"]["heure_fin"]), ("14:30", "16:00"))
         self.assertEqual((t["Exposition"]["heure_debut"], t["Exposition"]["fin"]), ("", "2027-03-10"))
 
+    def test_commune_voisine(self):
+        # relayé par le site, mais a lieu dans une commune voisine : rattaché à celle-ci, qui est nommée
+        class Geo(FauxGeocodeur):
+            def commune(self, nom, pres):
+                return (46.30, 6.12) if nom == "Voisinville" else self.centre
+        x = {"uid": "v1", "titre": "Lecture", "texte": "", "lieu": "Voisinville, 99998 Voisinville", "ville": "Voisinville", "geo": None,
+             "debut": dt.datetime(2027, 3, 6), "fin": dt.datetime(2027, 3, 6), "journee": True, "cats": "", "lien": ""}
+        evts, _ = A.evenements_source(dict(SOURCE, url=self.URL), [x], AUJ, HORIZON, CENTRE, Geo(), POIS)
+        e = evts[0]
+        self.assertEqual((e["lat"], e["lon"], e["position"], e["ville"], e["commune_nom"]), (46.30, 6.12, "commune", "Voisinville", "Exempleville"))
+        self.assertNotIn("ville", A.evenements_source(dict(SOURCE, url=self.URL), [dict(x, ville="Exempleville")], AUJ, HORIZON, CENTRE, Geo(), POIS)[0][0])
+
     def test_filtre_garde_et_page_sans_navigation(self):
         lus = []
         filtre = A.base64.b64encode(json.dumps({"filter": "Culture", "month": "1", "year": "2020"}).encode()).decode()
@@ -495,6 +507,22 @@ class Dedoublonnage(unittest.TestCase):
         self.assertFalse(A.meme_evenement(a, {"debut": "2027-03-07", "titre": "Concert de printemps", "lat": 46.27, "lon": 6.1}))
         # rattaché à la commune : la position ne prouve rien
         self.assertFalse(A.meme_evenement(a, {"debut": "2027-03-06", "titre": "Chorale", "lat": 46.27, "lon": 6.1, "position": "commune"}))
+
+
+class Relais(unittest.TestCase):
+    def evt(self, titre, debut, commune_nom, lieu):
+        return {"titre": titre, "debut": debut, "commune_nom": commune_nom, "lieu": lieu, "adresse": ""}
+
+    def test_un_seul_exemplaire(self):
+        deja = [self.evt("Réunion compostage", "2026-12-14", "Annonay", "Salle de la Bardière, 07430 Davézieux")]
+        liste = [self.evt("Reunion compostage", "2026-12-14", "Ardoix", "Salle de la Bardière, 07430 Davézieux"),
+                 self.evt("Réunion compostage", "2026-12-15", "Ardoix", "Mairie, Ardoix")]
+        garde, n = A.sans_relais(deja, liste)
+        self.assertEqual((len(garde), n), (1, 1))
+        self.assertEqual(deja[0]["commune_nom"], "Annonay")
+        # relayé par une autre commune, publié aussi par celle où il a lieu : c'est sa fiche qui reste
+        garde, n = A.sans_relais(deja, [self.evt("Réunion compostage", "2026-12-14", "Davézieux", "Salle de la Bardière, 07430 Davézieux")])
+        self.assertEqual((garde, n, deja[0]["commune_nom"]), ([], 1, "Davézieux"))
 
 
 class BuildAgenda(unittest.TestCase):

@@ -151,11 +151,11 @@ export function EvenementView({ net, e, now, pos, onBack, onPlace, onGo, pois, o
         : lieu?.photo && <figure class="lieu-photo"><img src={lieu.photo} alt="" loading="lazy" /><figcaption>Le lieu : {lieu.name}{lieu.photoCredit ? ` · photo : ${lieu.photoCredit}` : ''}</figcaption></figure>}
       <p class="evt-quand"><Icon name="calendar" size={18} /><strong>{quand(e, now.date)}</strong></p>
       <p class="evt-lieu"><Icon name="pin" size={18} /><span>{lieu ? <button class="link evt-lieu-lien" onClick={() => onPoi(lieu.i)}><strong>{e.lieu}</strong></button> : <strong>{e.lieu}</strong>}{e.adresse && normalize(e.adresse) !== normalize(e.lieu) && <span class="muted"> · {e.adresse}</span>}</span></p>
-      {!precis && <p class="muted small evt-sans-lieu">Lieu précis non indiqué par le site de la mairie : l’événement est rattaché à la commune{e.commune_nom ? ` ${de(e.commune_nom)}` : ''}. Renseignez-vous auprès des organisateurs.</p>}
+      {!precis && <p class="muted small evt-sans-lieu">Lieu précis non indiqué par le site de la mairie : l’événement est rattaché à la commune{e.ville || e.commune_nom ? ` ${de(e.ville || e.commune_nom!)}` : ''}. Renseignez-vous auprès des organisateurs.</p>}
       {e.prix && <p class="evt-lieu"><Icon name="ticket" size={18} /><span>{e.prix}</span></p>}
       {precis && <DistanceVous pos={pos} lat={e.lat} lon={e.lon} />}
       <div class="evt-actions">
-        <button class="btn primary" onClick={() => onGo(e)}><Icon name="route" size={18} /> {precis || !e.commune_nom ? 'Comment y aller' : `Aller à ${e.commune_nom}`}</button>
+        <button class="btn primary" onClick={() => onGo(e)}><Icon name="route" size={18} /> {precis || !(e.ville || e.commune_nom) ? 'Comment y aller' : `Aller à ${e.ville || e.commune_nom}`}</button>
         <a class="btn ghost" href={ics} download={nomIcs(e)}><Icon name="calendar" size={18} /> Ajouter à mon agenda</a>
       </div>
       {e.texte && <p class="evt-texte">{e.texte}</p>}

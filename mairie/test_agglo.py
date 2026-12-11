@@ -73,6 +73,29 @@ class Membres(unittest.TestCase):
             S.activer_commune(AG, "01160", "pas-une-adresse", "", "agglo@essai.example")
 
 
+class AgendasDesMembres(unittest.TestCase):
+    def test_agenda_d_une_commune_non_active(self):
+        url = S.agenda_membre(AG, "01160", "https://www.ferney-essai.example/agenda", "agglo@essai.example")
+        self.assertEqual(url, "https://www.ferney-essai.example/agenda")
+        S.publier("paysdegex")
+        src = S.lire_json(os.path.join(os.environ["CONTENUS_DIR"], "paysdegex", "sources-agenda.json"))["sources"]
+        s_ = next(x for x in src if x.get("membre") == "01160")
+        self.assertEqual((s_["commune"], s_["commune_nom"], s_["commune_ban"]), ("essai-agglo", "Ferney-Voltaire", "Ferney-Voltaire"))
+        # commune active : son agenda se règle dans son espace ; commune inconnue : refus
+        with self.assertRaises(S.Refus):
+            S.agenda_membre(AG, "01281", "https://www.ornex-essai.example/agenda", "agglo@essai.example")
+        with self.assertRaises(S.Refus):
+            S.agenda_membre(AG, "99999", "https://www.essai.example/agenda", "agglo@essai.example")
+        # activée ensuite par l'intercommunalité : l'adresse devient celle de la commune
+        ident, _ = S.activer_commune(AG, "01160", "", "", "agglo@essai.example")
+        with S.db() as c:
+            self.assertEqual(c.execute("SELECT url FROM sources_agenda WHERE commune=?", (ident,)).fetchone()["url"], url)
+            self.assertIsNone(c.execute("SELECT 1 FROM agendas_membres WHERE insee='01160'").fetchone())
+        S.publier("paysdegex")
+        src = S.lire_json(os.path.join(os.environ["CONTENUS_DIR"], "paysdegex", "sources-agenda.json"))["sources"]
+        self.assertEqual([x["commune"] for x in src if x["url"] == url], [ident])
+
+
 class Contexte(unittest.TestCase):
     def test_territoire_entier(self):
         ctx = S.contexte("essai-agglo")

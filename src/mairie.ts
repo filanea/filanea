@@ -33,7 +33,7 @@ type CoucheLibre = { id?: string; nom: string; picto: string; couleur: string; p
 type Marche = { id?: string; doublon?: string; nom: string; jours: number[]; heure_debut: string; heure_fin: string; mois_debut: number | null; mois_fin: number | null; lat: number; lon: number; adresse: string; produits: string; modifie?: string }
 type Importe = { id: string; origine?: 'site' | 'datatourisme'; position?: string; titre?: string; nom?: string; debut?: string; fin?: string; lieu?: string; cat_label?: string; usage?: string; metres?: number; trace?: boolean; gene_label?: string; adresse?: string; source: string; lien: string; choix: '' | 'masque' | 'avant' }
 /** commune membre de l'intercommunalité (rubrique « Communes ») ; slug vide tant qu'elle n'est pas active */
-type Membre = { insee: string; nom: string; slug: string; par_agglo: boolean; comptes: number; affichages: number; encart: boolean }
+type Membre = { insee: string; nom: string; slug: string; par_agglo: boolean; comptes: number; affichages: number; encart: boolean; agenda?: EtatAgendaSite }
 type Stats = { mois: string; jours: { jour: string; affichages: number }[]; historique: { mois: string; affichages: number; clics: number }[]; formats: [string, number][]; sites: [string, number][]; appareils: [string, number][] }
 
 const app = document.getElementById('m-app')!
@@ -525,19 +525,27 @@ async function sectionImports(el: HTMLElement, type: TypeImporte) {
 type EtatAgendaSite = { url: string; modifie: string; etat: null | { url?: string; statut: 'ok' | 'cache' | 'erreur'; lu_le?: string; evenements?: number; message?: string; recurrences_non_gerees?: number } }
 const fmtLecture = (s: string) => new Date(s).toLocaleString('fr-FR', { weekday: 'short', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })
 
+/** « de Gex », « d’Ardoix » */
+const deNom = (nom: string) => `${/^[aeiouyhàâéèêëîïôöûü]/i.test(nom) ? 'd’' : 'de '}${nom}`
+
+/** État de la lecture d'un agenda de site, en clair (pastille et phrase). */
+function etatAgendaSite(d: EtatAgendaSite) {
+  const e = d.etat && d.etat.url === d.url ? d.etat : null
+  const n = (k: number) => `${k} événement${k > 1 ? 's' : ''} à venir repris`
+  return !d.url ? '<span class="m-badge off">Non relié</span> Aucun agenda relié pour l’instant.'
+    : !e ? `<span class="m-badge">Enregistré</span> Adresse enregistrée${d.modifie ? ` le ${esc(fmtLecture(d.modifie))}` : ''}. Elle sera lue à la prochaine mise à jour des données de la carte.`
+    : e.statut === 'ok' ? `<span class="m-badge ok">Relié</span> Lu le ${esc(fmtLecture(e.lu_le!))} : ${n(e.evenements ?? 0)}.${e.recurrences_non_gerees ? ' Certains événements répétés selon une règle complexe ne sont repris qu’à leur première date.' : ''}`
+    : e.statut === 'cache' ? `<span class="m-badge warn">À vérifier</span> Dernière lecture le ${esc(fmtLecture(e.lu_le!))} (${n(e.evenements ?? 0)}). Le site n’a pas pu être relu : ${esc(e.message)}. Les événements de la dernière lecture restent affichés.`
+    : `<span class="m-badge danger">Illisible</span> Lecture impossible : ${esc(e.message)}. Vérifiez l’adresse (voir « Où trouver cette adresse ? »).`
+}
+
 /** Adresse de l'agenda du site de la commune (iCal, API de The Events Calendar, agenda OpenAgenda ou page d'agenda Concrete CMS) : lue à chaque mise à jour des données,
  * ses événements rejoignent les contenus repris (masquer, mettre en avant, signaler). */
 async function sectionAgendaSite(el: HTMLElement, rafraichir: () => void) {
   let d: EtatAgendaSite
   try { d = await api<EtatAgendaSite>(`/communes/${commune.slug}/agenda-site`) } catch { return }
   if (!el.isConnected) return
-  const e = d.etat && d.etat.url === d.url ? d.etat : null
-  const n = (k: number) => `${k} événement${k > 1 ? 's' : ''} à venir repris`
-  const etat = !d.url ? '<span class="m-badge off">Non relié</span> Aucun agenda relié pour l’instant.'
-    : !e ? `<span class="m-badge">Enregistré</span> Adresse enregistrée${d.modifie ? ` le ${esc(fmtLecture(d.modifie))}` : ''}. Elle sera lue à la prochaine mise à jour des données de la carte.`
-    : e.statut === 'ok' ? `<span class="m-badge ok">Relié</span> Lu le ${esc(fmtLecture(e.lu_le!))} : ${n(e.evenements ?? 0)}.${e.recurrences_non_gerees ? ' Certains événements répétés selon une règle complexe ne sont repris qu’à leur première date.' : ''}`
-    : e.statut === 'cache' ? `<span class="m-badge warn">À vérifier</span> Dernière lecture le ${esc(fmtLecture(e.lu_le!))} (${n(e.evenements ?? 0)}). Le site n’a pas pu être relu : ${esc(e.message)}. Les événements de la dernière lecture restent affichés.`
-    : `<span class="m-badge danger">Illisible</span> Lecture impossible : ${esc(e.message)}. Vérifiez l’adresse (voir « Où trouver cette adresse ? »).`
+  const etat = etatAgendaSite(d)
   el.innerHTML = `
     <h2 id="t-site">${ic('agenda')}Agenda de votre site internet</h2>
     <p class="m-intro">Les événements publiés sur le site de la commune sont repris sur la carte à chaque mise à jour, sans ressaisie. Ils s’ajoutent à la liste « Repris » ci-dessous, où vous pouvez les masquer ou les mettre en avant.</p>
@@ -1457,25 +1465,63 @@ async function formCorrection(vue: HTMLElement, panneau: HTMLElement, p: Osm, fe
 
 // ------------------------------------------------------------------ communes de l'intercommunalité
 
-/** Intercommunalité : ses communes, actives ou non ; une commune s'active ici (espace mairie aussitôt, encart le lendemain). */
-async function vueCommunes(vue: HTMLElement, activer?: Membre) {
+/** Intercommunalité : ses communes, actives ou non ; une commune s'active ici (espace mairie aussitôt, encart le lendemain).
+ * Pour une commune pas encore active, l'intercommunalité peut relier l'agenda de son site (mode « agenda » du panneau). */
+async function vueCommunes(vue: HTMLElement, activer?: Membre, mode: 'activer' | 'agenda' = 'activer') {
   const { mois, membres } = await api<{ mois: string; membres: Membre[] }>(`/communes/${commune.slug}/membres`)
   const actives = membres.filter(m => m.slug), autres = membres.filter(m => !m.slug)
   const { liste, panneau } = volets(vue, !!activer, 'Communes', '')
   const itemA = (m: Membre) => `<li class="m-item"><div class="t"><span>${m.encart ? '<span class="m-badge ok">Encart prêt</span>' : '<span class="m-badge warn">Encart demain matin</span>'}${m.comptes ? '' : '<span class="m-badge off">Aucun compte</span>'}</span>
       <strong>${esc(m.nom)}</strong><span class="m-small m-muted">${m.comptes} compte${m.comptes > 1 ? 's' : ''} d'agent · ${m.affichages} affichage${m.affichages > 1 ? 's' : ''} de l'encart en ${esc(fmtMois(mois).toLowerCase())}</span></div>
       ${m.par_agglo ? `<div class="m-actions"><button class="m-btn small" data-agent="${esc(m.insee)}">Ajouter un agent<span class="m-sr"> à ${esc(m.nom)}</span></button></div>` : ''}</li>`
-  const itemI = (m: Membre) => `<li class="m-item off"><div class="t"><strong>${esc(m.nom)}</strong><span class="m-small m-muted">Pas encore active</span></div>
-      <div class="m-actions"><button class="m-btn small" data-activer="${esc(m.insee)}">Activer<span class="m-sr"> ${esc(m.nom)}</span></button></div></li>`
+  const itemI = (m: Membre) => `<li class="m-item off"><div class="t">${m.agenda ? `<span>${etatAgendaSite(m.agenda).replace(/<\/span>.*$/s, '</span>')}</span>` : ''}<strong>${esc(m.nom)}</strong><span class="m-small m-muted">Pas encore active${m.agenda ? ' · agenda de son site repris sur la carte' : ''}</span></div>
+      <div class="m-actions"><button class="m-btn small" data-agenda="${esc(m.insee)}">Agenda du site<span class="m-sr"> ${esc(deNom(m.nom))}</span></button><button class="m-btn small" data-activer="${esc(m.insee)}">Activer<span class="m-sr"> ${esc(m.nom)}</span></button></div></li>`
   liste.innerHTML = `
     <p class="m-intro">Une commune active a son espace mairie pour tenir sa carte à jour (lieux, messages, événements, travaux) et son encart de prochains départs, construit le lendemain matin.
-      Vos propres contenus restent les vôtres : les communes ne les voient pas dans leur espace, et vous ne voyez pas les leurs.</p>
+      Vos propres contenus restent les vôtres : les communes ne les voient pas dans leur espace, et vous ne voyez pas les leurs.
+      Sans attendre qu’une commune soit active, vous pouvez relier l’agenda de son site : ses événements sont repris sur la carte à son nom.</p>
     <h2>Actives <span class="m-count">${actives.length}</span></h2>
     ${actives.length ? `<ul class="m-list m-card">${actives.map(itemA).join('')}</ul>` : vide('bus', 'Aucune commune active pour l’instant. Activez-en une ci-dessous : son espace s’ouvre aussitôt.')}
     <h2>À activer <span class="m-count">${autres.length}</span></h2>
     ${autres.length ? `<ul class="m-list m-card">${autres.map(itemI).join('')}</ul>` : vide('check', 'Toutes vos communes sont actives.')}`
   const m = activer
-  if (m) {
+  if (m && mode === 'agenda') {
+    const d: EtatAgendaSite = m.agenda ?? { url: '', modifie: '', etat: null }
+    panneau.innerHTML = `
+      <section class="m-card" aria-labelledby="t-agenda-m">
+        <h2 id="t-agenda-m">Agenda du site ${esc(deNom(m.nom))}</h2>
+        <p class="m-small m-muted">Les événements publiés sur le site de la commune sont repris sur la carte à chaque mise à jour, au nom de sa mairie. Un événement que plusieurs sites relaient n’apparaît qu’une fois. Si la commune devient active, elle retrouve cette adresse dans son espace.</p>
+        <form id="f-agenda-m" novalidate>
+          <label class="m-field"><span>Adresse de l’agenda du site <small>(commence par https://)</small></span>
+            <input type="url" name="url" inputmode="url" autocomplete="url" maxlength="500" spellcheck="false" placeholder="https://www.ma-commune.fr/agenda" aria-describedby="agm-etat agm-aide" value="${esc(d.url)}" /></label>
+          <p id="agm-etat" class="m-small m-site-etat">${etatAgendaSite(d)}</p>
+          <p id="agm-aide" class="m-small m-muted">Formats acceptés : flux iCal, agenda OpenAgenda, agenda WordPress (The Events Calendar), ou page d’agenda présentée mois par mois (sites Concrete CMS).</p>
+          <div class="m-actions"><button class="m-btn primary" type="submit">${ic('check')}Enregistrer</button>${d.url ? '<button class="m-btn" type="button" id="b-agm-retirer">Ne plus reprendre cet agenda</button>' : ''}</div>
+        </form>
+      </section>`
+    const f = $<HTMLFormElement>('#f-agenda-m', vue), inp = f.elements.namedItem('url') as HTMLInputElement
+    const enregistrer = async (url: string) => {
+      try {
+        await api(`/communes/${commune.slug}/agenda-membre`, { method: 'PUT', body: { insee: m.insee, url } })
+        statut(url ? `Agenda ${deNom(m.nom)} enregistré : ses événements arriveront à la prochaine mise à jour.` : `L’agenda ${deNom(m.nom)} n’est plus repris.`)
+        panneauModifie = false; focusApres = '#tab-communes'; fermerTiroir(); vueCommunes(vue)
+      } catch (err) {
+        inp.setAttribute('aria-invalid', 'true')
+        $('#agm-etat', vue).innerHTML = `<span class="m-badge danger">Refusée</span> ${esc((err as Error).message)}`
+        statut((err as Error).message)
+        inp.focus()
+      }
+    }
+    inp.oninput = () => inp.removeAttribute('aria-invalid')
+    f.onsubmit = ev => {
+      ev.preventDefault()
+      const url = inp.value.trim()
+      if (!url) { statut('Indiquez l’adresse de l’agenda, ou choisissez « Ne plus reprendre cet agenda ».'); inp.focus(); return }
+      enregistrer(url)
+    }
+    const retirer = $('#b-agm-retirer', vue)
+    if (retirer) retirer.onclick = () => enregistrer('')
+  } else if (m) {
     const deja = !!m.slug
     panneau.innerHTML = `
       <section class="m-card" aria-labelledby="t-activer">
@@ -1501,8 +1547,8 @@ async function vueCommunes(vue: HTMLElement, activer?: Membre) {
       } catch (err) { b.disabled = false; statut((err as Error).message) }
     }
   }
-  const ouvrir = (attr: string) => $$<HTMLButtonElement>(`[${attr}]`, vue).forEach(b => (b.onclick = () => ouvrirDepuis(`[${attr}="${b.getAttribute(attr)}"]`, () => vueCommunes(vue, membres.find(x => x.insee === b.getAttribute(attr))))))
-  ouvrir('data-activer'); ouvrir('data-agent')
+  const ouvrir = (attr: string, mode: 'activer' | 'agenda' = 'activer') => $$<HTMLButtonElement>(`[${attr}]`, vue).forEach(b => (b.onclick = () => ouvrirDepuis(`[${attr}="${b.getAttribute(attr)}"]`, () => vueCommunes(vue, membres.find(x => x.insee === b.getAttribute(attr)), mode))))
+  ouvrir('data-activer'); ouvrir('data-agent'); ouvrir('data-agenda', 'agenda')
   finVolets(vue, !!activer, () => { fermerTiroir(); vueCommunes(vue) })
 }
 
