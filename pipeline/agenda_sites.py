@@ -8,6 +8,7 @@ dans contenus/<territoire>/sources-agenda.json. Chaque mise à jour des données
 - Formats : iCal (The Events Calendar « ?ical=1 », Events Manager, Modern Events Calendar, Google Agenda public) ;
   API REST de The Events Calendar (/wp-json/tribe/events/v1/events) ; agenda OpenAgenda (adresse de sa page sur
   openagenda.com, lue par l'API v2 avec la clé de lecture de Filanea : variable OPENAGENDA_CLE, jamais versionnée) ;
+  page d'agenda d'un site Concrete CMS à panneaux (liste par mois, fiche JSON de chaque événement, même site) ;
   une page qui annonce son flux iCal (<link rel="alternate" type="text/calendar">) est suivie, sur le même site seulement.
 - Source indisponible : dernière version en cache, sinon rien. Jamais d'erreur bloquante.
 - Mêmes règles que DATAtourisme : une seule occurrence, la prochaine (jours consécutifs regroupés), dans les 90 jours,
@@ -21,6 +22,7 @@ dans contenus/<territoire>/sources-agenda.json. Chaque mise à jour des données
 Développement : AGENDA_ADRESSES_LOCALES=1 accepte aussi http:// et localhost (flux d'essai servi en local), et OPENAGENDA_API
 (API OpenAgenda d'essai, par exemple http://127.0.0.1:8123/v2). Jamais en production.
 """
+import base64
 import calendar
 import datetime as dt
 import hashlib
@@ -697,6 +699,103 @@ def recuperer_openagenda(url, today, lecteur):
     return pages
 
 
+# ------------------------------------------------------------------ Concrete CMS : page d'agenda à panneaux
+
+# Page d'agenda d'un site Concrete CMS (thème Systematik, courant chez les communes et intercommunalités) : la liste du mois
+# porte les identifiants des événements (data-open-panel), le détail de chacun est servi en JSON par /api/page/<id>,
+# et les mois se suivent par ?params=<JSON en base64> (filtre, mois, année).
+PANNEAU = re.compile(rb"data-open-panel=[\"'](\d{1,9})[\"']")
+PANNEAU_MOIS = re.compile(rb"href=[\"'][^\"']*\?params=([A-Za-z0-9+/=%_-]{8,300})[\"']")
+PANNEAUX_MAX = 80  # fiches lues au plus par site
+HEURE = re.compile(r"^(\d{1,2})\s*[:hH]\s*(\d{2})$")
+
+
+def est_agenda_panneaux(page):
+    """Panneau d'agenda présent, et des événements ou la navigation par mois (un mois peut être vide)."""
+    debut = page[:400000]
+    return b'"panelAgenda"' in debut and (PANNEAU.search(debut) or PANNEAU_MOIS.search(debut)) is not None
+
+
+def params_panneaux(page, url):
+    """Paramètres de navigation de la page (filtre de l'adresse donnée s'il y en a un) ; None si la page n'en a pas."""
+    def decode(v):
+        v = urllib.parse.unquote(v)
+        try:
+            d = json.loads(base64.b64decode(v + "=" * (-len(v) % 4)))
+        except (ValueError, TypeError):
+            return None
+        return d if isinstance(d, dict) and {"month", "year"} <= d.keys() else None
+    donne = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(url).query)).get("params")
+    for v in ([donne] if donne else []) + [m.group(1).decode() for m in PANNEAU_MOIS.finditer(page[:400000])]:
+        if (d := decode(v)):
+            return d
+    return None
+
+
+def recuperer_panneaux(url, page, finale, today, lecteur):
+    """Fiches JSON des événements des mois couvrant les 90 prochains jours (même site), chacune avec son identifiant (_id)."""
+    u = urllib.parse.urlsplit(finale)
+    params = params_panneaux(page, url)
+    pages = [page]
+    if params is not None:
+        pages, mois, fin = [], today.replace(day=1), today + dt.timedelta(days=90)
+        while mois <= fin:
+            p = dict(params, month=str(mois.month), year=str(mois.year))
+            code = base64.b64encode(json.dumps(p, ensure_ascii=False, separators=(",", ":")).encode()).decode()
+            contenu, _, adresse = lecteur(urllib.parse.urlunsplit(u._replace(query="params=" + urllib.parse.quote(code, safe=""), fragment="")))
+            if urllib.parse.urlsplit(adresse).hostname == u.hostname:
+                pages.append(contenu)
+            mois = (mois + dt.timedelta(days=32)).replace(day=1)
+    ids = list(dict.fromkeys(m.group(1).decode() for p in pages for m in PANNEAU.finditer(p)))[:PANNEAUX_MAX]
+    fiches = []
+    for i in ids:
+        try:
+            contenu, _, adresse = lecteur(urllib.parse.urlunsplit((u.scheme, u.netloc, f"/api/page/{i}", "", "")))
+            doc = json.loads(contenu)
+        except (Refus, ValueError):
+            continue  # une fiche illisible n'empêche pas les autres
+        if isinstance(doc, dict) and urllib.parse.urlsplit(adresse).hostname == u.hostname:
+            fiches.append(dict(doc, _id=i))
+    if ids and not fiches:
+        raise Refus("les événements de cette page d'agenda n'ont pas pu être lus")
+    return fiches
+
+
+def occurrences_panneaux(fiches, today):
+    """Événements des fiches JSON (Concrete CMS), au format de occurrences_ical. Dates : horodatages du jour (heure de
+    Paris) ; heures publiées à part. Coordonnées de contact jamais reprises."""
+    def jour(v):
+        try:
+            return dt.datetime.fromtimestamp(int(str(v).strip()), PARIS).date()
+        except (TypeError, ValueError, OverflowError, OSError):
+            return None
+
+    def heure(v):
+        m = HEURE.match(str(v or "").strip())
+        return dt.time(int(m.group(1)), int(m.group(2))) if m and int(m.group(1)) < 24 and int(m.group(2)) < 60 else None
+    res = []
+    for f in fiches:
+        if not isinstance(f, dict) or f.get("type") != "agenda" or not (d0 := jour(f.get("event_date_debut"))):
+            continue
+        d1 = max(jour(f.get("event_date_fin")) or d0, d0)
+        if d1 < today:
+            continue
+        h0, h1 = heure(f.get("event_heure_debut")), heure(f.get("event_heure_fin"))
+        debut = dt.datetime.combine(d0, h0 or dt.time(0))
+        sans_fin = not h0 or not h1 or h1 == h0  # même heure au début et à la fin : pas d'heure de fin publiée
+        fin = max(debut, dt.datetime.combine(d1, h1 if h0 and h1 else (h0 or dt.time(0))))
+        ville = nettoyer(str(f.get("event_ville") or ""), 80)
+        ville = ville.title() if ville.isupper() else ville
+        lieu = ", ".join(x for x in (nettoyer(str(f.get("event_adresse") or ""), 200),
+                                     " ".join(y for y in (nettoyer(str(f.get("event_cp") or ""), 10), ville) if y)) if x)
+        res.append({"uid": f"panneau-{f.get('_id') or f.get('url')}", "titre": nettoyer(str(f.get("nom") or ""), 140),
+                    "texte": nettoyer(str(f.get("resume") or ""), 1500), "lieu": nettoyer(lieu, 300),
+                    "lien": lien_web(str(f.get("url") or "")), "cats": nettoyer(str(f.get("event_categorie") or ""), 200),
+                    "geo": None, "journee": not h0, "sans_heure_fin": sans_fin, "debut": debut, "fin": fin,
+                    "prix": nettoyer(str(f.get("event_tarif") or ""), 60)})
+    return res
+
+
 # ------------------------------------------------------------------ récupération avec cache
 
 def flux_ical_annonce(page, base):
@@ -711,7 +810,8 @@ def flux_ical_annonce(page, base):
 
 
 def recuperer(url, today, lecteur=lire):
-    """Contenu de la source : ('ical', octets), ('tec', [pages JSON]) ou ('openagenda', [pages JSON]) ; Refus sinon."""
+    """Contenu de la source : ('ical', octets), ('tec', [pages JSON]), ('openagenda', [pages JSON]) ou ('panneaux', [fiches
+    JSON]) ; Refus sinon."""
     if est_openagenda(url):
         return "openagenda", recuperer_openagenda(url, today, lecteur)
     if est_api_tec(url):
@@ -736,6 +836,8 @@ def recuperer(url, today, lecteur=lire):
             contenu, _, _ = lecteur(annonce)
             if est_ical(contenu):
                 return "ical", contenu
+        if est_agenda_panneaux(contenu):
+            return "panneaux", recuperer_panneaux(url, contenu, finale, today, lecteur)
         raise Refus("cette page n'est pas un agenda au format iCal : indiquez l'adresse du flux (souvent terminée par ?ical=1 ou .ics)")
     raise Refus("le contenu n'est pas un agenda au format iCal")
 
@@ -810,7 +912,8 @@ class Geocodeur:
             log(f"géocodage indisponible ({e})")
             return None
         r = [{"lat": f["geometry"]["coordinates"][1], "lon": f["geometry"]["coordinates"][0], "score": f["properties"].get("score", 0),
-              "type": f["properties"].get("type", ""), "city": f["properties"].get("city", ""), "label": f["properties"].get("label", "")}
+              "type": f["properties"].get("type", ""), "city": f["properties"].get("city", ""), "label": f["properties"].get("label", ""),
+              "name": f["properties"].get("name", "")}
              for f in feats if f.get("geometry")]
         self.cache[cle] = {"t": int(time.time()), "r": r}
         self.change = True
@@ -825,7 +928,10 @@ class Geocodeur:
     def adresse(self, texte, centre):
         r = self._cherche({"q": texte[:200], "limit": "1", "lat": f"{centre[0]:.4f}", "lon": f"{centre[1]:.4f}"}) or []
         if r and r[0]["score"] >= 0.6 and r[0]["type"] in ("housenumber", "street", "locality") and km(*centre, r[0]["lat"], r[0]["lon"]) <= RAYON_KM:
-            return r[0]["lat"], r[0]["lon"]
+            # la voie trouvée doit être celle de l'adresse : la BAN propose parfois une voie voisine (« place des X » pour « place des Y »)
+            voie = {m for m in mots(r[0].get("name") or r[0]["label"]) if not m.isdigit()} - mots(r[0]["city"])
+            if voie <= mots(texte):
+                return r[0]["lat"], r[0]["lon"]
         return None
 
     def enregistrer(self):
@@ -907,7 +1013,7 @@ def evenements_source(source, bruts, today, horizon, centre, geocodeur, pois, du
             pos, precis = centre, False
         horaire = not x["journee"]
         h0 = f"{x['debut']:%H:%M}" if horaire else ""
-        h1 = f"{x['fin']:%H:%M}" if horaire and x["fin"] > x["debut"] else ""
+        h1 = f"{x['fin']:%H:%M}" if horaire and x["fin"] > x["debut"] and not x.get("sans_heure_fin") else ""
         if horaire and d1 == d0 + dt.timedelta(days=1) and x["fin"].hour < 6:  # 20 h – 2 h : même soirée
             d1 = d0
         cat, cat_label = categorie(x["titre"], x["cats"])
@@ -952,6 +1058,8 @@ def evenements_des_sites(sources, cache, today, horizon, pres, pois, lecteur=lir
                 bruts, non_gerees = occurrences_ical(contenu, today, horizon)
             elif genre == "openagenda":
                 bruts, non_gerees = occurrences_openagenda(contenu, today), 0
+            elif genre == "panneaux":
+                bruts, non_gerees = occurrences_panneaux(contenu, today), 0
             else:
                 bruts, non_gerees = occurrences_tec(contenu, today), 0
             centre = geocodeur.commune(s["commune_ban"], pres)

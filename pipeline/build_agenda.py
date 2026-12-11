@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Agenda d'un territoire sans saisie des mairies : événements des offices de tourisme (DATAtourisme)
-et de l'agenda du site de chaque mairie (iCal, API de The Events Calendar ou OpenAgenda : voir agenda_sites.py).
+et de l'agenda du site de chaque mairie (iCal, API de The Events Calendar, OpenAgenda ou Concrete CMS : voir agenda_sites.py).
 
 Source : export quotidien « fêtes et manifestations » de DATAtourisme publié par ADN Tourisme sur data.gouv.fr
 (Licence Ouverte, sans clé). Sont gardés les événements à moins de AGENDA_RAYON_M d'un arrêt du réseau local,
