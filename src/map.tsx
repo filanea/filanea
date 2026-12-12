@@ -29,7 +29,7 @@ export interface MapProps {
   onPlace: (i: number) => void
   onRoute: (i: number) => void
   /** Appelé quand la carte et les couches du réseau sont prêtes. */
-  onReady?: () => void
+  onReady?: (carte: MLMap) => void
   /** la personne commence à faire glisser la carte (pas les déplacements programmés) */
   onDrag?: () => void
   /** Fond de carte : plan (OSM vectoriel), Plan IGN, satellite (IGN) ou vélo (CyclOSM). */
@@ -419,7 +419,7 @@ export function MapView(props: MapProps) {
       m.on('dragstart', () => onDrag.current?.())
       ready.current = true
       pending.current.splice(0).forEach(fn => fn())
-      onReady.current?.()
+      onReady.current?.(m)
     })
     return () => { m.remove(); map.current = null; ready.current = false }
   }, [])

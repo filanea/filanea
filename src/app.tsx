@@ -2,9 +2,10 @@ import { BRAND } from './brand'
 import { INTERFACE_B } from './interface'
 import type { ComponentChildren } from 'preact'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
-import { Fares, Kind, Network, Pois, type Poi, type PoiCategory, Trip, loadFares, loadNetwork, parisNow, distance, usePois, useParcours, useEvenements, useIdentite, useTravaux, inWindow, lieuPrecis, type Evenement } from './net'
+import { Fares, Kind, Network, Pois, type Poi, type PoiCategory, Trip, loadFares, loadNetwork, parisNow, distance, useMessages, usePois, useParcours, useEvenements, useIdentite, useTravaux, inWindow, lieuPrecis, type Evenement } from './net'
 import type { Journey } from './router'
 import { MapView, type Basemap } from './map'
+import type { Map as MLMap } from 'maplibre-gl'
 import { Icon, RoutePreview } from './ui'
 import { RoutePreviewCard } from './preview'
 import { useFavorites } from './store'
@@ -12,19 +13,20 @@ import { Explore, PlaceView, RouteView, THEMES, type Theme, type UsageBalade } f
 import { ParcoursView } from './views/parcours'
 import { EvenementView, SalleView } from './views/evenements'
 import { TravauxView } from './views/travaux'
-import { FILTRE_VIDE, filtrerEvenement, salles as grouperSalles, type FiltreAgenda } from './agenda'
+import { FILTRE_VIDE, filtrerEvenement, type Periode, salles as grouperSalles, type FiltreAgenda } from './agenda'
 import { LieuView } from './views/lieu'
 import { Recherche } from './views/recherche'
 import { TripView, TripState, initialTrip } from './views/trip'
 import { AlertsView, FaresView, MeView, SourcesView } from './views/more'
 import { TraficView, useTrafic } from './views/trafic'
+import { BullesCarte, ListeCarte, useSurLaCarte, type ActionCarte } from './views/surlacarte'
 import { TENANT, COMMUNE, CHOISIR, contenusUrl, storageKey, communeMemorisee, communeHref, loadCommunes, type Commune } from './tenant'
 import { CommunePicker } from './views/communes'
 import { PoiBadge, definirStyleIcones } from './poiIcons'
 import { couleurLisible, couleurValide, type Ambiance } from './couleurCommune'
 
 type Tab = 'explore' | 'trip' | 'alerts' | 'me'
-type Detail = { kind: 'place'; id: number } | { kind: 'route'; id: number; from?: number; dir?: number } | { kind: 'sources' } | { kind: 'fares' } | { kind: 'parcours'; id: string } | { kind: 'evenement'; id: string } | { kind: 'poi'; id: number } | { kind: 'salle'; cle: string } | { kind: 'travaux'; id: string }
+type Detail = { kind: 'place'; id: number } | { kind: 'route'; id: number; from?: number; dir?: number } | { kind: 'sources' } | { kind: 'fares' } | { kind: 'parcours'; id: string } | { kind: 'evenement'; id: string } | { kind: 'poi'; id: number } | { kind: 'salle'; cle: string } | { kind: 'travaux'; id: string } | { kind: 'liste' }
 type Snap = 'peek' | 'half' | 'full'
 type Pos = { lat: number; lon: number; simulated: boolean; reason?: string; at?: string }
 
@@ -274,6 +276,9 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
   const setBasemap = (b: Basemap) => { setBasemapState(b); try { localStorage.setItem('maillage:basemap', b) } catch { /* idem */ } }
   const [basemapOpen, setBasemapOpen] = useState(false)
   const [mapReady, setMapReady] = useState(false)
+  const [carteML, setCarteML] = useState<MLMap | null>(null)
+  // piste B : Trafic ouvert avec les infos de la mairie dépliées (bulle « Mairie », liste)
+  const [traficInfos, setTraficInfos] = useState(false)
   const [tab, setTab] = useState<Tab>('explore')
   const [stack, setStack] = useState<Detail[]>([])
   // recherche de l'accueil : null = fermée ; la requête reste au retour d'une fiche ouverte depuis les résultats
@@ -301,6 +306,8 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
   useEffect(() => { if (!stack.length) setDepuisTrafic(false) }, [stack.length])
   const back = () => {
     if (depuisTrafic && stack.length <= 1) { setDepuisTrafic(false); setTab('alerts') }
+    // piste B : retour à la carte d'accueil, le panneau se réduit pour rendre la carte et ses bulles
+    else if (INTERFACE_B && !isDesktop() && stack.length <= 1 && theme === 'accueil') setSnap('peek')
     setStack(s => s.slice(0, -1))
   }
   // ce qui montre un point ou un tracé sur la carte ouvre le panneau à mi-hauteur, jamais plus : la carte et le repère
@@ -432,7 +439,7 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
   const viewTitle = tab === 'explore'
     ? detail?.kind === 'place' ? net.places[detail.id]?.name ?? 'Arrêt'
       : detail?.kind === 'route' ? `Ligne ${net.routes[detail.id]?.short ?? ''} ${net.routes[detail.id]?.long ?? ''}`.trim()
-      : detail?.kind === 'sources' ? 'Sources et qualité des données' : detail?.kind === 'fares' ? 'Tarifs' : detail?.kind === 'parcours' ? parcours.find(p => p.id === detail.id)?.nom ?? 'Parcours' : detail?.kind === 'evenement' ? evenements.find(e => e.id === detail.id)?.titre ?? 'Événement' : detail?.kind === 'poi' ? pois?.pois[detail.id]?.name ?? 'Lieu' : detail?.kind === 'salle' ? toutesSalles.find(x => x.cle === detail.cle)?.nom ?? 'Lieu' : detail?.kind === 'travaux' ? travaux.find(x => x.id === detail.id)?.titre ?? 'Travaux' : recherche != null ? 'Recherche' : INTERFACE_B && section === 'transports' ? 'Bus et trajets' : THEMES.find(([t]) => t === section)?.[1] ?? 'Explorer'
+      : detail?.kind === 'liste' ? 'Sur la carte, en liste' : detail?.kind === 'sources' ? 'Sources et qualité des données' : detail?.kind === 'fares' ? 'Tarifs' : detail?.kind === 'parcours' ? parcours.find(p => p.id === detail.id)?.nom ?? 'Parcours' : detail?.kind === 'evenement' ? evenements.find(e => e.id === detail.id)?.titre ?? 'Événement' : detail?.kind === 'poi' ? pois?.pois[detail.id]?.name ?? 'Lieu' : detail?.kind === 'salle' ? toutesSalles.find(x => x.cle === detail.cle)?.nom ?? 'Lieu' : detail?.kind === 'travaux' ? travaux.find(x => x.id === detail.id)?.titre ?? 'Travaux' : recherche != null ? 'Recherche' : INTERFACE_B && section === 'transports' ? 'Bus et trajets' : THEMES.find(([t]) => t === section)?.[1] ?? 'Explorer'
     : tab === 'trip' ? (trip.to?.label ? `Itinéraire vers ${trip.to.label}` : 'Itinéraire') : tab === 'alerts' ? (INTERFACE_B ? 'Trafic' : 'Info trafic') : 'Mes trajets'
   useEffect(() => { document.title = `${viewTitle} · ${identite?.nom || commune?.nom || net.tenant.name} · ${BRAND.name}` }, [viewTitle, identite?.nom])
 
@@ -476,6 +483,25 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
     </nav>
   )
 
+  // piste B : bulles de la carte d'accueil et leur liste (lots 3 et 4)
+  const messages = useMessages()
+  const centre = commune ? { lat: commune.lat, lon: commune.lon } : { lat: net.tenant.center[1], lon: net.tenant.center[0] }
+  const surLaCarte = useSurLaCarte({ net, now, pos, centre, messages, travaux, evenements, pois, parcours })
+  const accueilCarte = INTERFACE_B && tab === 'explore' && !stack.length && recherche == null && section === 'accueil' && !(!desktop && snap === 'full')
+  const ouvrirListe = () => { push({ kind: 'liste' }); setSnap(desktop ? 'half' : 'full') }
+  const fermerListe = () => { back(); if (!desktop) setSnap('peek') }
+  const agirCarte = (a: ActionCarte) => {
+    // une fiche ouverte depuis la liste y revient par « Retour »
+    if (a.kind === 'place') openPlace(a.id)
+    else if (a.kind === 'travaux') openTravaux(a.id)
+    else if (a.kind === 'evenement') openEvenement(a.id)
+    else if (a.kind === 'poi') openPoi(a.id)
+    else if (a.kind === 'parcours') openParcours(a.id)
+    else if (a.kind === 'infos') { setStack([]); setRecherche(null); setTraficInfos(true); ouvrir('alerts'); setSnap(desktop ? 'half' : 'full') }
+    else { setFiltreAgenda({ ...FILTRE_VIDE, periode: a.periode as Periode }); allerSection('agenda') }
+  }
+  useEffect(() => { if (tab !== 'alerts') setTraficInfos(false) }, [tab])
+
   let content: ComponentChildren
   if (tab === 'explore') {
     if (detail?.kind === 'place') content = <PlaceView key={detail.id} net={net} id={detail.id} now={now} pos={pos} fav={fav} toggleFav={toggle} onBack={back} onRoute={openRoute} onGo={goTo} onFrom={goFrom} />
@@ -486,6 +512,7 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
     else if (detail?.kind === 'salle' && toutesSalles.some(x => x.cle === detail.cle)) content = <SalleView key={detail.cle} net={net} salle={toutesSalles.find(x => x.cle === detail.cle)!} now={now} pos={pos} onBack={back} onPlace={openPlace} onEvenement={openEvenement} onGo={goLocation} />
     else if (detail?.kind === 'poi' && pois?.pois[detail.id]) content = <LieuView key={detail.id} net={net} poi={pois.pois[detail.id]} pois={pois} evenements={evenements} parcours={parcours} now={now} pos={pos} onBack={back} onGo={goPoi} onPlace={openPlace} onEvenement={openEvenement} onParcours={openParcours} />
     else if (detail?.kind === 'travaux' && travaux.some(t => t.id === detail.id)) content = <TravauxView key={detail.id} net={net} t={travaux.find(t => t.id === detail.id)!} now={now} pos={pos} onBack={back} onPlace={openPlace} onGo={goLocation} />
+    else if (detail?.kind === 'liste') content = <ListeCarte groupes={surLaCarte.groupes} onBack={fermerListe} onAction={agirCarte} />
     else if (detail?.kind === 'sources') content = <SourcesView net={net} onBack={back} />
     else if (detail?.kind === 'fares' && fares) content = <FaresView net={net} fares={fares} onBack={back} />
     else if (recherche != null) content = <Recherche net={net} pois={pois} evenements={evenements} parcours={parcours} today={now.date} near={pos} q={recherche} setQ={setRecherche}
@@ -495,7 +522,7 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
       onGoLocation={goLocation} onManageLocations={manageLocations} parcours={parcours} onParcours={openParcours} evenements={evtsPeriode} evtsTous={evenements} filtre={filtreAgenda} setFiltre={setFiltreAgenda} onEvenement={openEvenement} pois={pois} poiHidden={poiMasquees} onPoi={openPoi}
       onCategories={() => { setMenu('lieux'); setBasemapOpen(false) }} theme={theme} setTheme={setTheme} usageBalade={usageBalade} setUsageBalade={setUsageBalade} travaux={travaux} onTravaux={openTravaux} identite={identite} />
   } else if (tab === 'trip') content = <TripView net={net} now={now} pos={pos} state={trip} setState={setTrip} fares={fares} saved={fav.locations} onManageLocations={manageLocations} />
-  else if (tab === 'alerts') content = INTERFACE_B ? <TraficView net={net} trafic={trafic} today={now.date} onTravaux={id => { setDepuisTrafic(true); openTravaux(id) }} /> : <AlertsView net={net} />
+  else if (tab === 'alerts') content = INTERFACE_B ? <TraficView net={net} trafic={trafic} today={now.date} onTravaux={id => { setDepuisTrafic(true); openTravaux(id) }} infosOuvertes={traficInfos} key={traficInfos ? 'infos' : 'trafic'} /> : <AlertsView net={net} />
   else content = <MeView net={net} fav={fav} near={pos} saveLocation={saveLocation} removeLocation={removeLocation} onPlace={i => { setTheme('transports'); openPlace(i) }} onRoute={i => { setTheme('transports'); openRoute(i) }} onSources={() => { setTheme('transports'); push({ kind: 'sources' }) }} onFares={() => { setTheme('transports'); push({ kind: 'fares' }) }} hasFares={!!fares} />
 
 
@@ -508,7 +535,7 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
     <div class={`shell${INTERFACE_B ? ' ib' : ''}${desktop ? ' desktop' : ''}${desktop && snap === 'peek' ? ' panneau-masque' : ''}${!desktop && snap === 'full' ? ' sheet-full' : ''}${sansBarre ? ' sans-barre' : ''}`}>
       <a class="skip-link" href="#contenu" onClick={e => { e.preventDefault(); if (snap === 'peek') setSnap('half'); document.getElementById('contenu')?.focus() }}>Aller au contenu</a>
       {!mapReady && <div class="map-loading" role="status"><div class="spinner" /> Chargement de la carte…</div>}
-      <MapView net={net} start={commune ? [commune.lon, commune.lat] : undefined} basemap={basemap} ambiance={ambiance} couleur={couleur} onReady={() => setMapReady(true)} onDrag={() => { if (!desktop && snap !== 'peek') setSnap('peek') }} user={pos} highlightRoute={highlightRoute} previewRoute={previewRoute} journey={journey} focus={focus} padding={padding} onPlace={openPlace} onRoute={openRoute} kinds={kinds}
+      <MapView net={net} start={commune ? [commune.lon, commune.lat] : undefined} basemap={basemap} ambiance={ambiance} couleur={couleur} onReady={m => { setMapReady(true); setCarteML(m) }} onDrag={() => { if (!desktop && snap !== 'peek') setSnap('peek') }} user={pos} highlightRoute={highlightRoute} previewRoute={previewRoute} journey={journey} focus={focus} padding={padding} onPlace={openPlace} onRoute={openRoute} kinds={kinds}
         parcours={themeOn && theme === 'balades' && usageBalade !== 'tout' ? parcours.filter(p => p.usage === usageBalade || p.usage === 'mixte' || (detail?.kind === 'parcours' && p.id === detail.id)) : parcours} parcoursId={tab === 'explore' && detail?.kind === 'parcours' ? detail.id : null} onParcours={openParcours}
         salles={salleSel && !sallesPeriode.some(x => x.cle === salleSel) ? [...sallesPeriode, ...toutesSalles.filter(x => x.cle === salleSel)] : sallesPeriode} salleSel={salleSel} onSalle={openSalle}
         pois={pois} poiHidden={poiMasquees} onPoi={openPoi} poiId={tab === 'explore' && detail?.kind === 'poi' ? detail.id : null}
@@ -563,6 +590,13 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
         </span>
       </div>
       </header>
+      {accueilCarte && <BullesCarte carte={carteML} bulles={surLaCarte.bulles} onBulle={agirCarte}
+        zone={desktop ? { top: 76, bottom: 90, left: snap === 'peek' ? 12 : 420, right: 72 } : { top: 72, bottom: sheetH + 64, left: 0, right: 0 }} />}
+      {INTERFACE_B && accueilCarte && surLaCarte.groupes.length > 0 && (
+        <button class="voir-liste" onClick={ouvrirListe} style={desktop ? undefined : { bottom: `calc(${sheetH + 12}px + env(safe-area-inset-bottom))` }}>
+          <Icon name="list" /> Voir en liste
+        </button>
+      )}
       <Sheet snap={snap} setSnap={setSnap} onHeight={setSheetH} desktop={desktop} barre={INTERFACE_B ? DOCK_H : sansBarre ? 0 : 56} rubrique={rubrique} fermer={fermerRubrique} scrollKey={`${tab}|${stack.length}|${trip.selected}|${trip.booking}`}>
         {/* piste B : dans la rubrique Bus, les boutons suivent le champ « Où allez-vous ? » (rendus par Explore) */}
         {!(INTERFACE_B && tab === 'explore') && sousNav}

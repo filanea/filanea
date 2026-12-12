@@ -39,8 +39,10 @@ function etiquette(m: MairieMessage): [string, string] {
   return ['bus', 'Perturbation']
 }
 
-export function TraficView({ net, trafic, today, onTravaux }: { net: Network; trafic: Trafic; today: string; onTravaux: (id: string) => void }) {
-  const [infos, setInfos] = useState(false)
+export function TraficView({ net, trafic, today, onTravaux, infosOuvertes = false }: { net: Network; trafic: Trafic; today: string; onTravaux: (id: string) => void
+  /** infos de la mairie dépliées d'emblée (ouvert depuis la bulle « Mairie » ou la liste) */
+  infosOuvertes?: boolean }) {
+  const [infos, setInfos] = useState(infosOuvertes)
   return (
     <div class="sheet-body">
       <RubriqueTete icon="alert" titre="Trafic" sous="Bus, routes et travaux" />
