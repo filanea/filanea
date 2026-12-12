@@ -608,6 +608,8 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
         travaux={travaux} travauxId={tab === 'explore' && detail?.kind === 'travaux' ? detail.id : null} onTravaux={openTravaux} />
       {previewRoute != null && previewRoute !== highlightRoute && <RoutePreviewCard net={net} route={previewRoute} now={now} />}
       <header class="top-zone">
+      {/* piste B : titre de la page pour les lecteurs d'écran (la commune ; chaque écran a ensuite son titre de niveau 2) */}
+      {INTERFACE_B && <h1 class="sr-only">{identite?.nom || commune?.nom || net.tenant.name} : carte, transports et sorties</h1>}
       {menu === 'lieux' && pois && (
         <PoiLegend pois={pois} shown={kinds.includes('lieux')} onShown={() => toggleKind('lieux')}
           masquees={poiMasquees} basculer={basculerCategorie} onClose={() => { setMenu(null); basemapBtn.current?.focus() }} />

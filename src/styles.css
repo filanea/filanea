@@ -875,6 +875,7 @@ button.card:active { transform: translateY(0) scale(.99); }
 .arret-ligne-heures { display: flex; flex-wrap: wrap; gap: 6px; }
 .arret-ligne-heures .heure { padding: 4px 10px; border-radius: 8px; background: var(--surface-2); font-weight: 700; font-variant-numeric: tabular-nums; }
 .arret-ligne-heures .heure.prochaine { background: color-mix(in srgb, var(--brand) 10%, var(--surface)); color: var(--brand); }
+.arret-ligne-heures .heure.prochaine .when.soon { color: #9a3412; }
 .arret-ligne-dernier { font-size: 13px; color: var(--muted); }
 .fiche-actions { flex-wrap: wrap; margin: 12px 0; }
 .fiche-actions .btn { flex: 1 1 auto; }
