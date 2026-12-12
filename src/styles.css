@@ -860,7 +860,8 @@ button.card:active { transform: translateY(0) scale(.99); }
 /* ===== piste B : fiches (lot 5) ===== */
 /* bandeau de fiche : couleur de la rubrique (ou de la ligne), pictogramme dans une pastille blanche, texte clair */
 .fiche-ic { display: none; }
-.sheet-header.defile { position: static; }
+/* bandeau coloré des fiches : il défile avec la fiche au lieu de rester collé en haut */
+.shell.ib .sheet-header.fiche { position: static; }
 .shell.ib .sheet-header.fiche { --fond: var(--fiche-fond, var(--r)); --texte: var(--fiche-texte, #fff);
   align-items: center; gap: 10px; margin: 0 -16px; padding: 10px 12px 12px; background: var(--fond); color: var(--texte); border-bottom: 0; }
 .shell.ib .sheet-header.fiche .fiche-ic { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 50%; background: #fff; color: var(--fond); }

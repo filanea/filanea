@@ -118,11 +118,10 @@ export function DistanceVous({ pos, lat, lon, depart }: { pos: { lat: number; lo
 
 /** En-tête d'un écran. `icon` et `couleur` : bandeau de fiche de la piste B (pictogramme de la rubrique, couleur de la
  *  rubrique ou de la ligne) ; l'interface actuelle les ignore. */
-/** `defile` : l'en-tête part avec le contenu au lieu de rester collé en haut (titres longs des fiches d'événement). */
-export function Header({ title, onBack, right, sub, icon, couleur, defile }: { title: ComponentChildren; onBack?: () => void; right?: ComponentChildren; sub?: ComponentChildren
-  icon?: string; couleur?: { fond: string; texte: string }; defile?: boolean }) {
+export function Header({ title, onBack, right, sub, icon, couleur }: { title: ComponentChildren; onBack?: () => void; right?: ComponentChildren; sub?: ComponentChildren
+  icon?: string; couleur?: { fond: string; texte: string } }) {
   return (
-    <div class={`sheet-header${icon ? ' fiche' : ''}${defile ? ' defile' : ''}`} style={couleur ? { '--fiche-fond': couleur.fond, '--fiche-texte': couleur.texte } : undefined}>
+    <div class={`sheet-header${icon ? ' fiche' : ''}`} style={couleur ? { '--fiche-fond': couleur.fond, '--fiche-texte': couleur.texte } : undefined}>
       {onBack && <button class="icon-btn" onClick={onBack} aria-label="Retour"><Icon name="back" /></button>}
       {icon && <span class="fiche-ic" aria-hidden="true"><Icon name={icon} size={20} /></span>}
       <div class="sheet-title">
