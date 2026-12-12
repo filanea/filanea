@@ -37,6 +37,51 @@ export function ParcoursList({ parcours, onOpen, titre = true }: { parcours: Par
 
 const photoUrl = (nom: string) => contenusUrl(`photos/${nom}`)
 
+/** Miniature du tracé (piste B) : la forme de la balade, son départ marqué d'un point. */
+function TraceMini({ coords, usage }: { coords: [number, number][]; usage: Parcours['usage'] }) {
+  const W = 96, H = 72, m = 8
+  const lons = coords.map(c => c[0]), lats = coords.map(c => c[1])
+  const x0 = Math.min(...lons), x1 = Math.max(...lons), y0 = Math.min(...lats), y1 = Math.max(...lats)
+  const kx = Math.cos(((y0 + y1) / 2) * Math.PI / 180)
+  const e = Math.max((x1 - x0) * kx, y1 - y0) || 1e-6, k = Math.min(W - 2 * m, H - 2 * m) / e
+  const ox = (W - (x1 - x0) * kx * k) / 2, oy = (H - (y1 - y0) * k) / 2
+  const pas = Math.max(1, Math.floor(coords.length / 120))
+  const pts = coords.filter((_, i) => i % pas === 0 || i === coords.length - 1).map(([lon, lat]) => [ox + (lon - x0) * kx * k, oy + (y1 - lat) * k])
+  return (
+    <svg class={`trace-mini ${usage}`} width={W} height={H} viewBox={`0 0 ${W} ${H}`} aria-hidden="true">
+      <polyline points={pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ')} />
+      <circle cx={pts[0][0]} cy={pts[0][1]} r="4" />
+    </svg>
+  )
+}
+
+/** Balades en cartes (piste B) : miniature du tracé, distance et temps indicatif, arrêt de bus près du départ. */
+export function BaladesCartes({ net, parcours, onOpen }: { net: Network; parcours: Parcours[]; onOpen: (id: string) => void }) {
+  return (
+    <ul class="balades-cartes">
+      {parcours.map(p => {
+        const [lon, lat] = p.coords[0] ?? [0, 0]
+        const arret = net.places.map(pl => ({ pl, d: distance(lat, lon, pl.lat, pl.lon) })).filter(x => x.d <= 400).sort((a, b) => a.d - b.d)[0]
+        const lignes = arret ? [...new Set(arret.pl.routes.filter(r => net.routes[r].kind !== 'train').map(r => net.routes[r].short))].slice(0, 3) : []
+        return (
+          <li key={p.id}>
+            <button class="balade-carte" onClick={() => onOpen(p.id)}>
+              {p.photos?.length ? <img class="balade-vignette" src={photoUrl(p.photos[0].photo)} alt="" loading="lazy" />
+                : p.trace !== false && p.coords.length > 1 ? <TraceMini coords={p.coords} usage={p.usage} />
+                : <span class="balade-vignette vide" aria-hidden="true"><Icon name="walk" size={28} /></span>}
+              <span class="balade-txt">
+                <strong>{p.nom}</strong>
+                <span class="balade-resume">{resume(p)}{p.montee ? ` · montée ${p.montee} m` : ''}</span>
+                {arret && <span class="balade-arret"><Icon name="bus" size={16} /> Départ {arret.d < 60 ? 'à' : 'près de'} l’arrêt {arret.pl.name}{lignes.length ? ` · ligne${lignes.length > 1 ? 's' : ''} ${lignes.join(', ')}` : ''}</span>}
+              </span>
+            </button>
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
 /** Photos d'un parcours : bande à faire défiler (la suivante dépasse), agrandies dans une fenêtre au toucher. */
 function Galerie({ p }: { p: Parcours }) {
   const photos = p.photos!

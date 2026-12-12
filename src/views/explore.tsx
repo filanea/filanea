@@ -2,7 +2,7 @@
 import { Fragment, type ComponentChildren } from 'preact'
 import { useEffect, useMemo, useState } from 'preact/hooks'
 import {
-  Network, Kind, KIND_LABEL, type Departure, useMessages, estNouveau, stationLabel, departures, nearestPlaces, tripsOfRoute, referenceTrip, fmtHM, fmtDay, addDays, distance, inWindow, fmtDuration, routeKey, type Route, type Trip
+  Network, Kind, KIND_LABEL, type Departure, etatOuverture, useMessages, estNouveau, stationLabel, departures, nearestPlaces, tripsOfRoute, referenceTrip, fmtHM, fmtDay, addDays, distance, inWindow, fmtDuration, routeKey, type Route, type Trip
 } from '../net'
 import { Bloc, BusWhen, Empty, Header, Icon, MairieMessages, MessageAccueil, Pill, ReportLink, RubriqueTete, TheoNotice, usePreview } from '../ui'
 import { busStatus, useBusRealtime } from '../busRealtime'
@@ -12,7 +12,7 @@ import { plan, type Journey } from '../router'
 import { LOCATION_META, type SavedLocation } from '../store'
 import { lineScheme, schemeWorthShowing, shareLabel, type Scheme, type Variant } from '../lineScheme'
 import type { Favorites } from '../store'
-import { ParcoursList } from './parcours'
+import { BaladesCartes, ParcoursList } from './parcours'
 import { EvenementsList, EvtRow } from './evenements'
 import { TravauxProches } from './travaux'
 import type { Evenement, IdentiteCommune, Parcours, Pois, Travaux } from '../net'
@@ -100,7 +100,7 @@ function VoirTout({ label, onClick }: { label: string; onClick: () => void }) {
   return <button class="link voir-tout" onClick={onClick}>{label} <span aria-hidden="true">›</span></button>
 }
 
-export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLocation, onManageLocations, parcours, onParcours, evenements, evtsTous, filtre, setFiltre, onEvenement, pois, poiHidden, onPoi, onCategories, theme, setTheme, usageBalade, setUsageBalade, travaux, onTravaux, identite, rechercheEnHaut = false, sousNav, onItineraire }: {
+export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLocation, onManageLocations, parcours, onParcours, evenements, evtsTous, filtre, setFiltre, onEvenement, pois, poiHidden, onPoi, onCategories, theme, setTheme, usageBalade, setUsageBalade, travaux, onTravaux, identite, rechercheEnHaut = false, sousNav, onItineraire, onVoirCarte }: {
   net: Network; now: Now; pos: Pos; fav: Favorites; onPlace: (i: number) => void; onRoute: (i: number) => void; onSearch: () => void
   onGoLocation: (l: SavedLocation) => void; onManageLocations: () => void; parcours: Parcours[]; onParcours: (id: string) => void
   evenements: Evenement[]; evtsTous: Evenement[]; filtre: FiltreAgenda; setFiltre: (f: FiltreAgenda) => void; onEvenement: (id: string) => void
@@ -114,12 +114,17 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
   rechercheEnHaut?: boolean
   /** piste B, rubrique Bus : boutons Départs, Itinéraire, Info trafic (sous le champ « Où allez-vous ? ») */
   sousNav?: ComponentChildren; onItineraire?: () => void
+  /** piste B : réduit le panneau pour montrer la carte (lieux, balades) */
+  onVoirCarte?: () => void
 }) {
   const [showTrains, setShowTrains] = useState(false)
   // alertes des mairies (vigilance, coupure d'eau…) : en tête de toutes les rubriques, le temps de leur publication
   const alertes = useMessages().filter(m => m.gravite === 'alerte' && m.debut <= now.date)
   const [plusLieux, setPlusLieux] = useState(false)
   const [plusBalades, setPlusBalades] = useState(false)
+  // piste B, rubrique Lieux : catégorie choisie dans les tuiles
+  const [catLieux, setCatLieux] = useState<string | null>(null)
+  useEffect(() => setCatLieux(null), [theme])
   // une pastille par numéro de ligne (le GTFS SNCF a plusieurs « routes » pour un même numéro)
   const uniqueRoutes = (k: Kind) => {
     const seen = new Set<string>()
@@ -172,7 +177,9 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
     : actif === 'transports' ? (rechercheEnHaut ? <RubriqueTete icon="bus" titre="Bus et trajets" sous="Arrêts proches · prochains départs" />
       : <RubriqueTete icon="bus" titre="Transports" sous={`Départs, lignes et gares · ${net.tenant.name}`} />)
     : actif === 'lieux' ? <RubriqueTete icon="pin" titre="Lieux" sous={`${procheLieux.length} lieu${procheLieux.length > 1 ? 'x' : ''} à moins de 1,5 km${nbMasquees ? ` · ${pluriel(nbMasquees, 'catégorie')} masquée${nbMasquees > 1 ? 's' : ''}` : ''}`} />
-    : actif === 'agenda' ? <RubriqueTete icon="calendar" titre="Agenda" sous={`${pluriel(evtsTous.length, 'événement')} à venir`} />
+    : actif === 'agenda' ? <RubriqueTete icon="calendar" titre="Agenda" sous={rechercheEnHaut && filtre.periode !== 'tout'
+        ? `${({ jour: 'Ce jour-là', auj: 'Aujourd’hui', weekend: 'Ce week-end', semaine: 'Ces 7 jours' } as Record<string, string>)[filtre.periode] ?? ''} · ${pluriel(evenements.length, 'sortie')}`
+        : `${pluriel(evtsTous.length, 'événement')} à venir`} />
     : <RubriqueTete icon="walk" titre="Balades" sous={`${pluriel(balades.length, 'balade')} à pied et à vélo, des plus proches aux plus lointaines`} />
 
   let panneau
@@ -237,6 +244,58 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
       {rechercheEnHaut && <button class="row-btn" onClick={onManageLocations}><Icon name="home" size={18} /> Mes trajets : domicile, travail, arrêts favoris</button>}
     </>
   )
+  else if (actif === 'lieux' && rechercheEnHaut) {
+    // piste B : tuiles par catégorie (lieux à moins de 1,5 km), ouverts maintenant, tous les lieux sur la carte
+    const cats = (pois?.categories ?? []).filter(c => !c.pratique)
+    const tousProches = (pois?.pois ?? []).filter(x => !x.pratique).map(x => ({ x, d: distance(pos.lat, pos.lon, x.lat, x.lon) })).filter(l => l.d <= 1500).sort((a, b) => a.d - b.d)
+    const parCat = (c: string) => tousProches.filter(l => l.x.cat === c)
+    // aucun à moins de 1,5 km (déchetteries…) : les plus proches, à toute distance
+    const plusProches = (c: string) => (pois?.pois ?? []).filter(x => x.cat === c).map(x => ({ x, d: distance(pos.lat, pos.lon, x.lat, x.lon) })).sort((a, b) => a.d - b.d).slice(0, 5)
+    const ouverts = tousProches.map(l => ({ ...l, e: l.x.hours ? etatOuverture(l.x.hours, now.date, now.sec) : null })).filter(l => l.e?.ouvert).slice(0, 3)
+    const cat = catLieux ? cats.find(c => c.id === catLieux) : null
+    panneau = cat ? (
+      <>
+        <button class="link retour-cats" onClick={() => { const c = catLieux; setCatLieux(null); requestAnimationFrame(() => document.querySelector<HTMLElement>(`.tuile-lieu[data-cat="${c}"]`)?.focus()) }}><Icon name="back" size={18} /> Toutes les catégories</button>
+        <Bloc id="lieux-cat" icon="pin" titre={cat.label} sous={`${parCat(cat.id).length} lieu${parCat(cat.id).length > 1 ? 'x' : ''} à moins de 1,5 km, du plus proche au plus loin`}>
+          {(plusLieux ? parCat(cat.id) : parCat(cat.id).slice(0, 15)).map(lieuRow)}
+          {!parCat(cat.id).length && <><p class="muted small">Aucun à moins de 1,5 km. Les plus proches :</p>{plusProches(cat.id).map(lieuRow)}</>}
+          {parCat(cat.id).length > 15 && <button class="link evt-plus" onClick={() => setPlusLieux(v => !v)} aria-expanded={plusLieux}>{plusLieux ? 'Voir moins' : `Voir les ${parCat(cat.id).length} lieux`}</button>}
+        </Bloc>
+      </>
+    ) : (
+      <>
+        <ul class="tuiles-lieux" aria-label="Catégories de lieux">
+          {cats.map(c => (
+            <li key={c.id}>
+              <button class="tuile-lieu" data-cat={c.id} onClick={() => { setCatLieux(c.id); setPlusLieux(false); requestAnimationFrame(() => document.querySelector<HTMLElement>('.retour-cats')?.focus()) }}>
+                <PoiBadge cat={c.id} color={c.color} size={36} />
+                <span><strong>{c.label}</strong>{parCat(c.id).length
+                  ? <span class="tuile-n">{parCat(c.id).length}<span class="sr-only"> à moins de 1,5 km</span></span>
+                  : <span class="tuile-loin">{plusProches(c.id)[0] ? `le plus proche à ${dist(plusProches(c.id)[0].d)}` : 'aucun'}</span>}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+        {nouveaux.length > 0 && (
+          <Bloc id="lieux-nouveaux" icon="pin" titre="Nouveaux dans la commune" sous="Ouverts récemment, signalés par la mairie">
+            {nouveaux.map(lieuRow)}
+          </Bloc>
+        )}
+        {ouverts.length > 0 && (
+          <Bloc id="lieux-ouverts" icon="clock" titre="Ouverts maintenant, près de vous">
+            {ouverts.map(({ x, d, e }) => (
+              <button key={x.i} class="row-btn parcours-row" onClick={() => onPoi(x.i)}>
+                <PoiBadge cat={x.cat} color={pois!.categories.find(c => c.id === x.cat)?.color} size={26} />
+                <span class="loc-body"><strong>{x.name}</strong><span class="muted small">Ouvert · {e!.suite} · {dist(d)}</span></span>
+              </button>
+            ))}
+          </Bloc>
+        )}
+        {onVoirCarte && tousProches.length > 0 && <button class="btn block voir-carte" onClick={onVoirCarte}><Icon name="pin" size={18} /> Voir les lieux sur la carte</button>}
+        {pois?.pois.some(x => x.pratique) && <p class="muted small lieux-pratiques">Défibrillateurs, toilettes, parkings, bornes de recharge… <button class="link" onClick={onCategories}>Choisir les couches pratiques</button></p>}
+      </>
+    )
+  }
   else if (actif === 'lieux') panneau = (
     <>
     {nouveaux.length > 0 && (
@@ -267,8 +326,11 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
           </div>
         )}
         <p class="sr-only" role="status">{filtrees.length} balade{filtrees.length > 1 ? 's' : ''}</p>
-        <ParcoursList parcours={plusBalades ? filtrees : filtrees.slice(0, 12)} onOpen={onParcours} titre={false} />
+        {rechercheEnHaut
+          ? <BaladesCartes net={net} parcours={plusBalades ? filtrees : filtrees.slice(0, 12)} onOpen={onParcours} />
+          : <ParcoursList parcours={plusBalades ? filtrees : filtrees.slice(0, 12)} onOpen={onParcours} titre={false} />}
         {filtrees.length > 12 && <button class="link evt-plus" onClick={() => setPlusBalades(v => !v)} aria-expanded={plusBalades}>{plusBalades ? 'Voir moins' : `Voir les ${filtrees.length} balades`}</button>}
+        {rechercheEnHaut && <p class="small muted balades-sources">Tracés publiés par {[...new Set(balades.map(p => !p.source ? 'la mairie' : p.source === 'OpenStreetMap' ? 'OpenStreetMap (itinéraires balisés)' : p.source))].join(', ')}.</p>}
       </Bloc>
     )
   }
