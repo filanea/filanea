@@ -16,6 +16,7 @@ import { LieuView } from './views/lieu'
 import { Recherche } from './views/recherche'
 import { TripView, TripState, initialTrip } from './views/trip'
 import { AlertsView, FaresView, MeView, SourcesView } from './views/more'
+import { TraficView, useTrafic } from './views/trafic'
 import { TENANT, COMMUNE, CHOISIR, contenusUrl, storageKey, communeMemorisee, communeHref, loadCommunes, type Commune } from './tenant'
 import { CommunePicker } from './views/communes'
 import { PoiBadge, definirStyleIcones } from './poiIcons'
@@ -246,6 +247,8 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
   const parcours = useParcours()
   const evenements = useEvenements()
   const travaux = useTravaux()
+  // piste B : rubrique Trafic (et le nombre de gênes sur le bouton « Info trafic » de Bus)
+  const trafic = useTrafic(travaux, now.date)
   const [menu, setMenu] = useState<Menu>(null)
   // agenda : filtres choisis (période ou jour, type, mot-clé ; liste et carte) et événements regroupés par lieu
   const [filtreAgenda, setFiltreAgenda] = useState<FiltreAgenda>(FILTRE_VIDE)
@@ -301,7 +304,13 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
   const push = (d: Detail) => { setStack(s => [...s, d]); setTab('explore') }
   /** Itinéraire, info trafic ou trajets enregistrés : ils font partie de la rubrique Transports. */
   const ouvrir = (t: Tab) => { if (t !== 'explore' && theme !== 'transports') setTheme('transports'); setTab(t) }
-  const back = () => setStack(s => s.slice(0, -1))
+  // piste B : fiche (travaux) ouverte depuis la rubrique Trafic ; le retour y ramène et le dock reste sur Trafic
+  const [depuisTrafic, setDepuisTrafic] = useState(false)
+  useEffect(() => { if (!stack.length) setDepuisTrafic(false) }, [stack.length])
+  const back = () => {
+    if (depuisTrafic && stack.length <= 1) { setDepuisTrafic(false); setTab('alerts') }
+    setStack(s => s.slice(0, -1))
+  }
   // ce qui montre un point ou un tracé sur la carte ouvre le panneau à mi-hauteur, jamais plus : la carte et le repère
   // restent visibles ; le plein écran ne vient que si l'on agrandit soi-même le panneau
   const openPlace = (i: number) => {
@@ -425,14 +434,14 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
   const section: Theme = tab !== 'explore' ? 'transports' : sections.some(([t]) => t === theme) ? theme : 'accueil'
   // couleur du panneau : celle de la fiche ouverte (lieu, événement, balade, arrêt), sinon celle de la rubrique
   // piste B : rubrique du dock en cours (aucune sur la carte d'accueil)
-  const rubriqueB: RubriqueB | null = tab === 'alerts' ? 'trafic' : section === 'accueil' ? null : section
+  const rubriqueB: RubriqueB | null = tab === 'alerts' || (depuisTrafic && tab === 'explore' && stack.length > 0) ? 'trafic' : section === 'accueil' ? null : section
   const rubrique: Theme | 'trafic' = INTERFACE_B && tab === 'alerts' ? 'trafic' : detail?.kind === 'evenement' || detail?.kind === 'salle' ? 'agenda' : detail?.kind === 'poi' ? 'lieux' : detail?.kind === 'parcours' ? 'balades'
     : detail ? 'transports' : section
   const viewTitle = tab === 'explore'
     ? detail?.kind === 'place' ? net.places[detail.id]?.name ?? 'Arrêt'
       : detail?.kind === 'route' ? `Ligne ${net.routes[detail.id]?.short ?? ''} ${net.routes[detail.id]?.long ?? ''}`.trim()
-      : detail?.kind === 'sources' ? 'Sources et qualité des données' : detail?.kind === 'fares' ? 'Tarifs' : detail?.kind === 'parcours' ? parcours.find(p => p.id === detail.id)?.nom ?? 'Parcours' : detail?.kind === 'evenement' ? evenements.find(e => e.id === detail.id)?.titre ?? 'Événement' : detail?.kind === 'poi' ? pois?.pois[detail.id]?.name ?? 'Lieu' : detail?.kind === 'salle' ? toutesSalles.find(x => x.cle === detail.cle)?.nom ?? 'Lieu' : detail?.kind === 'travaux' ? travaux.find(x => x.id === detail.id)?.titre ?? 'Travaux' : recherche != null ? 'Recherche' : THEMES.find(([t]) => t === section)?.[1] ?? 'Explorer'
-    : tab === 'trip' ? (trip.to?.label ? `Itinéraire vers ${trip.to.label}` : 'Itinéraire') : tab === 'alerts' ? 'Info trafic' : 'Mes trajets'
+      : detail?.kind === 'sources' ? 'Sources et qualité des données' : detail?.kind === 'fares' ? 'Tarifs' : detail?.kind === 'parcours' ? parcours.find(p => p.id === detail.id)?.nom ?? 'Parcours' : detail?.kind === 'evenement' ? evenements.find(e => e.id === detail.id)?.titre ?? 'Événement' : detail?.kind === 'poi' ? pois?.pois[detail.id]?.name ?? 'Lieu' : detail?.kind === 'salle' ? toutesSalles.find(x => x.cle === detail.cle)?.nom ?? 'Lieu' : detail?.kind === 'travaux' ? travaux.find(x => x.id === detail.id)?.titre ?? 'Travaux' : recherche != null ? 'Recherche' : INTERFACE_B && section === 'transports' ? 'Bus et trajets' : THEMES.find(([t]) => t === section)?.[1] ?? 'Explorer'
+    : tab === 'trip' ? (trip.to?.label ? `Itinéraire vers ${trip.to.label}` : 'Itinéraire') : tab === 'alerts' ? (INTERFACE_B ? 'Trafic' : 'Info trafic') : 'Mes trajets'
   useEffect(() => { document.title = `${viewTitle} · ${identite?.nom || commune?.nom || net.tenant.name} · ${BRAND.name}` }, [viewTitle, identite?.nom])
 
   // lieu d'événements mis en évidence : celui de l'événement, du lieu ou de la salle ouverts
@@ -440,26 +449,6 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
     : detail?.kind === 'evenement' ? toutesSalles.find(x => x.evts.some(e => e.id === detail.id))?.cle ?? null
     : detail?.kind === 'poi' ? toutesSalles.find(x => x.poi === detail.id)?.cle ?? null
     : detail?.kind === 'salle' ? detail.cle : null
-
-  let content: ComponentChildren
-  if (tab === 'explore') {
-    if (detail?.kind === 'place') content = <PlaceView key={detail.id} net={net} id={detail.id} now={now} pos={pos} fav={fav} toggleFav={toggle} onBack={back} onRoute={openRoute} onGo={goTo} onFrom={goFrom} />
-    else if (detail?.kind === 'route') content = <RouteView key={`${detail.id}-${detail.from ?? ''}-${detail.dir ?? ''}`} net={net} id={detail.id} fromPlace={detail.from} fromDir={detail.dir} now={now} fav={fav} toggleFav={toggle} onBack={back} onPlace={openPlace} onTrip={setRouteTrip} />
-    else if (detail?.kind === 'parcours' && parcours.some(p => p.id === detail.id)) content = <ParcoursView key={detail.id} net={net} p={parcours.find(p => p.id === detail.id)!} now={now} pos={pos} pois={pois} onPoi={p => openPoi(p.i)} onBack={back} onPlace={openPlace} evenements={evenements} onEvenement={openEvenement} onGo={goLocation} onFrom={goFromLocation} />
-    else if (detail?.kind === 'evenement' && evenements.some(e => e.id === detail.id)) content = <EvenementView key={detail.id} net={net} e={evenements.find(e => e.id === detail.id)!} now={now} pos={pos} onBack={back} onPlace={openPlace} onGo={goEvenement} pois={pois} onPoi={openPoi} />
-    else if (detail?.kind === 'salle' && toutesSalles.some(x => x.cle === detail.cle)) content = <SalleView key={detail.cle} net={net} salle={toutesSalles.find(x => x.cle === detail.cle)!} now={now} pos={pos} onBack={back} onPlace={openPlace} onEvenement={openEvenement} onGo={goLocation} />
-    else if (detail?.kind === 'poi' && pois?.pois[detail.id]) content = <LieuView key={detail.id} net={net} poi={pois.pois[detail.id]} pois={pois} evenements={evenements} parcours={parcours} now={now} pos={pos} onBack={back} onGo={goPoi} onPlace={openPlace} onEvenement={openEvenement} onParcours={openParcours} />
-    else if (detail?.kind === 'travaux' && travaux.some(t => t.id === detail.id)) content = <TravauxView key={detail.id} net={net} t={travaux.find(t => t.id === detail.id)!} now={now} pos={pos} onBack={back} onPlace={openPlace} onGo={goLocation} />
-    else if (detail?.kind === 'sources') content = <SourcesView net={net} onBack={back} />
-    else if (detail?.kind === 'fares' && fares) content = <FaresView net={net} fares={fares} onBack={back} />
-    else if (recherche != null) content = <Recherche net={net} pois={pois} evenements={evenements} parcours={parcours} today={now.date} near={pos} q={recherche} setQ={setRecherche}
-      onClose={() => { setRecherche(null); setSnap('half'); requestAnimationFrame(() => document.querySelector<HTMLElement>('.pastille, .search-pill')?.focus()) }} onPlace={openPlace} onRoute={openRoute} onPoi={openPoi} onEvenement={openEvenement} onParcours={openParcours} onAdresse={goLocation} />
-    else content = <Explore net={net} now={now} pos={pos} fav={fav} onPlace={openPlace} onRoute={openRoute} onSearch={() => { setRecherche(''); setSnap('full') }} rechercheEnHaut={INTERFACE_B}
-      onGoLocation={goLocation} onManageLocations={manageLocations} parcours={parcours} onParcours={openParcours} evenements={evtsPeriode} evtsTous={evenements} filtre={filtreAgenda} setFiltre={setFiltreAgenda} onEvenement={openEvenement} pois={pois} poiHidden={poiMasquees} onPoi={openPoi}
-      onCategories={() => { setMenu('lieux'); setBasemapOpen(false) }} theme={theme} setTheme={setTheme} usageBalade={usageBalade} setUsageBalade={setUsageBalade} travaux={travaux} onTravaux={openTravaux} identite={identite} />
-  } else if (tab === 'trip') content = <TripView net={net} now={now} pos={pos} state={trip} setState={setTrip} fares={fares} saved={fav.locations} onManageLocations={manageLocations} />
-  else if (tab === 'alerts') content = <AlertsView net={net} />
-  else content = <MeView net={net} fav={fav} near={pos} saveLocation={saveLocation} removeLocation={removeLocation} onPlace={i => { setTheme('transports'); openPlace(i) }} onRoute={i => { setTheme('transports'); openRoute(i) }} onSources={() => { setTheme('transports'); push({ kind: 'sources' }) }} onFares={() => { setTheme('transports'); push({ kind: 'fares' }) }} hasFares={!!fares} />
 
   const allerSection = (t: Theme) => {
     setStack([]); setRecherche(null); setTab('explore'); setTheme(t)
@@ -488,11 +477,34 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
   // sous-rubriques des transports : en tête du panneau, hors fiche et recherche
   const sousNav = section === 'transports' && !(INTERFACE_B && tab === 'alerts') && !(tab === 'explore' && (stack.length || recherche != null)) && (
     <nav class="sous-nav" aria-label="Transports">
-      {SOUS_TRANSPORTS.filter(([t]) => !(INTERFACE_B && t === 'alerts')).map(([t, label]) => (
-        <button key={t} class={tab === t ? 'on' : ''} aria-current={tab === t ? 'page' : undefined} onClick={() => switchTab(t)}>{label}</button>
+      {SOUS_TRANSPORTS.filter(([t]) => !(INTERFACE_B && t === 'me')).map(([t, label]) => (
+        <button key={t} class={tab === t ? 'on' : ''} aria-current={tab === t ? 'page' : undefined} onClick={() => switchTab(t)}>
+          {INTERFACE_B && t === 'alerts' && trafic.n ? `${label} · ${trafic.n}` : label}</button>
       ))}
     </nav>
   )
+
+  let content: ComponentChildren
+  if (tab === 'explore') {
+    if (detail?.kind === 'place') content = <PlaceView key={detail.id} net={net} id={detail.id} now={now} pos={pos} fav={fav} toggleFav={toggle} onBack={back} onRoute={openRoute} onGo={goTo} onFrom={goFrom} />
+    else if (detail?.kind === 'route') content = <RouteView key={`${detail.id}-${detail.from ?? ''}-${detail.dir ?? ''}`} net={net} id={detail.id} fromPlace={detail.from} fromDir={detail.dir} now={now} fav={fav} toggleFav={toggle} onBack={back} onPlace={openPlace} onTrip={setRouteTrip} />
+    else if (detail?.kind === 'parcours' && parcours.some(p => p.id === detail.id)) content = <ParcoursView key={detail.id} net={net} p={parcours.find(p => p.id === detail.id)!} now={now} pos={pos} pois={pois} onPoi={p => openPoi(p.i)} onBack={back} onPlace={openPlace} evenements={evenements} onEvenement={openEvenement} onGo={goLocation} onFrom={goFromLocation} />
+    else if (detail?.kind === 'evenement' && evenements.some(e => e.id === detail.id)) content = <EvenementView key={detail.id} net={net} e={evenements.find(e => e.id === detail.id)!} now={now} pos={pos} onBack={back} onPlace={openPlace} onGo={goEvenement} pois={pois} onPoi={openPoi} />
+    else if (detail?.kind === 'salle' && toutesSalles.some(x => x.cle === detail.cle)) content = <SalleView key={detail.cle} net={net} salle={toutesSalles.find(x => x.cle === detail.cle)!} now={now} pos={pos} onBack={back} onPlace={openPlace} onEvenement={openEvenement} onGo={goLocation} />
+    else if (detail?.kind === 'poi' && pois?.pois[detail.id]) content = <LieuView key={detail.id} net={net} poi={pois.pois[detail.id]} pois={pois} evenements={evenements} parcours={parcours} now={now} pos={pos} onBack={back} onGo={goPoi} onPlace={openPlace} onEvenement={openEvenement} onParcours={openParcours} />
+    else if (detail?.kind === 'travaux' && travaux.some(t => t.id === detail.id)) content = <TravauxView key={detail.id} net={net} t={travaux.find(t => t.id === detail.id)!} now={now} pos={pos} onBack={back} onPlace={openPlace} onGo={goLocation} />
+    else if (detail?.kind === 'sources') content = <SourcesView net={net} onBack={back} />
+    else if (detail?.kind === 'fares' && fares) content = <FaresView net={net} fares={fares} onBack={back} />
+    else if (recherche != null) content = <Recherche net={net} pois={pois} evenements={evenements} parcours={parcours} today={now.date} near={pos} q={recherche} setQ={setRecherche}
+      onClose={() => { setRecherche(null); setSnap('half'); requestAnimationFrame(() => document.querySelector<HTMLElement>('.pastille, .search-pill')?.focus()) }} onPlace={openPlace} onRoute={openRoute} onPoi={openPoi} onEvenement={openEvenement} onParcours={openParcours} onAdresse={goLocation} />
+    else content = <Explore net={net} now={now} pos={pos} fav={fav} onPlace={openPlace} onRoute={openRoute} onSearch={() => { setRecherche(''); setSnap('full') }} rechercheEnHaut={INTERFACE_B}
+      sousNav={INTERFACE_B ? sousNav : undefined} onItineraire={() => { setTrip(s => ({ ...s, focusTo: s.focusTo + 1 })); ouvrir('trip') }}
+      onGoLocation={goLocation} onManageLocations={manageLocations} parcours={parcours} onParcours={openParcours} evenements={evtsPeriode} evtsTous={evenements} filtre={filtreAgenda} setFiltre={setFiltreAgenda} onEvenement={openEvenement} pois={pois} poiHidden={poiMasquees} onPoi={openPoi}
+      onCategories={() => { setMenu('lieux'); setBasemapOpen(false) }} theme={theme} setTheme={setTheme} usageBalade={usageBalade} setUsageBalade={setUsageBalade} travaux={travaux} onTravaux={openTravaux} identite={identite} />
+  } else if (tab === 'trip') content = <TripView net={net} now={now} pos={pos} state={trip} setState={setTrip} fares={fares} saved={fav.locations} onManageLocations={manageLocations} />
+  else if (tab === 'alerts') content = INTERFACE_B ? <TraficView net={net} trafic={trafic} today={now.date} onTravaux={id => { setDepuisTrafic(true); openTravaux(id) }} /> : <AlertsView net={net} />
+  else content = <MeView net={net} fav={fav} near={pos} saveLocation={saveLocation} removeLocation={removeLocation} onPlace={i => { setTheme('transports'); openPlace(i) }} onRoute={i => { setTheme('transports'); openRoute(i) }} onSources={() => { setTheme('transports'); push({ kind: 'sources' }) }} onFares={() => { setTheme('transports'); push({ kind: 'fares' }) }} hasFares={!!fares} />
+
 
   // fiche ouverte (arrêt, ligne, lieu…) sur téléphone : la barre du bas s'efface pour laisser la place à la carte,
   // la fiche a son bouton retour
@@ -559,7 +571,8 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
       </div>
       </header>
       <Sheet snap={snap} setSnap={setSnap} onHeight={setSheetH} desktop={desktop} barre={INTERFACE_B ? DOCK_H : sansBarre ? 0 : 56} rubrique={rubrique} fermer={fermerRubrique} scrollKey={`${tab}|${stack.length}|${trip.selected}|${trip.booking}`}>
-        {sousNav}
+        {/* piste B : dans la rubrique Bus, les boutons suivent le champ « Où allez-vous ? » (rendus par Explore) */}
+        {!(INTERFACE_B && tab === 'explore') && sousNav}
         {content}
       </Sheet>
       {INTERFACE_B && <>

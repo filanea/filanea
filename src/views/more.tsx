@@ -24,10 +24,6 @@ const CHECK_LABELS: Record<string, string> = {
 const fmtDate = (s: string | null) => (s ? new Date(s + 'T12:00:00Z').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) : '—')
 
 export function AlertsView({ net }: { net: Network }) {
-  const expiring = net.feeds.filter(f => f.days_left != null && f.days_left < 60)
-  const L = net.tenant.links
-  const official = [L.website && { href: L.website, label: `Site officiel ${net.tenant.territory}` }, L.operator && { href: L.operator, label: "Site de l'exploitant" }]
-    .filter((x): x is { href: string; label: string } => !!x)
   const messages = useMessages()
   return (
     <div class="sheet-body">
@@ -38,20 +34,37 @@ export function AlertsView({ net }: { net: Network }) {
         : <Empty icon="alert" title="Perturbations : voir le réseau">
             Aucun message des mairies en ce moment. Les perturbations du réseau (déviations, grèves) ne sont pas encore reprises dans {BRAND.name} : avant un trajet inhabituel, vérifiez l'info trafic du réseau.
           </Empty>}
-      {official.map(o => <a key={o.href} class="row-btn" href={o.href} target="_blank" rel="noopener"><Icon name="external" size={18} /> {o.label}</a>)}
-      {L.phone && <a class="row-btn" href={`tel:${L.phone.replace(/\s/g, '')}`}><Icon name="phone" size={18} /> Agence mobilité · {L.phone}</a>}
-      {expiring.length > 0 && (
-        <section>
-          <h3 class="section-title">Alertes sur les données</h3>
-          {expiring.map(f => (
-            <div class="card static alert-card" key={f.id}>
-              <Icon name="data" />
-              <div><strong>{f.name}</strong><div class="small">Les horaires publiés par le réseau s'arrêtent le {fmtDate(f.end)}, dans {f.days_left} jours. Ils seront prolongés dès que le réseau publiera les suivants.</div></div>
-            </div>
-          ))}
-        </section>
-      )}
+      <LiensReseau net={net} />
+      <AlertesDonnees net={net} />
     </div>
+  )
+}
+
+/** Site du réseau, de l'exploitant et agence mobilité : là où le réseau publie ses perturbations. */
+export function LiensReseau({ net }: { net: Network }) {
+  const L = net.tenant.links
+  const official = [L.website && { href: L.website, label: `Site officiel ${net.tenant.territory}` }, L.operator && { href: L.operator, label: "Site de l'exploitant" }]
+    .filter((x): x is { href: string; label: string } => !!x)
+  return <>
+    {official.map(o => <a key={o.href} class="row-btn" href={o.href} target="_blank" rel="noopener"><Icon name="external" size={18} /> {o.label}</a>)}
+    {L.phone && <a class="row-btn" href={`tel:${L.phone.replace(/\s/g, '')}`}><Icon name="phone" size={18} /> Agence mobilité · {L.phone}</a>}
+  </>
+}
+
+/** Horaires publiés par le réseau qui arrivent à leur terme (moins de 60 jours). */
+export function AlertesDonnees({ net }: { net: Network }) {
+  const expiring = net.feeds.filter(f => f.days_left != null && f.days_left < 60)
+  if (!expiring.length) return null
+  return (
+    <section>
+      <h3 class="section-title">Alertes sur les données</h3>
+      {expiring.map(f => (
+        <div class="card static alert-card" key={f.id}>
+          <Icon name="data" />
+          <div><strong>{f.name}</strong><div class="small">Les horaires publiés par le réseau s'arrêtent le {fmtDate(f.end)}, dans {f.days_left} jours. Ils seront prolongés dès que le réseau publiera les suivants.</div></div>
+        </div>
+      ))}
+    </section>
   )
 }
 

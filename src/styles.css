@@ -821,3 +821,31 @@ button.card:active { transform: translateY(0) scale(.99); }
   grid-template-columns: repeat(var(--n, 5), 84px); transition: left .25s cubic-bezier(.2, .8, .2, 1); }
 .shell.ib.desktop .localiser { bottom: 24px; right: 16px; }
 @media (prefers-reduced-motion: reduce) { .dock-ic, .localiser, .shell.ib.desktop .dock { transition: none; } .dock button:active .dock-ic { transform: none; } }
+
+/* piste B : rubrique Trafic, une carte par gêne avec ce qu'elle touche, sa période et sa source */
+.trafic-liste { list-style: none; margin: 12px 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.trafic-carte { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; width: 100%; padding: 14px 16px; text-align: left;
+  background: var(--surface); border-radius: 16px; box-shadow: 0 0 0 1px var(--line), 0 2px 8px rgba(21, 27, 61, .06); color: var(--text); }
+.trafic-carte.cliquable { padding-right: 40px; }
+.trafic-carte.cliquable:hover { box-shadow: 0 0 0 1px color-mix(in srgb, var(--r) 45%, var(--line)), 0 4px 14px rgba(21, 27, 61, .08); }
+.trafic-lien { font: inherit; color: inherit; text-align: left; }
+.trafic-lien::after { content: ''; position: absolute; inset: 0; border-radius: 16px; }
+.trafic-lien:focus-visible { outline: none; }
+.trafic-carte.cliquable:has(.trafic-lien:focus-visible) { outline: 3px solid var(--brand); outline-offset: 2px; }
+.trafic-carte.cliquable > svg { position: absolute; right: 14px; top: 50%; transform: translateY(-50%) rotate(180deg); color: var(--muted); }
+.trafic-carte h3 { margin: 2px 0 0; font-size: 17px; font-weight: 800; line-height: 1.25; }
+.trafic-carte p { margin: 0; }
+.trafic-texte { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.trafic-meta { font-size: 13px; color: var(--muted); }
+.trafic-tag { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 13px; font-weight: 700; }
+.tag-bus { background: #fdf0c8; color: #7a4a00; }
+.tag-route { background: #dcf1ec; color: #0b5c4c; }
+.tag-alerte { background: #fde2e2; color: #a11b1b; }
+.trafic-reseau { margin: 12px 0 4px; }
+.trafic-infos { margin-top: 8px; }
+/* piste B : Départs, Itinéraire, Info trafic en pastilles, à la largeur de leur texte */
+.shell.ib .sous-nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 4px; padding: 0; background: none; border-radius: 0; }
+.shell.ib .sheet > .sheet-scroll > .sous-nav { margin: 12px 16px 4px; }
+.shell.ib .sous-nav button { flex: none; min-height: 44px; padding: 0 16px; border-radius: 999px; font-size: 15px; box-shadow: 0 0 0 1px var(--line-strong); overflow: visible; }
+.shell.ib .sous-nav button:hover:not(.on) { background: var(--surface-2); }
+.shell.ib .sous-nav button.on { background: var(--brand); color: #fff; box-shadow: none; }

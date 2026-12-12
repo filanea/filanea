@@ -1,5 +1,5 @@
 // Onglet Explorer : « autour de moi », fiches arrêt et ligne.
-import { Fragment } from 'preact'
+import { Fragment, type ComponentChildren } from 'preact'
 import { useEffect, useMemo, useState } from 'preact/hooks'
 import {
   Network, Kind, KIND_LABEL, useMessages, estNouveau, stationLabel, departures, nearestPlaces, tripsOfRoute, referenceTrip, fmtHM, fmtDay, addDays, distance, inWindow, fmtDuration, routeKey, type Route, type Trip
@@ -99,7 +99,7 @@ function VoirTout({ label, onClick }: { label: string; onClick: () => void }) {
   return <button class="link voir-tout" onClick={onClick}>{label} <span aria-hidden="true">›</span></button>
 }
 
-export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLocation, onManageLocations, parcours, onParcours, evenements, evtsTous, filtre, setFiltre, onEvenement, pois, poiHidden, onPoi, onCategories, theme, setTheme, usageBalade, setUsageBalade, travaux, onTravaux, identite, rechercheEnHaut = false }: {
+export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLocation, onManageLocations, parcours, onParcours, evenements, evtsTous, filtre, setFiltre, onEvenement, pois, poiHidden, onPoi, onCategories, theme, setTheme, usageBalade, setUsageBalade, travaux, onTravaux, identite, rechercheEnHaut = false, sousNav, onItineraire }: {
   net: Network; now: Now; pos: Pos; fav: Favorites; onPlace: (i: number) => void; onRoute: (i: number) => void; onSearch: () => void
   onGoLocation: (l: SavedLocation) => void; onManageLocations: () => void; parcours: Parcours[]; onParcours: (id: string) => void
   evenements: Evenement[]; evtsTous: Evenement[]; filtre: FiltreAgenda; setFiltre: (f: FiltreAgenda) => void; onEvenement: (id: string) => void
@@ -111,6 +111,8 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
   identite: IdentiteCommune | null
   /** piste B : la recherche est dans la pastille en haut de l'écran, pas dans le panneau */
   rechercheEnHaut?: boolean
+  /** piste B, rubrique Bus : boutons Départs, Itinéraire, Info trafic (sous le champ « Où allez-vous ? ») */
+  sousNav?: ComponentChildren; onItineraire?: () => void
 }) {
   const [showTrains, setShowTrains] = useState(false)
   // alertes des mairies (vigilance, coupure d'eau…) : en tête de toutes les rubriques, le temps de leur publication
@@ -166,7 +168,8 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
   const pluriel = (n: number, mot: string) => `${n} ${mot}${n > 1 ? 's' : ''}`
   const jour = new Date(`${now.date}T12:00:00`).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })
   const tete = actif === 'accueil' ? <RubriqueTete icon="locate" titre="Près d’ici" surtitre={jour.charAt(0).toUpperCase() + jour.slice(1)} sous="Départs, sorties et lieux autour de vous" />
-    : actif === 'transports' ? <RubriqueTete icon="bus" titre="Transports" sous={`Départs, lignes et gares · ${net.tenant.name}`} />
+    : actif === 'transports' ? (rechercheEnHaut ? <RubriqueTete icon="bus" titre="Bus et trajets" sous="Arrêts proches · prochains départs" />
+      : <RubriqueTete icon="bus" titre="Transports" sous={`Départs, lignes et gares · ${net.tenant.name}`} />)
     : actif === 'lieux' ? <RubriqueTete icon="pin" titre="Lieux" sous={`${procheLieux.length} lieu${procheLieux.length > 1 ? 'x' : ''} à moins de 1,5 km${nbMasquees ? ` · ${pluriel(nbMasquees, 'catégorie')} masquée${nbMasquees > 1 ? 's' : ''}` : ''}`} />
     : actif === 'agenda' ? <RubriqueTete icon="calendar" titre="Agenda" sous={`${pluriel(evtsTous.length, 'événement')} à venir`} />
     : <RubriqueTete icon="walk" titre="Balades" sous={`${pluriel(balades.length, 'balade')} à pied et à vélo, des plus proches aux plus lointaines`} />
@@ -230,6 +233,7 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
         ))}
       </Bloc>
       <TheoNotice net={net} live />
+      {rechercheEnHaut && <button class="row-btn" onClick={onManageLocations}><Icon name="home" size={18} /> Mes trajets : domicile, travail, arrêts favoris</button>}
     </>
   )
   else if (actif === 'lieux') panneau = (
@@ -271,6 +275,12 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
   return (
     <div class="sheet-body">
       {tete}
+      {rechercheEnHaut && actif === 'transports' && <>
+        <button class="search-pill" onClick={onItineraire} aria-label="Où allez-vous ? Calculer un itinéraire">
+          <Icon name="search" /> <span>Où allez-vous ? Itinéraire</span>
+        </button>
+        {sousNav}
+      </>}
       {!rechercheEnHaut && <button class="search-pill" onClick={onSearch} aria-label="Rechercher dans la commune : lieu, arrêt, événement, adresse">
         <Icon name="search" /> <span>Lieu, arrêt, événement, adresse…</span>
       </button>}
