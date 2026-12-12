@@ -1,8 +1,6 @@
-// Piste B : ce que la carte d'accueil montre autour de soi, en bulles (lot 3) et en liste (lot 4).
-// Les bulles répondent sans toucher (« 1 · 9 min », « Mairie · 2 infos ») ; la liste en est l'équivalent accessible
-// et complet : les bulles qui se chevauchent sont retirées de la carte, jamais de la liste.
-import type { Map as MLMap } from 'maplibre-gl'
-import { useEffect, useMemo, useState } from 'preact/hooks'
+// Piste B : ce qui se passe autour de soi (bus, infos de la mairie, travaux, sorties, lieux, balades), en liste
+// (« Sur la carte, en liste ») et en grandes cartes sur petit écran ; résumés courts (« 1 · 9 min ») et phrases complètes.
+import { useMemo } from 'preact/hooks'
 import { addDays, departures, distance, fmtDay, fmtHM, nearestPlaces, type Evenement, type MairieMessage, type Network, type Parcours, type Pois, type Travaux } from '../net'
 import { dansPeriode, type Periode } from '../agenda'
 import { contrasteBlanc } from '../couleurCommune'
@@ -20,7 +18,7 @@ export interface Bulle {
   texte: string; label: string; icone: string
   /** fond et texte ; sans fond : couleur de la mairie (--brand) */
   fond?: string; encre?: string
-  /** ordre de priorité : la plus importante est placée d'abord, celles qui la chevauchent sont retirées */
+  /** ordre de priorité (la plus importante d'abord) */
   rang: number; action: ActionCarte
 }
 
@@ -112,65 +110,6 @@ export function useSurLaCarte({ net, now, pos, centre, messages, travaux, evenem
     if (autour.length) groupes.push({ id: 'autour', titre: 'Lieux et balades', lignes: autour })
     return { bulles, groupes }
   }, [net, now.sec, now.date, pos.lat, pos.lon, centre.lat, centre.lon, messages, travaux, evenements, pois, parcours])
-}
-
-const H = 44
-/** Largeur estimée d'une bulle (pastille, texte gras 15 px, marges) : sert à éviter les chevauchements. */
-const largeur = (t: string) => 58 + t.length * 8.6
-type Rect = { x: number; y: number; w: number; h: number }
-const chevauche = (a: Rect, b: Rect) => a.x < b.x + b.w + 6 && b.x < a.x + a.w + 6 && a.y < b.y + b.h + 6 && b.y < a.y + a.h + 6
-
-/** Bulles posées sur la carte, au-dessus de leur point ; celles qui sortent de la zone dégagée ou en chevauchent
- *  une plus importante ne sont pas affichées (la liste les donne toutes). */
-export function BullesCarte({ carte, bulles, zone, onBulle }: {
-  carte: MLMap | null; bulles: Bulle[]; zone: { top: number; bottom: number; left: number; right: number }; onBulle: (a: ActionCarte) => void
-}) {
-  const [, redessiner] = useState(0)
-  useEffect(() => {
-    if (!carte) return
-    let raf = 0
-    const f = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => redessiner(t => t + 1)) }
-    carte.on('move', f); carte.on('resize', f); f()
-    return () => { carte.off('move', f); carte.off('resize', f); cancelAnimationFrame(raf) }
-  }, [carte])
-  if (!carte || !bulles.length) return null
-  const el = carte.getContainer(), W = el.clientWidth, Ht = el.clientHeight
-  const placees: { b: Bulle; x: number; y: number; pointe: number; dessous: boolean; tige: number }[] = []
-  /** bulles et traits déjà posés */
-  const pris: Rect[] = []
-  const xMin = zone.left + 8, yMin = zone.top + 4, yMax = Ht - zone.bottom
-  // une bulle de chaque sorte d'abord (mairie, bus, travaux, agenda), puis les autres, par importance
-  const sorte = (b: Bulle) => b.id.split(':')[0]
-  const premiere = (b: Bulle) => bulles.every(c => sorte(c) !== sorte(b) || c.rang >= b.rang)
-  for (const b of [...bulles].sort((a, c) => Number(!premiere(a)) - Number(!premiere(c)) || a.rang - c.rang)) {
-    const p = carte.project([b.lon, b.lat]), w = largeur(b.texte)
-    if (p.x < xMin || p.x > W - zone.right - 8 || p.y < yMin || p.y > yMax) continue
-    // au-dessus du point (pointe à gauche, puis à droite), sinon en dessous, puis un cran plus loin reliée par un trait ;
-    // retirée si rien ne convient (elle reste dans la liste)
-    const essais = [0, H + 8].flatMap(tige => [[p.x - 20, false, tige], [p.x - w + 20, false, tige], [p.x - 20, true, tige], [p.x - w + 20, true, tige]] as const)
-    for (const [x0, dessous, tige] of essais) {
-      const x = Math.max(xMin, Math.min(x0, W - zone.right - 8 - w)), y = dessous ? p.y + 10 + tige : p.y - H - 10 - tige
-      if (y < yMin || y + H > yMax) continue
-      const r = { x, y, w, h: H }
-      const trait = tige ? [{ x: p.x - 2, y: dessous ? p.y : y + H, w: 4, h: tige + 10 }] : []
-      if ([r, ...trait].some(a => pris.some(q => chevauche(q, a)))) continue
-      pris.push(r, ...trait)
-      placees.push({ b, x, y, dessous, tige, pointe: Math.max(14, Math.min(p.x - x, w - 14)) })
-      break
-    }
-  }
-  if (!placees.length) return null
-  return (
-    <div class="bulles" role="group" aria-label="Autour de vous sur la carte">
-      {placees.map(({ b, x, y, pointe, dessous, tige }) => (
-        <button key={b.id} class={`bulle${dessous ? ' dessous' : ''}`} aria-label={b.label} onClick={() => onBulle(b.action)}
-          style={{ left: `${x}px`, top: `${y}px`, '--pointe': `${pointe}px`, '--tige': `${tige}px`, ...(b.fond ? { '--fond': b.fond, '--encre': b.encre } : {}) } as any}>
-          <span class="bulle-ic" aria-hidden="true"><Icon name={b.icone} size={18} /></span>
-          <span aria-hidden="true">{b.texte}</span>
-        </button>
-      ))}
-    </div>
-  )
 }
 
 /** « Sur la carte, en liste » : tout ce que montre la carte d'accueil, par groupe, du plus proche au plus loin. */

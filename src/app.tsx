@@ -19,7 +19,7 @@ import { Recherche } from './views/recherche'
 import { TripView, TripState, initialTrip } from './views/trip'
 import { AlertsView, FaresView, MeView, SourcesView } from './views/more'
 import { TraficView, useTrafic } from './views/trafic'
-import { AccueilCompact, BullesCarte, ListeCarte, useSurLaCarte, type ActionCarte, type CarteAccueil } from './views/surlacarte'
+import { AccueilCompact, ListeCarte, useSurLaCarte, type ActionCarte, type CarteAccueil } from './views/surlacarte'
 import { TENANT, COMMUNE, CHOISIR, contenusUrl, storageKey, communeMemorisee, communeHref, loadCommunes, type Commune } from './tenant'
 import { CommunePicker } from './views/communes'
 import { PoiBadge, definirStyleIcones } from './poiIcons'
@@ -235,14 +235,6 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
     setFocus({ lat: l.lat, lon: l.lon, zoom: 15, force: true, key: Date.now() })
     setChoixDepart(false)
   }
-  const etatsRef = useRef<HTMLDivElement>(null)
-  const [etatsH, setEtatsH] = useState(0)
-  useEffect(() => {
-    const el = etatsRef.current
-    if (!el) { setEtatsH(0); return }
-    const ro = new ResizeObserver(() => setEtatsH(el.offsetHeight))
-    ro.observe(el); return () => ro.disconnect()
-  })
 
   const [fares, setFares] = useState<Fares | null>(null)
   useEffect(() => { loadFares().then(setFares) }, [])
@@ -657,7 +649,7 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
         </span>
       </div>
       {INTERFACE_B && (!enLigne || (accueilCarte && pos.simulated && pos.reason !== 'Localisation en attente' && !avisPosFerme)) && (
-        <div class="etats" ref={etatsRef}>
+        <div class="etats">
           {!enLigne && (
             <p class="etat-carte hors-ligne" role="status"><Icon name="alert" size={20} />
               <span><strong>Hors connexion</strong> Les horaires déjà chargés restent affichés, sans temps réel ni mise à jour.</span></p>
@@ -688,8 +680,6 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
       )}
       </header>
       {carteCompacte && <button class="btn retour-page" onClick={fermerCarteCompacte}><Icon name="back" size={20} /> Retour à la page</button>}
-      {accueilCarte && !compact && <BullesCarte carte={carteML} bulles={surLaCarte.bulles} onBulle={agirCarte}
-        zone={desktop ? { top: Math.max(76, etatsH && etatsH + 24), bottom: 90, left: snap === 'peek' ? 12 : 420, right: 72 } : { top: etatsH ? etatsH + 96 : 72, bottom: sheetH + 64, left: 0, right: 0 }} />}
       {INTERFACE_B && accueilCarte && !compact && surLaCarte.groupes.length > 0 && (
         <button class="voir-liste" onClick={ouvrirListe} style={desktop ? undefined : { bottom: `calc(${sheetH + 12}px + env(safe-area-inset-bottom))` }}>
           <Icon name="list" /> Voir en liste
