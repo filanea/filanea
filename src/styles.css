@@ -733,6 +733,7 @@ button.card:active { transform: translateY(0) scale(.99); }
 .shell.ib .sheet.replie .rubrique-ic svg { width: 20px; height: 20px; }
 .shell.ib .sheet.replie .rubrique-txt h2 { font-size: 20px; }
 .shell.ib .sheet.replie :is(.rubrique-sur, .rubrique-sous) { display: none; }
+.shell.ib .sheet.replie .sheet-scroll { overflow: hidden; }
 .bloc.discret .bloc-tete { min-height: 0; justify-content: flex-end; }
 .bloc.discret .bloc-tete:not(:has(> :not(h3))) { display: none; }
 #theme-panel > .bloc.discret:first-child { margin-top: -6px; }

@@ -780,6 +780,8 @@ function Sheet({ snap, setSnap, onHeight, desktop, barre, rubrique, scrollKey, f
   const h = dragH ?? heights[snap]
   useEffect(() => { onHeight(desktop ? 0 : h + tabbar) }, [h, desktop, tabbar])
   useEffect(() => { scroller.current?.scrollTo({ top: 0 }) }, [scrollKey])
+  // replié (téléphone) : le contenu ne défile pas, il reste en haut, sur le titre
+  useEffect(() => { if (snap === 'peek' && !desktop) scroller.current?.scrollTo({ top: 0 }) }, [snap, desktop])
 
   const borne = (v: number) => Math.max(heights.peek * 0.6, Math.min(heights.full, v))
   const etat = useRef({ snap, h, heights })
@@ -878,7 +880,8 @@ function Sheet({ snap, setSnap, onHeight, desktop, barre, rubrique, scrollKey, f
         </div>
       )}
       {fermer && <button class="icon-btn sheet-fermer" onClick={fermer} aria-label="Fermer la rubrique" title="Fermer la rubrique"><Icon name="close" /></button>}
-      <main class="sheet-scroll" id="contenu" tabIndex={-1} ref={scroller as any}>{children}</main>
+      <main class="sheet-scroll" id="contenu" tabIndex={-1} ref={scroller as any}
+        onScroll={INTERFACE_B && !desktop && snap === 'peek' ? e => { if (e.currentTarget.scrollTop) e.currentTarget.scrollTop = 0 } : undefined}>{children}</main>
     </div></>
   )
 }

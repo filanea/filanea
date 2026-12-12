@@ -246,7 +246,9 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
   )
   else if (actif === 'lieux' && rechercheEnHaut) {
     // piste B : tuiles par catégorie (lieux à moins de 1,5 km), ouverts maintenant, tous les lieux sur la carte
-    const cats = (pois?.categories ?? []).filter(c => !c.pratique)
+    // catégories sans aucun lieu à moins de 30 km (aéroports, titres de transport… selon le territoire) : pas de tuile
+    const avecLieu = new Set((pois?.pois ?? []).filter(x => distance(pos.lat, pos.lon, x.lat, x.lon) <= 30000).map(x => x.cat))
+    const cats = (pois?.categories ?? []).filter(c => !c.pratique && avecLieu.has(c.id))
     const tousProches = (pois?.pois ?? []).filter(x => !x.pratique).map(x => ({ x, d: distance(pos.lat, pos.lon, x.lat, x.lon) })).filter(l => l.d <= 1500).sort((a, b) => a.d - b.d)
     const parCat = (c: string) => tousProches.filter(l => l.x.cat === c)
     // aucun à moins de 1,5 km (déchetteries…) : les plus proches, à toute distance
@@ -271,7 +273,7 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
                 <PoiBadge cat={c.id} color={c.color} size={36} />
                 <span><strong>{c.label}</strong>{parCat(c.id).length
                   ? <span class="tuile-n">{parCat(c.id).length}<span class="sr-only"> à moins de 1,5 km</span></span>
-                  : <span class="tuile-loin">{plusProches(c.id)[0] ? `le plus proche à ${dist(plusProches(c.id)[0].d)}` : 'aucun'}</span>}</span>
+                  : <span class="tuile-loin">le plus proche à {dist(plusProches(c.id)[0].d)}</span>}</span>
               </button>
             </li>
           ))}
