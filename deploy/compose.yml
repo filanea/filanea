@@ -17,6 +17,8 @@ services:
       - ./private/htpasswd:/etc/nginx/htpasswd:ro
       # sites autorisés à afficher l'encart (frame-ancestors), écrit par deploy-vps.sh --config
       - ./private/encart-sites.conf:/etc/nginx/encart-sites.conf:ro
+      # clé du lien secret de l'équipe (cookie d'accès), écrite par deploy-vps.sh --config
+      - ./private/acces-equipe.conf:/etc/nginx/acces-equipe.conf:ro
       # mesure d'usage anonyme (usage.log, sans IP), lue par demonstrateur/deploy/stats.sh
       - ./logs:/var/log/maillage
       # messages et lieux publiés par les mairies (écrits par le service « mairie »)
