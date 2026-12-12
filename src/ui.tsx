@@ -68,17 +68,19 @@ export function Pill({ route, small }: { route: Route; small?: boolean }) {
   )
 }
 
-/** Heure de passage : relative si proche, absolue sinon, préfixée du jour si ce n'est pas aujourd'hui. */
+/** Heure de passage : relative si proche, absolue sinon, préfixée du jour si ce n'est pas aujourd'hui (« demain »,
+ *  « lundi » : nom du jour seul, les départs montrés restant dans la semaine ; la date complète est dans le title). */
 export function When({ abs, now, theoretical = true }: { abs: number; now: { date: string; sec: number }; theoretical?: boolean }) {
   const diff = Math.round((abs - now.sec) / 60)
   const dayOffset = Math.floor(abs / 86400)
+  const jour = dayOffset ? fmtDay(addDays(now.date, dayOffset), now.date) : ''
   let text: string
   if (diff <= 0) text = 'maintenant'
   else if (diff < 60) text = `${diff} min`
   else if (dayOffset === 0) text = fmtHM(abs)
-  else text = `${fmtDay(addDays(now.date, dayOffset), now.date)} ${fmtHM(abs)}`
+  else text = `${dayOffset < 7 ? jour.split(' ')[0] : jour} ${fmtHM(abs)}`
   return (
-    <span class={`when${diff < 60 && dayOffset === 0 ? ' soon' : ''}`}>
+    <span class={`when${diff < 60 && dayOffset === 0 ? ' soon' : ''}`} title={jour ? `${jour} à ${fmtHM(abs)}` : undefined}>
       {theoretical && <span class="dot-theo" title="Horaire théorique" aria-label="horaire théorique">○</span>}
       {text}
     </span>
@@ -116,10 +118,11 @@ export function DistanceVous({ pos, lat, lon, depart }: { pos: { lat: number; lo
 
 /** En-tête d'un écran. `icon` et `couleur` : bandeau de fiche de la piste B (pictogramme de la rubrique, couleur de la
  *  rubrique ou de la ligne) ; l'interface actuelle les ignore. */
-export function Header({ title, onBack, right, sub, icon, couleur }: { title: ComponentChildren; onBack?: () => void; right?: ComponentChildren; sub?: ComponentChildren
-  icon?: string; couleur?: { fond: string; texte: string } }) {
+/** `defile` : l'en-tête part avec le contenu au lieu de rester collé en haut (titres longs des fiches d'événement). */
+export function Header({ title, onBack, right, sub, icon, couleur, defile }: { title: ComponentChildren; onBack?: () => void; right?: ComponentChildren; sub?: ComponentChildren
+  icon?: string; couleur?: { fond: string; texte: string }; defile?: boolean }) {
   return (
-    <div class={`sheet-header${icon ? ' fiche' : ''}`} style={couleur ? { '--fiche-fond': couleur.fond, '--fiche-texte': couleur.texte } : undefined}>
+    <div class={`sheet-header${icon ? ' fiche' : ''}${defile ? ' defile' : ''}`} style={couleur ? { '--fiche-fond': couleur.fond, '--fiche-texte': couleur.texte } : undefined}>
       {onBack && <button class="icon-btn" onClick={onBack} aria-label="Retour"><Icon name="back" /></button>}
       {icon && <span class="fiche-ic" aria-hidden="true"><Icon name={icon} size={20} /></span>}
       <div class="sheet-title">

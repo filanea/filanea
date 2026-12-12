@@ -143,7 +143,7 @@ export function SalleView({ net, salle, now, pos, onBack, onPlace, onEvenement, 
   const stops = useMemo(() => net.places.map(p => ({ i: p.i, d: distance(p.lat, p.lon, salle.lat, salle.lon) })).filter(s => s.d <= 500).sort((a, b) => a.d - b.d).slice(0, 3), [net, salle])
   return (
     <div class="sheet-body">
-      <Header title={salle.nom} onBack={onBack} icon="calendar" sub={salle.adresse && normalize(salle.adresse) !== normalize(salle.nom) ? salle.adresse : 'Lieu d’événements'} />
+      <Header title={salle.nom} onBack={onBack} icon="calendar" defile sub={salle.adresse && normalize(salle.adresse) !== normalize(salle.nom) ? salle.adresse : 'Lieu d’événements'} />
       <DistanceVous pos={pos} lat={salle.lat} lon={salle.lon} />
       <button class="btn primary evt-go" onClick={() => onGo({ lat: salle.lat, lon: salle.lon, name: salle.nom })}><Icon name="route" size={18} /> Comment y aller</button>
       <section>
@@ -171,7 +171,7 @@ export function EvenementView({ net, e, now, pos, onBack, onPlace, onGo, pois, o
   const jourEvt = e.debut > now.date && inWindow(net, e.debut) ? { date: e.debut, sec: Math.max(0, debutSec - 3600) } : null
   return (
     <div class="sheet-body">
-      <Header title={e.titre} onBack={onBack} icon="calendar" sub={<>{e.cat_label}{e.commune_nom ? ` · ${e.commune_nom}` : ''}</>} />
+      <Header title={e.titre} onBack={onBack} icon="calendar" defile sub={<>{e.cat_label}{e.commune_nom ? ` · ${e.commune_nom}` : ''}</>} />
       {e.photo
         ? <figure class="lieu-photo"><img src={contenusUrl(`photos/${e.photo}`)} alt="" loading="lazy" />{e.photo_credit && <figcaption>Photo : {e.photo_credit}</figcaption>}</figure>
         : lieu?.photo && <figure class="lieu-photo"><img src={lieu.photo} alt="" loading="lazy" /><figcaption>Le lieu : {lieu.name}{lieu.photoCredit ? ` · photo : ${lieu.photoCredit}` : ''}</figcaption></figure>}

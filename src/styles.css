@@ -154,9 +154,10 @@ section { display: flex; flex-direction: column; gap: 8px; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; display: flex; flex-direction: column; gap: 8px; width: 100%; }
 button.card:hover { border-color: color-mix(in srgb, var(--brand) 40%, var(--line)); }
 .card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-.dep-row { display: flex; align-items: center; gap: 8px; min-height: 26px; }
-.dep-head { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
-.dep-times { display: flex; gap: 10px; flex: none; }
+/* les heures passent sous la destination quand la ligne manque de place (jour en toutes lettres, grand texte) */
+.dep-row { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; row-gap: 2px; min-height: 26px; }
+.dep-head { flex: 1 1 7em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
+.dep-times { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; flex: none; max-width: 100%; margin-left: auto; }
 .when { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; font-size: 15px; }
 .when.soon { color: var(--accent); }
 .dep-times .when + .when { font-weight: 400; color: var(--muted); }
@@ -726,6 +727,12 @@ button.card:active { transform: translateY(0) scale(.99); }
 .rubrique-txt h2 { font-size: clamp(23px, 2.2vw + 15px, 27px); font-weight: 800; letter-spacing: -0.025em; line-height: 1.1; color: var(--text); }
 .rubrique-sur { margin: 0 0 2px; font-size: 13px; font-weight: 700; color: var(--r, var(--brand)); }
 .rubrique-sous { margin: 3px 0 0; font-size: 14px; color: var(--muted); line-height: 1.35; }
+/* volet replié (téléphone) : le titre de la rubrique sur une ligne, le reste au dépliage */
+.shell.ib .sheet.replie .rubrique-tete { gap: 10px; padding: 0; }
+.shell.ib .sheet.replie .rubrique-ic { width: 36px; height: 36px; border-radius: 12px; }
+.shell.ib .sheet.replie .rubrique-ic svg { width: 20px; height: 20px; }
+.shell.ib .sheet.replie .rubrique-txt h2 { font-size: 20px; }
+.shell.ib .sheet.replie :is(.rubrique-sur, .rubrique-sous) { display: none; }
 .bloc.discret .bloc-tete { min-height: 0; justify-content: flex-end; }
 .bloc.discret .bloc-tete:not(:has(> :not(h3))) { display: none; }
 #theme-panel > .bloc.discret:first-child { margin-top: -6px; }
@@ -853,6 +860,7 @@ button.card:active { transform: translateY(0) scale(.99); }
 /* ===== piste B : fiches (lot 5) ===== */
 /* bandeau de fiche : couleur de la rubrique (ou de la ligne), pictogramme dans une pastille blanche, texte clair */
 .fiche-ic { display: none; }
+.sheet-header.defile { position: static; }
 .shell.ib .sheet-header.fiche { --fond: var(--fiche-fond, var(--r)); --texte: var(--fiche-texte, #fff);
   align-items: center; gap: 10px; margin: 0 -16px; padding: 10px 12px 12px; background: var(--fond); color: var(--texte); border-bottom: 0; }
 .shell.ib .sheet-header.fiche .fiche-ic { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 50%; background: #fff; color: var(--fond); }
