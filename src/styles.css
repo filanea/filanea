@@ -418,6 +418,8 @@ table.quality td { padding: 5px 4px; border-bottom: 1px solid var(--line); }
 /* panneau plein écran (mobile) : on libère le haut */
 .shell.sheet-full .topbar, .shell.sheet-full .map-credits { opacity: 0; pointer-events: none; }
 .topbar, .map-credits { transition: opacity .2s; }
+/* nouvelle interface, téléphone : en bas à gauche, juste au-dessus du volet (elle suit sa hauteur, comme « me localiser ») */
+.shell.ib:not(.desktop) .map-credits { top: auto; right: auto; left: 12px; max-width: calc(100% - 24px); bottom: calc(var(--volet, 0px) + 6px + env(safe-area-inset-bottom)); transition: opacity .2s, bottom .25s cubic-bezier(.2, .8, .2, 1); }
 /* options d'itinéraire repliées */
 .options { grid-column: 1 / -1; border: 1px solid var(--line); border-radius: 10px; padding: 0 12px; }
 .options summary { min-height: 44px; display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 14px; font-weight: 600; }

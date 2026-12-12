@@ -589,7 +589,7 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
 
   return (
     <RoutePreview.Provider value={preview}>
-    <div class={`shell${INTERFACE_B ? ' ib' : ''}${desktop ? ' desktop' : ''}${desktop && snap === 'peek' ? ' panneau-masque' : ''}${!desktop && snap === 'full' ? ' sheet-full' : ''}${sansBarre ? ' sans-barre' : ''}${compact ? ' compact' : ''}${carteCompacte ? ' carte-ouverte' : ''}${compact && tab === 'explore' && section === 'accueil' && !stack.length && recherche == null ? ' accueil-page' : ''}`}>
+    <div class={`shell${INTERFACE_B ? ' ib' : ''}${desktop ? ' desktop' : ''}${desktop && snap === 'peek' ? ' panneau-masque' : ''}${!desktop && snap === 'full' ? ' sheet-full' : ''}${sansBarre ? ' sans-barre' : ''}${compact ? ' compact' : ''}${carteCompacte ? ' carte-ouverte' : ''}${compact && tab === 'explore' && section === 'accueil' && !stack.length && recherche == null ? ' accueil-page' : ''}`} style={INTERFACE_B && !desktop ? { '--volet': `${sheetH}px` } as any : undefined}>
       <a class="skip-link" href="#contenu" onClick={e => { e.preventDefault(); if (snap === 'peek') setSnap('half'); document.getElementById('contenu')?.focus() }}>Aller au contenu</a>
       {!mapReady && <div class="map-loading" role="status"><div class="spinner" /> Chargement de la carte…</div>}
       <MapView net={net} start={commune ? [commune.lon, commune.lat] : undefined} basemap={basemap} ambiance={ambiance} couleur={couleur} onReady={m => { setMapReady(true); setCarteML(m) }} onDrag={() => { if (!desktop && snap !== 'peek') setSnap('peek') }} user={pos} highlightRoute={highlightRoute} previewRoute={previewRoute} journey={journey} focus={focus} padding={padding} onPlace={openPlace} onRoute={openRoute} kinds={kinds}
@@ -681,7 +681,7 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
       </header>
       {carteCompacte && <button class="btn retour-page" onClick={fermerCarteCompacte}><Icon name="back" size={20} /> Retour à la page</button>}
       {INTERFACE_B && accueilCarte && !compact && surLaCarte.groupes.length > 0 && (
-        <button class="voir-liste" onClick={ouvrirListe} style={desktop ? undefined : { bottom: `calc(${sheetH + 12}px + env(safe-area-inset-bottom))` }}>
+        <button class="voir-liste" onClick={ouvrirListe} style={desktop ? undefined : { bottom: `calc(${sheetH + (INTERFACE_B ? 30 : 12)}px + env(safe-area-inset-bottom))` }}>
           <Icon name="list" /> Autour de vous
         </button>
       )}
@@ -692,7 +692,7 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
       </Sheet>
       {INTERFACE_B && <>
         {/* bouton de position au-dessus du panneau (téléphone), en bas à droite de la carte (ordinateur) */}
-        <button class="icon-btn floating localiser" onClick={locate} aria-label="Me localiser" style={desktop ? undefined : { bottom: `calc(${sheetH + 12}px + env(safe-area-inset-bottom))` }}><Icon name="locate" /></button>
+        <button class="icon-btn floating localiser" onClick={locate} aria-label="Me localiser" style={desktop ? undefined : { bottom: `calc(${sheetH + (INTERFACE_B ? 30 : 12)}px + env(safe-area-inset-bottom))` }}><Icon name="locate" /></button>
         <nav class="dock" aria-label="Navigation principale" style={{ '--n': dock.length }}>
           {dock.map(([r, label, icone]) => (
             <button key={r} class={rubriqueB === r ? 'on' : ''} data-r={r} aria-current={rubriqueB === r ? 'page' : undefined} onClick={() => allerRubrique(r)}>
