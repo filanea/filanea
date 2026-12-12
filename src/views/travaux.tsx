@@ -51,7 +51,7 @@ export function TravauxView({ net, t, now, pos, onBack, onPlace, onGo }: {
   const lieu = t.adresse || t.titre
   return (
     <div class="sheet-body">
-      <Header title={t.titre} onBack={onBack} sub={<>Travaux{t.commune_nom ? ` · ${t.commune_nom}` : ''}</>} />
+      <Header title={t.titre} onBack={onBack} icon="alert" sub={<>Travaux{t.commune_nom ? ` · ${t.commune_nom}` : ''}</>} />
       <p class={`travaux-gene gene-${t.gene}`}><span class="travaux-marque" aria-hidden="true">!</span><strong>{t.gene_label}</strong></p>
       <p class="evt-quand"><Icon name="calendar" size={18} /><strong>{periodeTravaux(t, now.date)}</strong></p>
       {t.adresse && normalize(t.adresse) !== normalize(t.titre) && <p class="evt-lieu"><Icon name="pin" size={18} /><span>{t.adresse}</span></p>}

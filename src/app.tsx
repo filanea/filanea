@@ -1,4 +1,5 @@
 import { BRAND } from './brand'
+import { INTERFACE_B } from './interface'
 import type { ComponentChildren } from 'preact'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { Fares, Kind, Network, Pois, type Poi, type PoiCategory, Trip, loadFares, loadNetwork, parisNow, distance, usePois, useParcours, useEvenements, useIdentite, useTravaux, inWindow, lieuPrecis, type Evenement } from './net'
@@ -33,15 +34,6 @@ const SOUS_TRANSPORTS: [Tab, string][] = [['explore', 'Départs'], ['trip', 'Iti
 
 const isDesktop = () => window.matchMedia('(min-width: 900px)').matches
 
-/** Nouvelle interface (piste B), en essai tant qu'elle n'a pas remplacé l'actuelle : ?interface=b l'active pour l'onglet
- *  (le choix suit la navigation, sans cookie), ?interface=a revient à l'interface actuelle. */
-const INTERFACE_B = (() => {
-  const v = new URLSearchParams(location.search).get('interface')
-  try {
-    if (v === 'a' || v === 'b') sessionStorage.setItem('maillage:interface', v)
-    return (v ?? sessionStorage.getItem('maillage:interface')) === 'b'
-  } catch { return v === 'b' }
-})()
 /** Piste B : les cinq rubriques du dock ; « Bus » reprend la rubrique Transports, « Trafic » l'info trafic. */
 type RubriqueB = 'transports' | 'lieux' | 'agenda' | 'balades' | 'trafic'
 const DOCK: [RubriqueB, string, string][] = [['transports', 'Bus', 'bus'], ['lieux', 'Lieux', 'pin'], ['agenda', 'Agenda', 'calendar'], ['balades', 'Balades', 'walk'], ['trafic', 'Trafic', 'alert']]
@@ -435,7 +427,7 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
   // couleur du panneau : celle de la fiche ouverte (lieu, événement, balade, arrêt), sinon celle de la rubrique
   // piste B : rubrique du dock en cours (aucune sur la carte d'accueil)
   const rubriqueB: RubriqueB | null = tab === 'alerts' || (depuisTrafic && tab === 'explore' && stack.length > 0) ? 'trafic' : section === 'accueil' ? null : section
-  const rubrique: Theme | 'trafic' = INTERFACE_B && tab === 'alerts' ? 'trafic' : detail?.kind === 'evenement' || detail?.kind === 'salle' ? 'agenda' : detail?.kind === 'poi' ? 'lieux' : detail?.kind === 'parcours' ? 'balades'
+  const rubrique: Theme | 'trafic' = INTERFACE_B && (tab === 'alerts' || detail?.kind === 'travaux') ? 'trafic' : detail?.kind === 'evenement' || detail?.kind === 'salle' ? 'agenda' : detail?.kind === 'poi' ? 'lieux' : detail?.kind === 'parcours' ? 'balades'
     : detail ? 'transports' : section
   const viewTitle = tab === 'explore'
     ? detail?.kind === 'place' ? net.places[detail.id]?.name ?? 'Arrêt'
@@ -487,7 +479,8 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
   let content: ComponentChildren
   if (tab === 'explore') {
     if (detail?.kind === 'place') content = <PlaceView key={detail.id} net={net} id={detail.id} now={now} pos={pos} fav={fav} toggleFav={toggle} onBack={back} onRoute={openRoute} onGo={goTo} onFrom={goFrom} />
-    else if (detail?.kind === 'route') content = <RouteView key={`${detail.id}-${detail.from ?? ''}-${detail.dir ?? ''}`} net={net} id={detail.id} fromPlace={detail.from} fromDir={detail.dir} now={now} fav={fav} toggleFav={toggle} onBack={back} onPlace={openPlace} onTrip={setRouteTrip} />
+    else if (detail?.kind === 'route') content = <RouteView key={`${detail.id}-${detail.from ?? ''}-${detail.dir ?? ''}`} net={net} id={detail.id} fromPlace={detail.from} fromDir={detail.dir} now={now} fav={fav} toggleFav={toggle} onBack={back} onPlace={openPlace} onTrip={setRouteTrip}
+      onCarte={INTERFACE_B ? () => setSnap('peek') : undefined} />
     else if (detail?.kind === 'parcours' && parcours.some(p => p.id === detail.id)) content = <ParcoursView key={detail.id} net={net} p={parcours.find(p => p.id === detail.id)!} now={now} pos={pos} pois={pois} onPoi={p => openPoi(p.i)} onBack={back} onPlace={openPlace} evenements={evenements} onEvenement={openEvenement} onGo={goLocation} onFrom={goFromLocation} />
     else if (detail?.kind === 'evenement' && evenements.some(e => e.id === detail.id)) content = <EvenementView key={detail.id} net={net} e={evenements.find(e => e.id === detail.id)!} now={now} pos={pos} onBack={back} onPlace={openPlace} onGo={goEvenement} pois={pois} onPoi={openPoi} />
     else if (detail?.kind === 'salle' && toutesSalles.some(x => x.cle === detail.cle)) content = <SalleView key={detail.cle} net={net} salle={toutesSalles.find(x => x.cle === detail.cle)!} now={now} pos={pos} onBack={back} onPlace={openPlace} onEvenement={openEvenement} onGo={goLocation} />

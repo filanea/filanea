@@ -179,7 +179,7 @@ export function ParcoursView({ net, p, pois, onPoi, now, pos, onBack, onPlace, e
   const nomDepart = `Départ : ${p.nom}`, nomArrivee = `Arrivée : ${p.nom}`
   return (
     <div class="sheet-body">
-      <Header title={p.nom} onBack={onBack} sub={<>{USAGE[p.usage]}{p.forme !== 'simple' ? ` · ${p.forme}` : ''}{auteur(p)}</>} />
+      <Header title={p.nom} onBack={onBack} icon="walk" sub={<>{USAGE[p.usage]}{p.forme !== 'simple' ? ` · ${p.forme}` : ''}{auteur(p)}</>} />
       {p.photos && p.photos.length > 0 && <Galerie p={p} />}
       <DistanceVous pos={pos} lon={p.coords[0][0]} lat={p.coords[0][1]} depart />
       {sansTrace ? <p class="notice"><Icon name="info" size={16} /> Le tracé de cette balade n’est pas publié : seul son point de départ est connu{p.lien ? ', le détail est sur le site de l’office de tourisme' : ''}.</p> : <>

@@ -2,11 +2,12 @@
 import { Fragment, type ComponentChildren } from 'preact'
 import { useEffect, useMemo, useState } from 'preact/hooks'
 import {
-  Network, Kind, KIND_LABEL, useMessages, estNouveau, stationLabel, departures, nearestPlaces, tripsOfRoute, referenceTrip, fmtHM, fmtDay, addDays, distance, inWindow, fmtDuration, routeKey, type Route, type Trip
+  Network, Kind, KIND_LABEL, type Departure, useMessages, estNouveau, stationLabel, departures, nearestPlaces, tripsOfRoute, referenceTrip, fmtHM, fmtDay, addDays, distance, inWindow, fmtDuration, routeKey, type Route, type Trip
 } from '../net'
 import { Bloc, BusWhen, Empty, Header, Icon, MairieMessages, MessageAccueil, Pill, ReportLink, RubriqueTete, TheoNotice, usePreview } from '../ui'
 import { busStatus, useBusRealtime } from '../busRealtime'
 import { TrainBoard } from '../trains'
+import { INTERFACE_B } from '../interface'
 import { plan, type Journey } from '../router'
 import { LOCATION_META, type SavedLocation } from '../store'
 import { lineScheme, schemeWorthShowing, shareLabel, type Scheme, type Variant } from '../lineScheme'
@@ -319,6 +320,28 @@ export function PlaceCard({ net, place, now, dist, onOpen, autreJour = false }: 
   )
 }
 
+/** Piste B, fiche arrêt : une ligne et sa direction, ses 3 prochains passages et le dernier départ du jour. */
+function LigneArret({ net, g, now, rt, dernier, onOpen }: {
+  net: Network; g: { route: number; headsign: string; items: Departure[]; booking: boolean }; now: Now
+  rt: ReturnType<typeof useBusRealtime>; dernier?: number; onOpen: () => void
+}) {
+  const h = usePreview(g.route)
+  const r = net.routes[g.route]
+  return (
+    <button class="arret-ligne" onClick={onOpen} {...h}>
+      <span class="arret-ligne-tete">
+        <Pill route={r} /><span class="dep-head">vers {g.headsign}</span>
+        {g.booking && <span class="badge-tad">Sur réservation</span>}
+        <Icon name="back" size={18} />
+      </span>
+      <span class="arret-ligne-heures">
+        {g.items.map((x, k) => <span key={k} class={`heure${k === 0 ? ' prochaine' : ''}`}><BusWhen st={busStatus(rt, x)} abs={x.abs} now={now} theoretical={k === 0 || busStatus(rt, g.items[0]) != null} /></span>)}
+      </span>
+      <span class="arret-ligne-dernier">{dernier != null ? `Dernier départ aujourd’hui : ${fmtHM(dernier)}` : 'Plus de départ aujourd’hui'}</span>
+    </button>
+  )
+}
+
 export function PlaceView({ net, id, now, pos, fav, toggleFav, onBack, onRoute, onGo, onFrom }: {
   net: Network; id: number; now: Now; pos: Pos; fav: Favorites; toggleFav: (k: 'places', key: string) => void
   onBack: () => void; onRoute: (i: number, from?: number, dir?: number) => void; onGo: (i: number) => void; onFrom: (i: number) => void
@@ -337,6 +360,70 @@ export function PlaceView({ net, id, now, pos, fav, toggleFav, onBack, onRoute, 
   const lines = allLines ? busLines : busLines.slice(0, LINES_MAX)
   let lastDay = -1
   const msgs = useMessages().filter(m => m.arrets.includes(p.name))
+  // piste B : départs par ligne et direction (les 3 prochains), avec le dernier départ de la journée (horaires du GTFS)
+  const [toutes, setToutes] = useState(false)
+  const groupes = useMemo(() => {
+    if (!INTERFACE_B) return []
+    const g = new Map<string, { route: number; dir: number; headsign: string; items: Departure[]; booking: boolean }>()
+    for (const x of deps) {
+      const k = `${x.trip.route}|${x.trip.headsign}`
+      const v = g.get(k) ?? { route: x.trip.route, dir: x.trip.dir, headsign: x.trip.headsign, items: [], booking: x.trip.booking }
+      if (v.items.length < 3) v.items.push(x)
+      g.set(k, v)
+    }
+    return [...g.values()]
+  }, [deps])
+  const derniers = useMemo(() => {
+    const m = new Map<string, number>()
+    if (INTERFACE_B) for (const x of departures(net, p.stops, now, { limit: 5000, horizonDays: 0 })) {
+      if (x.date !== now.date) continue
+      const k = `${x.trip.route}|${x.trip.headsign}`
+      m.set(k, Math.max(m.get(k) ?? 0, x.abs))
+    }
+    return m
+  }, [net, id, now.sec, now.date])
+  if (INTERFACE_B) {
+    const MAX = 6
+    const noms = busLines.map(r => net.routes[r].short)
+    const lignes = noms.length === 0 ? '' : noms.length > 4 ? `${noms.length} lignes`
+      : `${noms.length > 1 ? 'Lignes' : 'Ligne'} ${noms.length > 1 ? `${noms.slice(0, -1).join(', ')} et ${noms[noms.length - 1]}` : noms[0]}`
+    // distance : seulement depuis une vraie position (sinon « à 0 m » du point de départ simulé)
+    const loin = !pos.simulated && d < 20000 ? `à ${d < 1000 ? `${Math.round(d / 10) * 10} m` : `${(d / 1000).toFixed(1).replace('.', ',')} km`}` : ''
+    const sansDepart = busLines.filter(r => !groupes.some(g => g.route === r))
+    return (
+      <div class="sheet-body">
+        <Header title={p.name} onBack={onBack} icon="bus" sub={[lignes, loin].filter(Boolean).join(' · ')} />
+        <MairieMessages messages={msgs} />
+        {groupes.length === 0 && <Empty icon="clock" title="Aucun départ dans les 48 prochaines heures" />}
+        <ul class="arret-lignes" aria-label="Prochains départs par ligne">
+          {(toutes ? groupes : groupes.slice(0, MAX)).map(g => (
+            <li key={`${g.route}|${g.headsign}`}>
+              <LigneArret net={net} g={g} now={now} rt={rt} dernier={derniers.get(`${g.route}|${g.headsign}`)} onOpen={() => onRoute(g.route, id, g.dir)} />
+            </li>
+          ))}
+        </ul>
+        {groupes.length > MAX && <button class="btn ghost block" onClick={() => setToutes(!toutes)} aria-expanded={toutes}>{toutes ? 'Moins de lignes' : `Toutes les lignes et directions (${groupes.length})`}</button>}
+        <div class="actions fiche-actions">
+          <button class="btn primary" onClick={() => onGo(id)}><Icon name="route" size={18} /> Y aller</button>
+          <button class="btn" onClick={() => onFrom(id)}>Itinéraire d'ici</button>
+          <button class={`btn favori${isFav ? ' on' : ''}`} onClick={() => toggleFav('places', p.name)} aria-pressed={isFav}><Icon name="star" size={18} filled={isFav} /> Favori</button>
+        </div>
+        {sansDepart.length > 0 && (
+          <section aria-labelledby="sans-depart">
+            <h3 class="section-title" id="sans-depart">Sans départ d'ici 48 h</h3>
+            <div class="pills-wrap">{sansDepart.map(r => <PillButton key={r} route={r} net={net} onRoute={rr => onRoute(rr, id)} label={`Ligne ${net.routes[r].short}, ${net.routes[r].long}`} />)}</div>
+          </section>
+        )}
+        {terLines.length > 0 && <ul class="ter-list">{terLines.map(r => <li key={r}><TerRow r={net.routes[r]} onRoute={rr => onRoute(rr, id)} /></li>)}</ul>}
+        {p.stations.map(([si, m]) => <TrainBoard key={si} net={net} station={si} now={now} walkMeters={m} />)}
+        {deps.some(x => x.trip.booking) && <p class="notice">Les courses « Sur réservation » (TAD) ne circulent que si elles ont été réservées la veille avant 15 h.</p>}
+        <p class="small muted">Accessibilité de l'arrêt : non renseignée par le réseau.</p>
+        <ReportLink email={net.tenant.links.email} subject={`Signalement — arrêt ${p.name}`}
+          context={`Arrêt : ${p.name} (${p.lat.toFixed(5)}, ${p.lon.toFixed(5)})\nLignes : ${p.routes.map(r => net.routes[r].kind === 'train' ? `TER ${net.routes[r].long}` : net.routes[r].short).join(', ')}`} />
+        <TheoNotice net={net} live />
+      </div>
+    )
+  }
   return (
     <div class="sheet-body">
       <Header title={p.name} onBack={onBack}
@@ -398,7 +485,7 @@ export function PlaceView({ net, id, now, pos, fav, toggleFav, onBack, onRoute, 
   )
 }
 
-export function RouteView({ net, id, now, fav, toggleFav, onBack, onPlace, fromPlace, fromDir, onTrip }: {
+export function RouteView({ net, id, now, fav, toggleFav, onBack, onPlace, fromPlace, fromDir, onTrip, onCarte }: {
   net: Network; id: number; now: Now; fav: Favorites; toggleFav: (k: 'routes', key: string) => void; onBack: () => void; onPlace: (i: number) => void
   /** Course affichée (son parcours est tracé seul sur la carte : une ligne a souvent plusieurs variantes). */
   onTrip?: (t: { trip: Trip; date: string } | null) => void
@@ -406,6 +493,8 @@ export function RouteView({ net, id, now, fav, toggleFav, onBack, onPlace, fromP
   fromPlace?: number
   /** Sens du départ choisi (depuis une fiche arrêt). */
   fromDir?: number
+  /** piste B : réduit le panneau pour montrer le tracé de la ligne sur la carte */
+  onCarte?: () => void
 }) {
   const r = net.routes[id]
   const placeOf = (s: number) => net.stops[s].place
@@ -439,26 +528,8 @@ export function RouteView({ net, id, now, fav, toggleFav, onBack, onPlace, fromP
   const dirLabel = (d: number) => { const t = referenceTrip(net, id, d); return t ? `vers ${t.headsign}` : '' }
   const msgs = useMessages().filter(m => m.lignes.includes(r.short))
   const scheme = useMemo(() => lineScheme(net, id), [net, id])
-
-  return (
-    <div class="sheet-body">
-      <Header title={<span class="route-title"><Pill route={r} /> {r.long}</span>} onBack={onBack}
-        sub={`${KIND_LABEL[r.kind]} · ${r.agency}`}
-        right={<button class={`icon-btn${isFav ? ' active' : ''}`} onClick={() => toggleFav('routes', key)} aria-pressed={isFav} aria-label={isFav ? 'Retirer des favoris' : 'Ajouter aux favoris'}><Icon name="star" filled={isFav} /></button>} />
-      <MairieMessages messages={msgs} />
-      {booking && (
-        <div class="callout tad">
-          <strong>Transport à la demande</strong>
-          <p>Réservation la veille avant {booking.deadline_day_before.replace(':', ' h ')} · confirmation {booking.confirm_window} · {booking.fare}.</p>
-          <a class="btn" href={`tel:${booking.phone.replace(/\s/g, '')}`}><Icon name="phone" size={16} /> {booking.phone}</a>
-        </div>
-      )}
-      {r.kind === 'scolaire' && <p class="notice warn">Ligne scolaire : elle circule les jours d'école. L'accès des voyageurs non scolaires dépend du règlement du réseau{net.tenant.links.website ? <> (<a href={net.tenant.links.website} target="_blank" rel="noopener">site officiel</a>)</> : ''}.</p>}
-      <div class="segmented" role="group" aria-label="Sens">
-        <button aria-pressed={dir === 0} class={dir === 0 ? 'on' : ''} onClick={() => { setDir(0); setSel(null); setAtPlace(null) }}>{dirLabel(0) || 'Sens 1'}</button>
-        {hasDir1 && <button aria-pressed={dir === 1} class={dir === 1 ? 'on' : ''} onClick={() => { setDir(1); setSel(null); setAtPlace(null) }}>{dirLabel(1)}</button>}
-      </div>
-      {schemeWorthShowing(scheme) && <LineSchemeView net={net} s={scheme} color={r.color} onPlace={onPlace} />}
+  // arrêt, jour et heure de passage (grille horaire)
+  const horaires = <>
       <label class="field">
         <span>À l'arrêt</span>
         <select value={at} onChange={e => { setAtPlace(+(e.target as HTMLSelectElement).value); setSel(null) }}>
@@ -481,6 +552,89 @@ export function RouteView({ net, id, now, fav, toggleFav, onBack, onPlace, fromP
           </button>
         ))}
       </div>
+  </>
+  const [toutesHeures, setToutesHeures] = useState(false)
+  const [toutArrets, setToutArrets] = useState(false)
+  useEffect(() => setToutArrets(false), [dir, at])
+
+  if (INTERFACE_B) {
+    const n = trip?.stops.length ?? 0
+    const k0 = row?.k ?? 0
+    const debut = toutArrets ? 0 : Math.max(0, k0 - 2), fin = toutArrets ? n : Math.min(n, k0 + 4)
+    const nbArrets = ref ? new Set(ref.stops.map(placeOf)).size : 0
+    const terminus = trip && n ? net.places[placeOf(trip.stops[n - 1])].name : ''
+    return (
+      <div class="sheet-body">
+        <Header title={`Ligne ${r.short}`} onBack={onBack} icon={r.kind === 'train' ? 'train' : 'bus'} couleur={{ fond: r.color, texte: r.text }}
+          sub={`${r.long}${nbArrets ? ` · ${nbArrets} arrêts` : ''}`}
+          right={<button class={`icon-btn${isFav ? ' active' : ''}`} onClick={() => toggleFav('routes', key)} aria-pressed={isFav} aria-label={isFav ? 'Retirer des favoris' : 'Ajouter aux favoris'}><Icon name="star" filled={isFav} /></button>} />
+        <MairieMessages messages={msgs} />
+        {booking && (
+          <div class="callout tad">
+            <strong>Transport à la demande</strong>
+            <p>Réservation la veille avant {booking.deadline_day_before.replace(':', ' h ')} · confirmation {booking.confirm_window} · {booking.fare}.</p>
+            <a class="btn" href={`tel:${booking.phone.replace(/\s/g, '')}`}><Icon name="phone" size={16} /> {booking.phone}</a>
+          </div>
+        )}
+        {r.kind === 'scolaire' && <p class="notice warn">Ligne scolaire : elle circule les jours d'école. L'accès des voyageurs non scolaires dépend du règlement du réseau{net.tenant.links.website ? <> (<a href={net.tenant.links.website} target="_blank" rel="noopener">site officiel</a>)</> : ''}.</p>}
+        <div class="sens" role="group" aria-label="Sens">
+          <button aria-pressed={dir === 0} class={dir === 0 ? 'on' : ''} onClick={() => { setDir(0); setSel(null); setAtPlace(null) }}>{dirLabel(0) || 'Sens 1'}</button>
+          {hasDir1 && <button aria-pressed={dir === 1} class={dir === 1 ? 'on' : ''} onClick={() => { setDir(1); setSel(null); setAtPlace(null) }}>{dirLabel(1)}</button>}
+        </div>
+        {row
+          ? <p class="ligne-depart">Départ de <strong>{net.places[at]?.name}</strong> à {fmtHM(row.time)}{date !== now.date ? ` (${fmtDay(date, now.date)})` : ''} · horaires théoriques</p>
+          : <Empty icon="calendar" title={`Pas de passage à ${net.places[at]?.name ?? 'cet arrêt'} ce jour-là`} />}
+        {trip && row && <>
+          {debut > 0 && <button class="link ligne-plus" onClick={() => setToutArrets(true)}>{debut} arrêt{debut > 1 ? 's' : ''} avant, depuis {net.places[placeOf(trip.stops[0])].name}</button>}
+          <ol class={`timeline ligne-fil${debut > 0 ? ' suite-avant' : ''}${fin < n ? ' suite-apres' : ''}`} style={{ '--route': r.color } as any}>
+            {trip.stops.slice(debut, fin).map((st, j) => {
+              const k = debut + j
+              return (
+                <li key={k} class={k === row.k ? 'here' : k < row.k ? 'before' : ''} aria-current={k === row.k ? 'location' : undefined}>
+                  <span class="tl-time">{fmtHM(trip.dep[k])}</span>
+                  <span class="tl-dot" />
+                  <button class="link tl-name" onClick={() => onPlace(placeOf(st))}>{net.places[placeOf(st)].name}</button>
+                  {k === row.k && <span class="votre-arret">{at === fromPlace ? 'votre arrêt' : 'arrêt choisi'}</span>}
+                </li>
+              )
+            })}
+          </ol>
+          {fin < n && <button class="link ligne-plus" onClick={() => setToutArrets(true)}>… {n - fin} arrêt{n - fin > 1 ? 's' : ''} jusqu'à {terminus}, {fmtHM(trip.arr[n - 1])}</button>}
+          {toutArrets && (debut > 0 || fin < n || k0 > 2 || n - k0 > 4) && <button class="link ligne-plus" onClick={() => setToutArrets(false)}>Réduire le parcours</button>}
+        </>}
+        <div class="actions fiche-actions">
+          <button class="btn" aria-expanded={toutesHeures} aria-controls="ligne-horaires" onClick={() => setToutesHeures(v => !v)}>Tous les départs du jour</button>
+          {onCarte && <button class="btn" onClick={onCarte}>Tracé sur la carte</button>}
+        </div>
+        <div id="ligne-horaires" class="ligne-horaires" hidden={!toutesHeures}>{horaires}</div>
+        {schemeWorthShowing(scheme) && <LineSchemeView net={net} s={scheme} color={r.color} onPlace={onPlace} />}
+        <ReportLink email={net.tenant.links.email} subject={`Signalement — ligne ${r.short}`}
+          context={`Ligne : ${r.short} — ${r.long}\nSens : ${dirLabel(dir)}\nArrêt consulté : ${net.places[at]?.name ?? '—'}\nDate : ${date}`} />
+        <TheoNotice net={net} />
+      </div>
+    )
+  }
+
+  return (
+    <div class="sheet-body">
+      <Header title={<span class="route-title"><Pill route={r} /> {r.long}</span>} onBack={onBack}
+        sub={`${KIND_LABEL[r.kind]} · ${r.agency}`}
+        right={<button class={`icon-btn${isFav ? ' active' : ''}`} onClick={() => toggleFav('routes', key)} aria-pressed={isFav} aria-label={isFav ? 'Retirer des favoris' : 'Ajouter aux favoris'}><Icon name="star" filled={isFav} /></button>} />
+      <MairieMessages messages={msgs} />
+      {booking && (
+        <div class="callout tad">
+          <strong>Transport à la demande</strong>
+          <p>Réservation la veille avant {booking.deadline_day_before.replace(':', ' h ')} · confirmation {booking.confirm_window} · {booking.fare}.</p>
+          <a class="btn" href={`tel:${booking.phone.replace(/\s/g, '')}`}><Icon name="phone" size={16} /> {booking.phone}</a>
+        </div>
+      )}
+      {r.kind === 'scolaire' && <p class="notice warn">Ligne scolaire : elle circule les jours d'école. L'accès des voyageurs non scolaires dépend du règlement du réseau{net.tenant.links.website ? <> (<a href={net.tenant.links.website} target="_blank" rel="noopener">site officiel</a>)</> : ''}.</p>}
+      <div class="segmented" role="group" aria-label="Sens">
+        <button aria-pressed={dir === 0} class={dir === 0 ? 'on' : ''} onClick={() => { setDir(0); setSel(null); setAtPlace(null) }}>{dirLabel(0) || 'Sens 1'}</button>
+        {hasDir1 && <button aria-pressed={dir === 1} class={dir === 1 ? 'on' : ''} onClick={() => { setDir(1); setSel(null); setAtPlace(null) }}>{dirLabel(1)}</button>}
+      </div>
+      {schemeWorthShowing(scheme) && <LineSchemeView net={net} s={scheme} color={r.color} onPlace={onPlace} />}
+      {horaires}
       {trip && (
         <>
           <h3 class="section-title">Parcours {row ? `· passage à ${fmtHM(row.time)}` : ''}</h3>

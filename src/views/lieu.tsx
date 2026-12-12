@@ -34,7 +34,7 @@ export function LieuView({ net, poi, pois, evenements, parcours, now, pos, onBac
   const etat = poi.hours ? etatOuverture(poi.hours, now.date, now.sec) : null
   return (
     <div class="sheet-body lieu">
-      <Header title={poi.name} onBack={onBack} sub={<>{poi.type}{poi.commune ? ` · ${poi.commune}` : ''}</>} />
+      <Header title={poi.name} onBack={onBack} icon="pin" sub={<>{poi.type}{poi.commune ? ` · ${poi.commune}` : ''}</>} />
       {poi.photo && <figure class="lieu-photo"><img src={poi.photo} alt={`Photo : ${poi.name}`} loading="lazy" />{poi.photoCredit && <figcaption>Photo : {poi.photoCredit}</figcaption>}</figure>}
       <div class="lieu-tete">
         <PoiBadge cat={poi.cat} color={cat?.color} size={40} />
