@@ -306,6 +306,11 @@ pre.m-code { background: var(--nuit); color: #e3e7fb; padding: var(--s-3); borde
 /* fiche d'un lieu : carte de placement, photo, alerte des corrections orphelines */
 .c-carte { height: clamp(15rem, 45cqi, 24rem); border-radius: 12px; overflow: hidden; border: 1px solid var(--line); margin: .4rem 0 .6rem; }
 .c-origine { width: 12px; height: 12px; border-radius: 50%; background: #9aa3b5; border: 2px solid #fff; box-shadow: 0 0 0 1px #9aa3b5; }
+.c-bout { width: 26px; height: 26px; border-radius: 50%; background: #c2410c; color: #fff; font-weight: 700; font-size: 13px; line-height: 22px; text-align: center; border: 2px solid #fff; box-shadow: 0 1px 3px rgb(0 0 0 / .35); }
+.m-troncon details { margin-top: 8px; }
+.m-troncon summary { cursor: pointer; padding-block: 11px; color: var(--brand); font-weight: 600; }
+.m-copie { display: flex; gap: 8px; flex-wrap: wrap; }
+.m-copie input { flex: 1 1 18em; min-width: 0; font-family: ui-monospace, monospace; font-size: .85rem; }
 .c-pos-actions { align-self: end; margin-bottom: var(--s-3); }
 .c-photo-vue { display: flex; align-items: flex-end; gap: var(--s-3); flex-wrap: wrap; }
 .c-photo-vue img { width: min(100%, 17rem); aspect-ratio: 3 / 2; border-radius: 12px; object-fit: cover; box-shadow: var(--shadow); }

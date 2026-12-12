@@ -370,6 +370,10 @@ def publier(territoire):
                      ical([e for e in tous_evts if e["commune"] == s_], f"Agenda {'d’' if nom[:1].lower() in 'aeiouyhéèêâîô' else 'de '}{nom}", ORIGIN, territoire, s_))
     ecrire_json(os.path.join(CONTENUS_DIR, territoire, "messages.json"), {"version": 1, "generated_at": gen, "messages": msgs})
     ecrire_json(os.path.join(CONTENUS_DIR, territoire, "travaux.json"), {"version": 1, "generated_at": gen, "travaux": travaux})
+    # un flux Waze par espace : ses travaux et ceux qu'il partage avec une autre commune (« aussi »)
+    for s_ in slugs:
+        ecrire_json(os.path.join(CONTENUS_DIR, territoire, f"waze-{s_}.json"),
+                    flux_waze([x for x in travaux if x["commune"] == s_ or s_ in {a["commune"] for a in x.get("aussi", [])}]))
     # corrections des lieux OpenStreetMap (ODbL, ADR-032) : seuls les champs changés, réappliqués à chaque mise à jour par la clé du lieu
     for x in corrections:
         x["commune_nom"] = noms.get(x["commune"], x["commune"])
@@ -950,8 +954,59 @@ def valider_travaux(d, ctx):
     if dt.date.fromisoformat(fin) > today() + dt.timedelta(days=366):
         raise Refus(400, "date de fin trop lointaine : un an au plus (les travaux peuvent être prolongés ensuite)")
     lat, lon = position(d, ctx, "indiquez où ont lieu les travaux")
+    # tronçon facultatif, tracé le long de la route : dessiné sur la carte et envoyé à Waze (pas pour un passage piéton)
+    troncon = d.get("troncon")
+    if troncon and gene != "pietons":
+        if not isinstance(troncon, list) or not 2 <= len(troncon) <= 2000:
+            raise Refus(400, "tronçon invalide")
+        troncon = simplifier([point(x, ctx) for x in troncon])
+        longueur = sum(metres(a, b) for a, b in zip(troncon, troncon[1:]))
+        if longueur < 30:
+            raise Refus(400, "tronçon trop court : 30 m au moins entre le début et la fin")
+        if longueur > 20000:
+            raise Refus(400, "tronçon trop long : 20 km au plus, découpez-le")
+        if not texte(d, "rue", 120, requis=False):
+            raise Refus(400, "indiquez le nom de la rue du tronçon")
+        troncon = {"troncon": troncon, "rue": texte(d, "rue", 120)}
     return {"titre": texte(d, "titre", 90), "texte": texte(d, "texte", 600, requis=False), "gene": gene, "gene_label": GENES[gene],
-            "debut": debut, "fin": fin, "lat": lat, "lon": lon, "adresse": texte(d, "adresse", 160, requis=False), "lien": lien(d, "lien")}
+            "debut": debut, "fin": fin, "lat": lat, "lon": lon, "adresse": texte(d, "adresse", 160, requis=False), "lien": lien(d, "lien"),
+            **(troncon if isinstance(troncon, dict) else {})}
+
+
+# Flux de Waze for Cities (format CIFS) : la mairie inscrite au programme donne cette adresse à Waze, qui la relit
+# toutes les quelques minutes ; ses travaux s'affichent alors aussi dans Waze et Google Maps. Seule une route barrée
+# ferme la route pour le calcul d'itinéraire ; les autres gênes préviennent les conducteurs.
+WAZE = {"barree": ("ROAD_CLOSED", "ROAD_CLOSED_CONSTRUCTION"), "alternee": ("HAZARD", "HAZARD_ON_ROAD_LANE_CLOSED"),
+        "genee": ("HAZARD", "HAZARD_ON_ROAD_CONSTRUCTION")}
+
+
+def heure_waze(jour, fin):
+    """Journée entière (la mairie saisit des jours, pas des heures), à l'heure de Paris : 2026-12-12T00:00:00+01:00."""
+    return dt.datetime.combine(dt.date.fromisoformat(jour), dt.time(23, 59, 59) if fin else dt.time(0, 0), PARIS).isoformat()
+
+
+def densifier(c, pas=50):
+    """Un point tous les 50 m au plus : Waze recale mieux un tracé à plusieurs points par portion de rue."""
+    out = [c[0]]
+    for a, b in zip(c, c[1:]):
+        n = int(metres(a, b) // pas)
+        out += [[a[0] + (b[0] - a[0]) * k / (n + 1), a[1] + (b[1] - a[1]) * k / (n + 1)] for k in range(1, n + 1)] + [b]
+    return out
+
+
+def flux_waze(travaux):
+    incidents = []
+    for x in travaux:
+        if not x.get("troncon") or x.get("gene") not in WAZE:
+            continue
+        titre = x["titre"]
+        incidents.append({"id": f"filanea-{x['id']}", "type": WAZE[x["gene"]][0], "subtype": WAZE[x["gene"]][1],
+                          "polyline": " ".join(f"{lat:.6f} {lon:.6f}" for lon, lat in densifier(x["troncon"])),
+                          "street": x["rue"], "direction": "BOTH_DIRECTIONS",
+                          "starttime": heure_waze(x["debut"], False), "endtime": heure_waze(x["fin"], True),
+                          # moins de 40 caractères, conseille Waze
+                          "description": titre if len(titre) <= 40 else titre[:39].rstrip() + "…"})
+    return {"incidents": incidents}
 
 
 JOURS_OSM = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
@@ -1010,7 +1065,10 @@ def marche_en_lieu(x):
 
 # Calcul des chemins : moteurs OSRM à nous par territoire (variable CHEMINS, JSON : {"paysdegex": {"pied": "http://…:5000",
 # "velo": "…"}}, voir compose.yml) ; à défaut, serveurs publics de démonstration de FOSSGIS (usage limité, sans garantie).
-ROUTAGE_PUBLIC = {"pied": "https://routing.openstreetmap.de/routed-foot", "velo": "https://routing.openstreetmap.de/routed-bike"}
+ROUTAGE_PUBLIC = {"pied": "https://routing.openstreetmap.de/routed-foot", "velo": "https://routing.openstreetmap.de/routed-bike",
+                  # tronçons de travaux (flux Waze) : le tracé suit les routes ouvertes aux voitures
+                  "voiture": "https://routing.openstreetmap.de/routed-car"}
+OSRM_PROFILS = {"pied": "foot", "velo": "bike", "voiture": "driving"}
 try:
     CHEMINS = json.loads(os.environ.get("CHEMINS") or "{}")
 except ValueError:
@@ -1184,28 +1242,48 @@ def profil_altitude(coords):
     return {"profil": [[round(d), round(v, 1)] for (d, _, _), v in zip(points, z)], "montee": round(montee), "descente": round(descente)}
 
 
+def route_osrm(territoire, profil, a, b):
+    url = f"{moteur(territoire, profil).rstrip('/')}/route/v1/{OSRM_PROFILS[profil]}/{a[0]},{a[1]};{b[0]},{b[1]}?overview=full&geometries=geojson&steps=true"
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "filanea-mairie"}), timeout=10) as rep:
+        return json.loads(rep.read(2_000_000))
+
+
 def suivre_chemins(d, ctx):
     """Tracé par les chemins entre deux points (moteur OSRM du territoire), avec les routes numérotées empruntées.
-    « Les deux » suit le profil vélo : un chemin praticable à vélo l'est presque toujours à pied, l'inverse non (sentiers)."""
-    profil = "pied" if d.get("usage") == "pied" else "velo"
+    « Les deux » suit le profil vélo : un chemin praticable à vélo l'est presque toujours à pied, l'inverse non (sentiers).
+    « voiture » : tronçon de travaux, avec le nom des rues suivies (Waze veut une seule rue par tronçon)."""
+    profil = d.get("usage") if d.get("usage") in ("pied", "voiture") else "velo"
     a, b = point(d.get("a"), ctx), point(d.get("b"), ctx)
-    url = f"{moteur(ctx.get('territoire'), profil).rstrip('/')}/route/v1/{'foot' if profil == 'pied' else 'bike'}/{a[0]},{a[1]};{b[0]},{b[1]}?overview=full&geometries=geojson&steps=true"
+    if profil == "voiture" and metres(a, b) < 30:
+        raise Refus(422, "début et fin trop proches, 30 m au moins : précisez les numéros, ou pointez sur la carte")
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "filanea-mairie"}), timeout=10) as rep:
-            doc = json.loads(rep.read(2_000_000))
+        doc, inverse = route_osrm(ctx.get("territoire"), profil, a, b), False
+        # sens unique : de a vers b, le moteur peut faire le tour du quartier ; le tronçon se lit alors de b vers a
+        if profil == "voiture" and doc["routes"][0]["distance"] > 2 * metres(a, b) + 150:
+            inv = route_osrm(ctx.get("territoire"), profil, b, a)
+            if inv["routes"][0]["distance"] < doc["routes"][0]["distance"]:
+                doc, inverse = inv, True
         route = doc["routes"][0]
         coords = [[round(x, 6), round(y, 6)] for x, y in route["geometry"]["coordinates"]]
-        refs = {}
+        refs, noms = {}, {}
         for s in route["legs"][0]["steps"]:
             for ref in (s.get("ref") or "").split(";"):
                 if re.match(r"^[DNA] ?\d", ref.strip()):
                     refs[ref.strip()] = refs.get(ref.strip(), 0) + s["distance"]
+            if s.get("name"):
+                noms[s["name"]] = noms.get(s["name"], 0) + s["distance"]
         ecarts = [w["distance"] for w in doc["waypoints"]]
     except (OSError, ValueError, KeyError, IndexError, TypeError) as e:
         log("suivi des chemins impossible", repr(e))
         raise Refus(502, "calcul du chemin indisponible")
     if max(ecarts) > 80 or len(coords) < 2:
-        raise Refus(422, "aucun chemin connu à cet endroit")
+        raise Refus(422, "aucune route connue à cet endroit" if profil == "voiture" else "aucun chemin connu à cet endroit")
+    if profil == "voiture":
+        if route["distance"] > 2 * metres(a, b) + 150:
+            raise Refus(422, "le tracé fait un détour : placez le début et la fin sur la même rue, ou découpez le tronçon")
+        coords = simplifier(coords[::-1] if inverse else coords)
+        return {"coords": coords, "metres": round(route["distance"]),
+                "rues": [{"nom": n, "metres": round(m)} for n, m in sorted(noms.items(), key=lambda x: -x[1]) if m >= 20]}
     # simplifié dès maintenant (comme à l'enregistrement) : un long parcours tient dans la limite d'envoi de 64 Ko
     return {"coords": simplifier(coords), "routes": [f"{k} ({round(m / 10) * 10:.0f} m)" for k, m in refs.items() if m >= 30]}
 

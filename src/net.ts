@@ -399,6 +399,8 @@ export function useIdentite(nomCommune: string | undefined): IdentiteCommune | n
 /** Travaux publiés par les mairies (contenus/<territoire>/travaux.json) : gêne, période et emplacement. */
 export interface Travaux { id: string; commune: string; commune_nom?: string; agglo?: boolean; titre: string; texte: string; gene: 'barree' | 'alternee' | 'genee' | 'pietons'; gene_label: string
   debut: string; fin: string; lat: number; lon: number; adresse: string; lien: string
+  /** tronçon tracé par la mairie le long de la route ([lon, lat]), et sa rue : dessiné sur la carte, envoyé à Waze */
+  troncon?: [number, number][]; rue?: string
   /** travaux repris d'une source publique (data/<territoire>/travaux.json) : « DiaLog », « Bison Futé » ; absente pour ceux des mairies */
   source?: string; source_detail?: string }
 const lireTravaux = (url: string): Promise<Travaux[]> => fetch(url, { cache: 'no-cache' })

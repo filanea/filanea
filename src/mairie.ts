@@ -27,7 +27,7 @@ type Correction = { nom?: string; cat?: string; lat?: number; lon?: number; hora
 type Osm = { cle: string; nom: string; cat: string; type: string; lat: number; lon: number; horaires: string; tel: string; web: string; details?: string[]; masque: boolean; correction?: Correction | null
   /** correction à proposer à OpenStreetMap : texte de la note ; dernière note envoyée (état OSM : open, closed, hidden) */
   note_texte?: string; note?: { note: number; envoye: string; statut: string; ferme: string; a_jour: boolean } }
-type Travaux = { id?: string; doublon?: string; titre: string; texte: string; gene: string; gene_label?: string; debut: string; fin: string; lat: number; lon: number; adresse: string; lien: string; modifie?: string }
+type Travaux = { id?: string; doublon?: string; titre: string; texte: string; gene: string; gene_label?: string; debut: string; fin: string; lat: number; lon: number; adresse: string; lien: string; modifie?: string; troncon?: [number, number][]; rue?: string }
 /** couche libre de la commune (composteurs, boîtes à livres…) : ses points sont des lieux de la mairie, de catégorie « couche-<id> » */
 type CoucheLibre = { id?: string; nom: string; picto: string; couleur: string; pratique: boolean; modifie?: string }
 type Marche = { id?: string; doublon?: string; nom: string; jours: number[]; heure_debut: string; heure_fin: string; mois_debut: number | null; mois_fin: number | null; lat: number; lon: number; adresse: string; produits: string; modifie?: string }
@@ -922,7 +922,7 @@ async function vueCouches(vue: HTMLElement, ouvrir?: OuvrirCouches) {
     api<{ couches: CoucheLibre[] }>(`/communes/${commune.slug}/couches`), api<{ ajouts: Lieu[] }>(`/communes/${commune.slug}/lieux`)])
   const points = (c: CoucheLibre) => ajouts.filter(l => l.cat === `couche-${c.id}`).sort((a, b) => a.nom.localeCompare(b.nom, 'fr'))
   const actifs = travaux.filter(t => t.fin >= auj())
-  const itemT = (t: Travaux) => `<li class="m-item"><div class="t"><span>${t.debut <= auj() ? '<span class="m-badge ok">En cours</span>' : '<span class="m-badge">À venir</span>'}<span class="m-badge">${esc(t.gene_label ?? t.gene)}</span></span>
+  const itemT = (t: Travaux) => `<li class="m-item"><div class="t"><span>${t.debut <= auj() ? '<span class="m-badge ok">En cours</span>' : '<span class="m-badge">À venir</span>'}<span class="m-badge">${esc(t.gene_label ?? t.gene)}</span>${t.troncon && t.gene !== 'pietons' ? '<span class="m-badge">Tronçon tracé</span>' : ''}</span>
       <strong>${esc(t.titre)}</strong><span class="m-small m-muted">${esc(quandTravaux(t))}${t.adresse ? ' · ' + esc(t.adresse) : ''}</span>${doublon(t.doublon)}</div>
       <div class="m-actions"><button class="m-btn small" data-edit-t="${t.id}">Modifier<span class="m-sr"> « ${esc(t.titre)} »</span></button><button class="m-btn small danger" data-del-t="${t.id}">Supprimer<span class="m-sr"> « ${esc(t.titre)} »</span></button></div></li>`
   const itemM = (m: Marche) => `<li class="m-item"><div class="t"><strong>${esc(m.nom)}</strong><span class="m-small m-muted">${esc(quandMarche(m))}${m.adresse ? ' · ' + esc(m.adresse) : ''}</span>${doublon(m.doublon)}</div>
@@ -948,11 +948,25 @@ async function vueCouches(vue: HTMLElement, ouvrir?: OuvrirCouches) {
     <h2>Travaux <span class="m-count">${actifs.length}</span></h2>
     ${actifs.length ? `<ul class="m-list m-card">${actifs.map(itemT).join('')}</ul>` : vide('chantier', 'Aucuns travaux en cours ni à venir. Une route barrée, une circulation alternée ? Signalez-les : ils s’afficheront sur la carte jusqu’à leur dernier jour.')}
     <div id="m-imports-travaux"></div>
+    <section class="m-card" aria-labelledby="t-waze">
+      <h2 id="t-waze">Vos travaux dans Waze et Google Maps</h2>
+      <p>Les travaux dont vous tracez le tronçon peuvent aussi s’afficher dans Waze et Google Maps : les conducteurs sont prévenus, et une route barrée y est évitée. ${(n => n ? `${n} ${n > 1 ? 'travaux sont prêts' : 'chantier est prêt'} à partir.` : 'Aucun pour l’instant : tracez le tronçon en signalant des travaux.')(actifs.filter(t => t.troncon && t.gene !== 'pietons').length)}</p>
+      <ol>
+        <li>Inscrivez la mairie au programme gratuit <a href="https://www.waze.com/partners/wazeforcities" target="_blank" rel="noopener">Waze for Cities<span class="m-sr"> (nouvel onglet)</span></a>, avec une adresse e-mail de la mairie.</li>
+        <li>Dans l’espace partenaire de Waze, ajoutez un flux de fermetures de routes et collez cette adresse :</li>
+      </ol>
+      <div class="m-copie"><input type="text" id="waze-url" readonly aria-label="Adresse du flux pour Waze" value="${esc(`${location.origin}/contenus/${ctx.territoire}/waze-${commune.slug}.json`)}" /><button class="m-btn small" type="button" id="b-waze">Copier l’adresse</button></div>
+      <p class="m-small m-muted">Waze vérifie le flux, puis le relit toutes les quelques minutes. Les travaux sans tronçon et les passages piétons fermés n’y figurent pas ; les travaux terminés en sortent seuls.</p>
+    </section>
     <h2>Marchés <span class="m-count">${marches.length}</span></h2>
     ${marches.length ? `<ul class="m-list m-card">${marches.map(itemM).join('')}</ul>` : vide('pin', 'Aucun marché pour l’instant. Indiquez ses jours et ses heures : la carte dira aux habitants s’il se tient en ce moment.')}
     <h2>Vos couches <span class="m-count">${couches.length}</span></h2>
     ${couches.length ? couches.map(itemC).join('') : vide('pin', 'Composteurs partagés, boîtes à livres, bancs, fontaines… Ce que la carte ne connaît pas, regroupez-le dans une couche : chaque point aura sa fiche et l’itinéraire pour s’y rendre.')}`
   if (!estAgglo()) sectionImports($('#m-imports-travaux', vue), 'travaux')
+  $('#b-waze', vue).onclick = async () => {
+    const champ = $<HTMLInputElement>('#waze-url', vue)
+    try { await navigator.clipboard.writeText(champ.value); statut('Adresse du flux pour Waze copiée.') } catch { champ.select(); statut('Copie impossible : l’adresse est sélectionnée, copiez-la à la main.') }
+  }
   const fermer = () => { fermerTiroir(); vueCouches(vue) }
   $('#b-travaux', vue).onclick = () => ouvrirDepuis('#b-travaux', () => vueCouches(vue, { type: 'travaux' }))
   $('#b-vers-lieux', vue).onclick = () => { $<HTMLButtonElement>('#tab-lieux').click(); $<HTMLButtonElement>('#tab-lieux').focus() }
@@ -1057,7 +1071,11 @@ async function brancherPosition(vue: HTMLElement, f: HTMLFormElement, initiale: 
   }
   const zone = $('#c-carte', vue)
   const bouge = (lon: number, lat: number) => { pos = [lon, lat]; texte.textContent = 'Position choisie.' }
-  import('./mairieCarte').then(({ pointCarte }) => { if (zone.isConnected) carteLieu = pointCarte(zone, depart!, null, bouge) })
+  // attendue : le formulaire des travaux y dessine aussitôt le tronçon déjà enregistré
+  try {
+    const { pointCarte } = await import('./mairieCarte')
+    if (zone.isConnected) carteLieu = pointCarte(zone, depart!, null, bouge)
+  } catch { texte.textContent = 'Carte indisponible : placez une adresse.' }
   $('#c-placer', vue).onclick = async () => {
     const q = (f.elements.namedItem('adresse') as HTMLInputElement).value.trim()
     if (!q) { texte.textContent = 'Saisissez d’abord une adresse.'; return }
@@ -1084,6 +1102,20 @@ async function formTravaux(vue: HTMLElement, panneau: HTMLElement, fermer: () =>
           <label class="m-field"><span>Dernier jour <small>(un an au plus)</small></span><input type="date" name="fin" required /></label>
         </div>
         ${blocPosition('Où ?')}
+        <fieldset class="m-troncon" id="t-troncon">
+          <legend>Tronçon de route <small>(facultatif)</small></legend>
+          <p class="m-small m-muted" id="t-aide">Tracé sur la carte des habitants et, si la mairie est inscrite à Waze for Cities, envoyé à Waze et Google Maps. Choisissez le début et la fin sur la même rue : le tracé suit la route.</p>
+          <div class="m-actions"><button class="m-btn small" type="button" id="b-t-carte" aria-describedby="t-aide">${ic('trace')}Pointer le début et la fin sur la carte</button><button class="m-btn small" type="button" id="b-t-effacer" hidden>Effacer le tronçon</button></div>
+          <details><summary>Ou tracer à partir de deux adresses</summary>
+            <div class="m-row">
+              <label class="m-field"><span>Début</span><input type="text" name="t_debut" maxlength="160" placeholder="Ex. : 2 rue de Genève" /></label>
+              <label class="m-field"><span>Fin</span><input type="text" name="t_fin" maxlength="160" placeholder="Ex. : 40 rue de Genève" /></label>
+            </div>
+            <div class="m-actions"><button class="m-btn small" type="button" id="b-t-adresses">Tracer</button></div>
+          </details>
+          <label class="m-field" id="t-rue" hidden><span>Nom de la rue <small>(Waze demande une seule rue par tronçon)</small></span><input type="text" name="rue" maxlength="120" /></label>
+          <p id="t-etat" class="m-geo" aria-live="polite"></p>
+        </fieldset>
         <label class="m-field"><span>Précisions <small>(facultatif, 600 caractères au plus)</small></span><textarea name="texte" maxlength="600" placeholder="Ex. : déviation par la rue des Écoles ; accès riverains maintenu ; feux de chantier de 8 h à 17 h."></textarea></label>
         <label class="m-field"><span>Lien <small>(facultatif, https://)</small></span><input type="url" name="lien" placeholder="https://…" /></label>
         <div class="m-actions"><button class="m-btn primary" type="submit">${ic('check')}Publier</button><button class="m-btn" type="button" id="b-annuler">Annuler</button></div>
@@ -1095,12 +1127,75 @@ async function formTravaux(vue: HTMLElement, panneau: HTMLElement, fermer: () =>
   else el('debut').value = auj()
   $('#b-annuler', vue).onclick = () => { if (quitterPanneau()) fermer() }
   const position = await brancherPosition(vue, f, e ? [e.lon, e.lat] : null)
+  // tronçon : deux bouts sur la même rue, tracé par le moteur de chemins en voiture (c'est ce tracé que lit Waze)
+  let troncon: [number, number][] | null = e?.troncon ?? null
+  let bouts: [number, number][] = troncon ? [troncon[0], troncon[troncon.length - 1]] : []
+  const tEtat = $('#t-etat', vue)
+  if (e?.rue) el('rue').value = e.rue
+  const afficherT = () => {
+    $('#t-rue', vue).hidden = !troncon
+    $('#b-t-effacer', vue).hidden = !troncon && !bouts.length
+    carteLieu?.troncon(troncon, bouts)
+  }
+  const longueur = (m: number) => m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1).replace('.', ',')} km`
+  const tracer = async () => {
+    tEtat.textContent = 'Calcul du tracé…'
+    try {
+      const r = await api<{ coords: [number, number][]; metres: number; rues: { nom: string; metres: number }[] }>(`/communes/${commune.slug}/trace`, { body: { usage: 'voiture', a: bouts[0], b: bouts[1] } })
+      troncon = r.coords
+      el('rue').value = r.rues[0]?.nom ?? ''
+      const autres = r.rues.slice(1).map(x => x.nom)
+      tEtat.textContent = `Tronçon de ${longueur(r.metres)}${r.rues[0] ? `, ${r.rues[0].nom}` : ''}.`
+        + (autres.length ? ` Il passe aussi par ${autres.join(', ')} : Waze demande une seule rue, découpez-le en plusieurs travaux si besoin.` : '')
+        + (r.rues[0] ? '' : ' Indiquez le nom de la rue.')
+    } catch (err) { troncon = null; tEtat.textContent = `Tracé impossible : ${(err as Error).message}.` }
+    afficherT()
+  }
+  const majGene = () => { $('#t-troncon', vue).hidden = (f.elements.namedItem('gene') as RadioNodeList).value === 'pietons' }
+  f.querySelectorAll<HTMLInputElement>('input[name="gene"]').forEach(r => (r.onchange = majGene))
+  majGene()
+  afficherT()
+  $('#b-t-carte', vue).onclick = () => {
+    if (!carteLieu) { tEtat.textContent = 'Carte indisponible : tracez à partir de deux adresses.'; return }
+    troncon = null; bouts = []; afficherT()
+    tEtat.textContent = 'Cliquez sur la carte au début du tronçon.'
+    $('#c-carte', vue).scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+    carteLieu.capter((lon, lat) => {
+      bouts.push([lon, lat]); afficherT()
+      if (bouts.length === 1) { tEtat.textContent = 'Cliquez maintenant à la fin du tronçon.'; return }
+      carteLieu?.capter(null); tracer()
+    })
+  }
+  let occupe = false // le service d'adresses peut mettre plusieurs secondes : un seul calcul à la fois
+  $('#b-t-adresses', vue).onclick = async () => {
+    const qa = el('t_debut').value.trim(), qb = el('t_fin').value.trim()
+    if (!qa || !qb) { tEtat.textContent = 'Saisissez l’adresse du début et celle de la fin.'; el(qa ? 't_fin' : 't_debut').focus(); return }
+    if (occupe) return
+    occupe = true
+    tEtat.textContent = 'Recherche des adresses…'
+    try {
+      const [[a], [b]] = await Promise.all([chercherAdresses(qa, 1), chercherAdresses(qb, 1)])
+      if (!a || !b) { tEtat.textContent = `Adresse ${a ? 'de la fin' : 'du début'} introuvable à ${ctx.nom} : pointez plutôt sur la carte.`; return }
+      carteLieu?.capter(null)
+      bouts = [a.geometry.coordinates, b.geometry.coordinates]
+      await tracer()
+    } catch { tEtat.textContent = 'Service d’adresses indisponible : pointez sur la carte.' } finally { occupe = false }
+  }
+  $('#b-t-effacer', vue).onclick = () => {
+    carteLieu?.capter(null); troncon = null; bouts = []; el('rue').value = ''; afficherT()
+    tEtat.textContent = 'Tronçon effacé.'; $<HTMLButtonElement>('#b-t-carte', vue).focus()
+  }
   f.onsubmit = async ev => {
     ev.preventDefault()
-    const p = position()
+    const sansPieton = (f.elements.namedItem('gene') as RadioNodeList).value !== 'pietons'
+    const t = sansPieton ? troncon : null
+    // sans point choisi, celui du milieu du tronçon
+    const p = position() ?? (t ? t[Math.floor(t.length / 2)] : null)
     if (!p) { statut('Indiquez où ont lieu les travaux : cliquez sur la carte, ou placez une adresse.'); el('adresse').focus(); return }
+    if (t && !el('rue').value.trim()) { statut('Indiquez le nom de la rue du tronçon.'); el('rue').focus(); return }
     const fd = new FormData(f), v = (k: string) => String(fd.get(k) ?? '').trim()
-    const body = { titre: v('titre'), gene: v('gene'), debut: v('debut'), fin: v('fin'), adresse: v('adresse'), texte: v('texte'), lien: v('lien'), lon: p[0], lat: p[1] }
+    const body = { titre: v('titre'), gene: v('gene'), debut: v('debut'), fin: v('fin'), adresse: v('adresse'), texte: v('texte'), lien: v('lien'), lon: p[0], lat: p[1],
+      ...(t ? { troncon: t, rue: v('rue') } : {}) }
     try {
       await api(`/communes/${commune.slug}/travaux${e?.id ? '/' + e.id : ''}`, { method: e?.id ? 'PUT' : 'POST', body })
       statut(`« ${body.titre} » est publié : visible dans une minute au plus.`)

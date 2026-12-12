@@ -252,6 +252,7 @@ export function MapView(props: MapProps) {
       m.addSource('parcours', { type: 'geojson', data: EMPTY })
       m.addSource('evenements', { type: 'geojson', data: EMPTY })
       m.addSource('travaux', { type: 'geojson', data: EMPTY })
+      m.addSource('travaux-troncons', { type: 'geojson', data: EMPTY })
       m.addSource('journey', { type: 'geojson', data: EMPTY })
       m.addSource('user', { type: 'geojson', data: EMPTY })
 
@@ -369,7 +370,11 @@ export function MapView(props: MapProps) {
       m.addLayer({ id: 'evenements-n', type: 'symbol', source: 'evenements', filter: ['>', ['get', 'n'], 1],
         layout: { 'text-field': ['to-string', ['get', 'n']], 'text-font': ['Noto Sans Bold'], 'text-size': 11, 'text-allow-overlap': true, 'text-ignore-placement': true },
         paint: { 'text-color': '#9d174d', 'text-translate': [11, -11] } })
-      // travaux : au-dessus des événements
+      // travaux : au-dessus des événements ; tronçon tracé par la mairie en tirets orange bordés de blanc, sous le losange
+      m.addLayer({ id: 'travaux-troncons-bord', type: 'line', source: 'travaux-troncons', layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': '#fff', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 5, 17, 11] } })
+      m.addLayer({ id: 'travaux-troncons', type: 'line', source: 'travaux-troncons', layout: { 'line-join': 'round' },
+        paint: { 'line-color': '#c2410c', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 3, 17, 6], 'line-dasharray': [1.6, 0.8] } })
       m.addImage('filanea-travaux', travauxImage(), { pixelRatio: 2 })
       m.addLayer({ id: 'travaux', type: 'symbol', source: 'travaux',
         layout: { 'icon-image': 'filanea-travaux', 'icon-size': ['case', ['get', 'sel'], 1.3, 1], 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'symbol-sort-key': ['case', ['get', 'sel'], 1, 0] } })
@@ -610,8 +615,11 @@ export function MapView(props: MapProps) {
   useEffect(() => {
     whenReady(() => {
       const sel = props.travauxId
-      ;(map.current!.getSource('travaux') as GeoJSONSource).setData({ type: 'FeatureCollection', features: props.travaux.filter(x => x.id === sel || props.kinds.includes('travaux'))
+      const vus = props.travaux.filter(x => x.id === sel || props.kinds.includes('travaux'))
+      ;(map.current!.getSource('travaux') as GeoJSONSource).setData({ type: 'FeatureCollection', features: vus
         .map(x => ({ type: 'Feature', properties: { id: x.id, sel: x.id === sel }, geometry: { type: 'Point', coordinates: [x.lon, x.lat] } })) })
+      ;(map.current!.getSource('travaux-troncons') as GeoJSONSource).setData({ type: 'FeatureCollection', features: vus.filter(x => x.troncon && x.troncon.length > 1)
+        .map(x => ({ type: 'Feature', properties: { id: x.id }, geometry: { type: 'LineString', coordinates: x.troncon! } })) })
     })
   }, [props.travaux, props.travauxId, props.kinds.join(',')])
 
