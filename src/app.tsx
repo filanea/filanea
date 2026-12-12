@@ -760,7 +760,7 @@ function PoiLegend({ pois, shown, onShown, masquees, basculer, onClose }: {
 
 const ORDRE: Snap[] = ['peek', 'half', 'full']
 // zones du haut du panneau qui le déplacent au doigt (elles ne défilent pas verticalement)
-const ZONE_HAUT = '.sheet-header, .sous-nav, .rubriques'
+const ZONE_HAUT = '.sheet-header, .sous-nav, .rubriques, .rubrique-tete'
 
 /** Feuille glissante (mobile) / panneau latéral (bureau). */
 function Sheet({ snap, setSnap, onHeight, desktop, barre, rubrique, scrollKey, fermer, children }: {
@@ -837,8 +837,11 @@ function Sheet({ snap, setSnap, onHeight, desktop, barre, rubrique, scrollKey, f
       if (!t.mode) {
         if (t.haut && Math.abs(dx) < 6 && Math.abs(dy) < 6) return
         const haut = !scroller.current || scroller.current.scrollTop <= 0
+        // nouvelle interface : à moitié comme en grand, le doigt fait défiler le contenu (le volet s'agrandit par la poignée
+        // ou l'en-tête) ; replié, tout geste vertical déplace le volet
+        const agrandit = INTERFACE_B ? t.snap === 'peek' : t.snap !== 'full'
         t.mode = !e.cancelable || Math.abs(dx) > Math.abs(dy) ? 'defile'
-          : t.haut || (dy > 0 && haut) || (dy < 0 && t.snap !== 'full') ? 'panneau' : 'defile'
+          : t.haut || (dy > 0 && haut) || (dy < 0 && agrandit) ? 'panneau' : 'defile'
       }
       if (t.mode !== 'panneau') return
       e.preventDefault()
