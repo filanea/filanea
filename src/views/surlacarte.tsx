@@ -200,3 +200,25 @@ export function ListeCarte({ groupes, onBack, onAction }: { groupes: Groupe[]; o
     </div>
   )
 }
+
+export interface CarteAccueil { id: string; rubrique: string; icone: string; titre: string; valeur: string; label?: string; principal?: boolean; onClick: () => void }
+
+/** Petit écran (zoom à 200 % ou 400 %, téléphone à l'horizontale) : l'accueil en grandes cartes, la carte à la demande. */
+export function AccueilCompact({ nom, cartes, onCarte }: { nom: string; cartes: CarteAccueil[]; onCarte: () => void }) {
+  return (
+    <div class="sheet-body accueil-compact">
+      <h2 class="accueil-compact-titre">{nom}</h2>
+      <ul class="cartes-accueil">
+        {cartes.map(c => (
+          <li key={c.id}>
+            <button class={`carte-accueil${c.principal ? ' principal' : ''}`} data-r={c.rubrique} onClick={c.onClick} aria-label={c.label}>
+              <span class="carte-accueil-ic" aria-hidden="true"><Icon name={c.icone} size={24} /></span>
+              <span class="carte-accueil-txt"><strong>{c.titre}</strong><span class="carte-accueil-val">{c.valeur}</span></span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      <button class="btn primary block voir-carte-compact" onClick={onCarte}><Icon name="map" size={20} /> Voir la carte</button>
+    </div>
+  )
+}

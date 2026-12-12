@@ -19,7 +19,7 @@ import { Recherche } from './views/recherche'
 import { TripView, TripState, initialTrip } from './views/trip'
 import { AlertsView, FaresView, MeView, SourcesView } from './views/more'
 import { TraficView, useTrafic } from './views/trafic'
-import { BullesCarte, ListeCarte, useSurLaCarte, type ActionCarte } from './views/surlacarte'
+import { AccueilCompact, BullesCarte, ListeCarte, useSurLaCarte, type ActionCarte, type CarteAccueil } from './views/surlacarte'
 import { TENANT, COMMUNE, CHOISIR, contenusUrl, storageKey, communeMemorisee, communeHref, loadCommunes, type Commune } from './tenant'
 import { CommunePicker } from './views/communes'
 import { PoiBadge, definirStyleIcones } from './poiIcons'
@@ -35,6 +35,8 @@ const SECTION_ICONE: Record<Theme, string> = { accueil: 'locate', transports: 'b
 const SOUS_TRANSPORTS: [Tab, string][] = [['explore', 'Départs'], ['trip', 'Itinéraire'], ['alerts', 'Info trafic'], ['me', 'Mes trajets']]
 
 const isDesktop = () => window.matchMedia('(min-width: 900px)').matches
+/** Piste B : petit écran en hauteur (zoom à 200 % ou 400 %, téléphone à l'horizontale) → l'app devient une page qui défile. */
+const estCompact = () => INTERFACE_B && window.innerHeight < 500
 
 /** Piste B : les cinq rubriques du dock ; « Bus » reprend la rubrique Transports, « Trafic » l'info trafic. */
 type RubriqueB = 'transports' | 'lieux' | 'agenda' | 'balades' | 'trafic'
@@ -458,6 +460,21 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
   const [sheetH, setSheetH] = useState(0)
   const [desktop, setDesktop] = useState(isDesktop())
   useEffect(() => { const f = () => setDesktop(isDesktop()); window.addEventListener('resize', f); return () => window.removeEventListener('resize', f) }, [])
+  const [compact, setCompact] = useState(estCompact())
+  const [carteCompacte, setCarteCompacte] = useState(false)
+  useEffect(() => { const f = () => setCompact(estCompact()); window.addEventListener('resize', f); return () => window.removeEventListener('resize', f) }, [])
+  useEffect(() => { if (!compact) setCarteCompacte(false) }, [compact])
+  // page qui défile : chaque écran repart du haut
+  useEffect(() => { if (compact) window.scrollTo({ top: 0 }) }, [compact, tab, stack.length, recherche != null, theme])
+  // carte à la demande : MapLibre reprend sa taille ; Échap ou « Retour » ramène à la page
+  const fermerCarteCompacte = () => { setCarteCompacte(false); setTimeout(() => (document.querySelector<HTMLElement>('.voir-carte-compact') ?? document.getElementById('contenu'))?.focus(), 60) }
+  useEffect(() => {
+    if (!carteCompacte) return
+    carteML?.resize()
+    document.querySelector<HTMLElement>('.retour-page')?.focus()
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') fermerCarteCompacte() }
+    addEventListener('keydown', k); return () => removeEventListener('keydown', k)
+  }, [carteCompacte])
   const padding = desktop ? (INTERFACE_B ? { top: 76, bottom: 100, left: snap === 'peek' ? 12 : 420 } : { top: 70, bottom: 20, left: snap === 'peek' ? 110 : 504 }) : { top: 64, bottom: Math.min(sheetH, window.innerHeight * 0.62), left: 0 }
 
   // titre de la page : l'écran courant, puis le territoire (RGAA 8.6)
@@ -551,7 +568,21 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
     else if (detail?.kind === 'fares' && fares) content = <FaresView net={net} fares={fares} onBack={back} />
     else if (recherche != null) content = <Recherche net={net} pois={pois} evenements={evenements} parcours={parcours} today={now.date} near={pos} q={recherche} setQ={setRecherche}
       onClose={() => { setRecherche(null); setSnap('half'); requestAnimationFrame(() => document.querySelector<HTMLElement>('.pastille, .search-pill')?.focus()) }} onPlace={openPlace} onRoute={openRoute} onPoi={openPoi} onEvenement={openEvenement} onParcours={openParcours} onAdresse={goLocation} />
-    else content = <Explore net={net} now={now} pos={pos} fav={fav} onPlace={openPlace} onRoute={openRoute} onSearch={() => { setRecherche(''); setSnap('full') }} rechercheEnHaut={INTERFACE_B} onVoirCarte={INTERFACE_B ? () => setSnap('peek') : undefined}
+    else if (compact && section === 'accueil') {
+      const bus = surLaCarte.bulles.find(b => b.icone === 'bus'), sorties = surLaCarte.bulles.find(b => b.id === 'agenda')
+      const infos = messages.filter(m => m.debut <= now.date).length
+      const nLieux = pois?.pois.filter(x => !x.pratique).length ?? 0
+      const cartes: CarteAccueil[] = [
+        ...(infos ? [{ id: 'infos', rubrique: 'transports', icone: 'megaphone', titre: 'Mairie', valeur: `${infos} info${infos > 1 ? 's' : ''}`, principal: true, onClick: () => agirCarte({ kind: 'infos' }) }] : []),
+        { id: 'bus', rubrique: 'transports', icone: 'bus', titre: 'Prochain bus', valeur: bus ? `Ligne ${bus.texte}` : 'Départs et itinéraires', label: bus ? `Prochain bus : ${bus.label}` : undefined, onClick: () => allerRubrique('transports') },
+        ...(evenements.length ? [{ id: 'agenda', rubrique: 'agenda', icone: 'calendar', titre: 'Agenda', valeur: sorties?.texte ?? `${evenements.length} sortie${evenements.length > 1 ? 's' : ''} à venir`, onClick: () => (sorties ? agirCarte(sorties.action) : allerRubrique('agenda')) }] : []),
+        ...(nLieux ? [{ id: 'lieux', rubrique: 'lieux', icone: 'pin', titre: 'Lieux utiles', valeur: `${nLieux} lieux`, onClick: () => allerRubrique('lieux') }] : []),
+        ...(parcours.length ? [{ id: 'balades', rubrique: 'balades', icone: 'walk', titre: 'Balades', valeur: `${parcours.length} balade${parcours.length > 1 ? 's' : ''}`, onClick: () => allerRubrique('balades') }] : []),
+        { id: 'trafic', rubrique: 'trafic', icone: 'alert', titre: 'Trafic', valeur: trafic.n ? `${trafic.n} perturbation${trafic.n > 1 ? 's' : ''}` : 'Bus, routes et travaux', onClick: () => allerRubrique('trafic') },
+      ]
+      content = <AccueilCompact nom={identite?.nom || commune?.nom || net.tenant.name} cartes={cartes} onCarte={() => setCarteCompacte(true)} />
+    }
+    else content = <Explore net={net} now={now} pos={pos} fav={fav} onPlace={openPlace} onRoute={openRoute} onSearch={() => { setRecherche(''); setSnap('full') }} rechercheEnHaut={INTERFACE_B} onVoirCarte={INTERFACE_B ? () => (compact ? setCarteCompacte(true) : setSnap('peek')) : undefined}
       sousNav={INTERFACE_B ? sousNav : undefined} onItineraire={() => { setTrip(s => ({ ...s, focusTo: s.focusTo + 1 })); ouvrir('trip') }}
       onGoLocation={goLocation} onManageLocations={manageLocations} parcours={parcours} onParcours={openParcours} evenements={evtsPeriode} evtsTous={evenements} filtre={filtreAgenda} setFiltre={setFiltreAgenda} onEvenement={openEvenement} pois={pois} poiHidden={poiMasquees} onPoi={openPoi}
       onCategories={() => { setMenu('lieux'); setBasemapOpen(false) }} theme={theme} setTheme={setTheme} usageBalade={usageBalade} setUsageBalade={setUsageBalade} travaux={travaux} onTravaux={openTravaux} identite={identite} />
@@ -566,7 +597,7 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
 
   return (
     <RoutePreview.Provider value={preview}>
-    <div class={`shell${INTERFACE_B ? ' ib' : ''}${desktop ? ' desktop' : ''}${desktop && snap === 'peek' ? ' panneau-masque' : ''}${!desktop && snap === 'full' ? ' sheet-full' : ''}${sansBarre ? ' sans-barre' : ''}`}>
+    <div class={`shell${INTERFACE_B ? ' ib' : ''}${desktop ? ' desktop' : ''}${desktop && snap === 'peek' ? ' panneau-masque' : ''}${!desktop && snap === 'full' ? ' sheet-full' : ''}${sansBarre ? ' sans-barre' : ''}${compact ? ' compact' : ''}${carteCompacte ? ' carte-ouverte' : ''}${compact && tab === 'explore' && section === 'accueil' && !stack.length && recherche == null ? ' accueil-page' : ''}`}>
       <a class="skip-link" href="#contenu" onClick={e => { e.preventDefault(); if (snap === 'peek') setSnap('half'); document.getElementById('contenu')?.focus() }}>Aller au contenu</a>
       {!mapReady && <div class="map-loading" role="status"><div class="spinner" /> Chargement de la carte…</div>}
       <MapView net={net} start={commune ? [commune.lon, commune.lat] : undefined} basemap={basemap} ambiance={ambiance} couleur={couleur} onReady={m => { setMapReady(true); setCarteML(m) }} onDrag={() => { if (!desktop && snap !== 'peek') setSnap('peek') }} user={pos} highlightRoute={highlightRoute} previewRoute={previewRoute} journey={journey} focus={focus} padding={padding} onPlace={openPlace} onRoute={openRoute} kinds={kinds}
@@ -654,9 +685,10 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
         </div>
       )}
       </header>
-      {accueilCarte && <BullesCarte carte={carteML} bulles={surLaCarte.bulles} onBulle={agirCarte}
+      {carteCompacte && <button class="btn retour-page" onClick={fermerCarteCompacte}><Icon name="back" size={20} /> Retour à la page</button>}
+      {accueilCarte && !compact && <BullesCarte carte={carteML} bulles={surLaCarte.bulles} onBulle={agirCarte}
         zone={desktop ? { top: Math.max(76, etatsH && etatsH + 24), bottom: 90, left: snap === 'peek' ? 12 : 420, right: 72 } : { top: etatsH ? etatsH + 96 : 72, bottom: sheetH + 64, left: 0, right: 0 }} />}
-      {INTERFACE_B && accueilCarte && surLaCarte.groupes.length > 0 && (
+      {INTERFACE_B && accueilCarte && !compact && surLaCarte.groupes.length > 0 && (
         <button class="voir-liste" onClick={ouvrirListe} style={desktop ? undefined : { bottom: `calc(${sheetH + 12}px + env(safe-area-inset-bottom))` }}>
           <Icon name="list" /> Voir en liste
         </button>
