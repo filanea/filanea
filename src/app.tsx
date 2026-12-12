@@ -71,32 +71,28 @@ function couchesDuTheme(t: Theme, base: MapKey[]): MapKey[] | null {
 
 const RUBRIQUE_COUCHE: Partial<Record<MapKey, Theme>> = { evenements: 'agenda', parcours: 'balades', lieux: 'lieux' }
 
-/** Couches de la carte, par thème : lieux, agenda, balades, transports (ces deux-là ouvrent leur détail). */
-function MapFilters({ net, pois, parcours, evenements, travaux, kinds, toggle, menu, onMenu }: {
-  net: Network; pois: Pois | null; parcours: boolean; evenements: boolean; travaux: boolean; kinds: MapKey[]; toggle: (k: MapKey) => void
-  menu: Menu; onMenu: (m: Menu) => void
+/** Couches de la carte, dans le menu « Carte » (les rubriques choisissent déjà la leur : ce menu sert à en ajouter ou en
+ * retirer) ; lieux et transports ont leur réglage fin (catégories, réseaux) dans leur légende. */
+function CouchesCarte({ net, pois, parcours, evenements, travaux, kinds, toggle, setGroup, onLegende }: {
+  net: Network; pois: Pois | null; parcours: boolean; evenements: boolean; travaux: boolean; kinds: MapKey[]
+  toggle: (k: MapKey) => void; setGroup: (g: MapKey[], on: boolean) => void; onLegende: (m: Exclude<Menu, null>) => void
 }) {
-  const transportsOn = TRANSPORTS.some(k => kinds.includes(k))
-  const bascule = (k: MapKey, label: string, title: string) => (
-    <button class={`map-chip${kinds.includes(k) ? ' on' : ''}`} data-r={RUBRIQUE_COUCHE[k]} aria-pressed={kinds.includes(k)} onClick={() => toggle(k)} title={title}>
-      <span class={`swatch swatch-${k}`} aria-hidden="true" />{label}
-    </button>
-  )
-  const deroulant = (m: Exclude<Menu, null>, on: boolean, label: string, title: string) => (
-    <button class={`map-chip${on ? ' on' : ''}`} data-r={m} aria-expanded={menu === m} aria-haspopup="dialog" onClick={() => onMenu(menu === m ? null : m)} title={title}>
-      <span class={`swatch swatch-${m}`} aria-hidden="true" />{label}<span class="chip-caret" aria-hidden="true">▾</span>
-    </button>
+  const transports = TRANSPORTS.filter(k => (k === 'gares' ? net.stations.length > 0 : net.routes.some(r => r.kind === k)))
+  const transportsOn = transports.some(k => kinds.includes(k))
+  const ligne = (cle: string, on: boolean, label: string, basculer: () => void, reglage?: [string, Exclude<Menu, null>]) => (
+    <li key={cle} class="couche">
+      <label class="toggle"><input type="checkbox" checked={on} onChange={basculer} /><span class={`swatch swatch-${cle}`} aria-hidden="true" />{label}</label>
+      {reglage && <button class="link" onClick={() => onLegende(reglage[1])} aria-label={`${reglage[0]} : ${label.toLowerCase()}`}>{reglage[0]}</button>}
+    </li>
   )
   return (
-    <div class="map-filters" role="group" aria-label="Ce que montre la carte">
-      <div class="filter-group">
-        {pois && deroulant('lieux', kinds.includes('lieux'), 'Lieux', 'Lieux utiles : légende et choix des catégories')}
-        {evenements && bascule('evenements', 'Agenda', 'Événements à venir')}
-        {parcours && bascule('parcours', 'Balades', 'Balades à pied et à vélo')}
-        {travaux && bascule('travaux', 'Travaux', 'Travaux en cours et à venir')}
-        {deroulant('transports', transportsOn, 'Transports', `Lignes et gares : choix des réseaux (${net.tenant.name})`)}
-      </div>
-    </div>
+    <ul class="couches">
+      {pois && ligne('lieux', kinds.includes('lieux'), 'Lieux', () => toggle('lieux'), ['Catégories', 'lieux'])}
+      {ligne('transports', transportsOn, 'Transports', () => setGroup(transports, !transportsOn), ['Réseaux', 'transports'])}
+      {evenements && ligne('evenements', kinds.includes('evenements'), 'Agenda', () => toggle('evenements'))}
+      {parcours && ligne('parcours', kinds.includes('parcours'), 'Balades', () => toggle('parcours'))}
+      {travaux && ligne('travaux', kinds.includes('travaux'), 'Travaux', () => toggle('travaux'))}
+    </ul>
   )
 }
 type Menu = 'lieux' | 'transports' | null
@@ -120,7 +116,9 @@ function TransportLegend({ net, kinds, toggle, setGroup, onClose }: {
   return (
     <div class="poi-legend" role="dialog" aria-label="Transports sur la carte" ref={ref}>
       <div class="poi-legend-head">
-        <label class="toggle"><input type="checkbox" checked={tous} onChange={() => setGroup(dispo, !tous)} /> <strong>Transports sur la carte</strong></label>
+        {/* une partie seulement affichée : case « mixte » (ni cochée ni vide), annoncée comme telle */}
+        <label class="toggle"><input type="checkbox" checked={tous} ref={el => { if (el) el.indeterminate = !tous && dispo.some(k => kinds.includes(k)) }}
+          onChange={() => setGroup(dispo, !tous)} /> <strong>Transports sur la carte</strong></label>
         <button class="tip-close" onClick={onClose} aria-label="Fermer"><Icon name="close" size={16} /></button>
       </div>
       <ul class="poi-legend-list">
@@ -397,7 +395,7 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
   const [sheetH, setSheetH] = useState(0)
   const [desktop, setDesktop] = useState(isDesktop())
   useEffect(() => { const f = () => setDesktop(isDesktop()); window.addEventListener('resize', f); return () => window.removeEventListener('resize', f) }, [])
-  const padding = desktop ? { top: 70, bottom: 20, left: snap === 'peek' ? 110 : 504 } : { top: 110, bottom: Math.min(sheetH, window.innerHeight * 0.62), left: 0 }
+  const padding = desktop ? { top: 70, bottom: 20, left: snap === 'peek' ? 110 : 504 } : { top: 64, bottom: Math.min(sheetH, window.innerHeight * 0.62), left: 0 }
 
   // titre de la page : l'écran courant, puis le territoire (RGAA 8.6)
   // rubriques proposées (celles qui ont du contenu) et rubrique en cours
@@ -476,13 +474,11 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
         travaux={travaux} travauxId={tab === 'explore' && detail?.kind === 'travaux' ? detail.id : null} onTravaux={openTravaux} />
       {previewRoute != null && previewRoute !== highlightRoute && <RoutePreviewCard net={net} route={previewRoute} now={now} />}
       <header class="top-zone">
-      <MapFilters net={net} pois={pois} parcours={parcours.length > 0} evenements={evenements.length > 0} travaux={travaux.length > 0} kinds={kinds} toggle={toggleKind}
-        menu={menu} onMenu={m => { setMenu(m); setBasemapOpen(false) }} />
       {menu === 'lieux' && pois && (
         <PoiLegend pois={pois} shown={kinds.includes('lieux')} onShown={() => toggleKind('lieux')}
-          masquees={poiMasquees} basculer={basculerCategorie} onClose={() => setMenu(null)} />
+          masquees={poiMasquees} basculer={basculerCategorie} onClose={() => { setMenu(null); basemapBtn.current?.focus() }} />
       )}
-      {menu === 'transports' && <TransportLegend net={net} kinds={kinds} toggle={toggleKind} setGroup={setKindGroup} onClose={() => setMenu(null)} />}
+      {menu === 'transports' && <TransportLegend net={net} kinds={kinds} toggle={toggleKind} setGroup={setKindGroup} onClose={() => { setMenu(null); basemapBtn.current?.focus() }} />}
       <div class="topbar">
         {/* le client d'abord : la commune (ou le territoire), son logo ; le service en petit */}
         <span class="brand">
@@ -491,10 +487,12 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
         </span>
         <span class="top-actions">
           <span class="basemap-wrap">
-            <button ref={basemapBtn} class="icon-btn floating" onClick={() => setBasemapOpen(o => !o)} aria-label="Fond de carte" aria-expanded={basemapOpen} aria-controls="basemap-menu"><Icon name="layers" /></button>
+            <button ref={basemapBtn} class="icon-btn floating" onClick={() => setBasemapOpen(o => !o)} aria-label="Carte : fond et éléments affichés" aria-expanded={basemapOpen} aria-controls="basemap-menu"><Icon name="layers" /></button>
             {basemapOpen && (
-              <div class="basemap-menu" id="basemap-menu" role="group" aria-label="Fond de carte"
+              <div class="basemap-menu" id="basemap-menu" role="group" aria-label="Carte"
                 onKeyDown={e => { if (e.key === 'Escape') { setBasemapOpen(false); basemapBtn.current?.focus() } }}>
+                <p class="menu-titre">Fond de carte</p>
+                <div class="basemap-grille">
                 {([['plan', 'Plan', 'Rues et lieux'], ['ign', 'Plan IGN', 'Numéros, bâtiments publics'], ['satellite', 'Satellite', 'Photos aériennes IGN'], ['velo', 'Vélo', 'Pistes et bandes cyclables']] as const).map(([k, label, sub]) => (
                   <button key={k} aria-pressed={basemap === k} class={`basemap-opt${basemap === k ? ' on' : ''}`}
                     onClick={() => { setBasemap(k); setBasemapOpen(false); basemapBtn.current?.focus() }}>
@@ -502,6 +500,10 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
                     <span><strong>{label}</strong><small>{sub}</small></span>
                   </button>
                 ))}
+                </div>
+                <p class="menu-titre">Sur la carte</p>
+                <CouchesCarte net={net} pois={pois} parcours={parcours.length > 0} evenements={evenements.length > 0} travaux={travaux.length > 0}
+                  kinds={kinds} toggle={toggleKind} setGroup={setKindGroup} onLegende={m => { setMenu(m); setBasemapOpen(false) }} />
               </div>
             )}
           </span>

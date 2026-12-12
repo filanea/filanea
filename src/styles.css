@@ -263,21 +263,16 @@ input:focus, select:focus { border-color: var(--brand); outline: none; backgroun
 .stats span { font-size: 12px; color: var(--muted); }
 .fixes { margin: 0; padding-left: 18px; font-size: 13px; }
 
-.map-credits { position: absolute; top: calc(max(12px, env(safe-area-inset-top)) + 96px); right: 12px; z-index: 2; font-size: 10px; background: rgba(255,255,255,.8); color: #333; padding: 2px 6px; border-radius: 6px; }
+.map-credits { position: absolute; top: calc(max(12px, env(safe-area-inset-top)) + 54px); right: 12px; z-index: 2; font-size: 10px; background: rgba(255,255,255,.8); color: #333; padding: 2px 6px; border-radius: 6px; }
 .map-credits a { color: inherit; }
 .shell.desktop .map-credits { top: auto; bottom: 8px; }
 @media (prefers-reduced-motion: reduce) { .sheet, .tabbar { transition: none; } }
 
 /* ------------------------------------------------ filtres de carte */
-.map-filters { position: absolute; top: calc(max(12px, env(safe-area-inset-top)) + 54px); left: 12px; right: 12px; z-index: 3; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; pointer-events: none; padding: 2px; }
-.map-filters::-webkit-scrollbar { display: none; }
-.filter-group { display: flex; align-items: center; gap: 2px; background: var(--surface); border-radius: 999px; padding: 3px; box-shadow: 0 2px 10px rgba(0,0,0,.14); pointer-events: auto; flex: none; }
 .group-label { font-size: 12px; font-weight: 700; padding: 0 8px 0 10px; min-height: 32px; border-radius: 999px; color: var(--muted); }
 .group-label.on { color: var(--brand); }
-.map-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 10px; border-radius: 999px; font-size: 13px; font-weight: 600; color: var(--muted); white-space: nowrap; }
-.map-chip.on { background: var(--surface-2); color: var(--text); }
-.map-chip .swatch { width: 10px; height: 10px; border-radius: 50%; opacity: .35; box-shadow: inset 0 0 0 1px rgba(0,0,0,.15); }
-.map-chip.on .swatch { opacity: 1; }
+.couche .swatch { flex: none; width: 12px; height: 12px; border-radius: 50%; opacity: .35; box-shadow: inset 0 0 0 1px rgba(0,0,0,.15); }
+.couche :checked + .swatch { opacity: 1; }
 .swatch-evenements { background: #be185d; }
 .swatch-parcours { background: #047857; }
 .swatch-transports { background: var(--brand); }
@@ -297,8 +292,7 @@ input:focus, select:focus { border-color: var(--brand); outline: none; backgroun
 .lieu-urgence > svg { flex: none; margin-top: 1px; }
 .lieu-urgence a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 .evt-lieu-lien { font: inherit; text-align: left; }
-.map-chip .swatch-tad { border-radius: 2px; }
-.shell.desktop .map-filters { left: var(--pg); right: auto; top: 14px; }
+.couche .swatch-tad { border-radius: 2px; }
 .shell.desktop .map-credits { top: auto; bottom: 8px; }
 
 /* ------------------------------------------------ info-bulle des lignes */
@@ -314,8 +308,6 @@ button.tip-row:hover { background: var(--surface-2); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 @media (max-width: 430px) {
   .group-label { display: none; }
-  .map-chip { padding: 0 8px; gap: 5px; font-size: 12.5px; }
-  .map-filters { gap: 4px; }
 }
 
 /* ------------------------------------------------ gares */
@@ -325,7 +317,7 @@ button.tip-row:hover { background: var(--surface-2); }
 .tip-station { display: flex; gap: 8px; align-items: flex-start; padding: 6px; }
 .tip-station svg { color: #1e3a8a; flex: none; }
 .tip-pills { display: flex; flex-wrap: wrap; gap: 3px; max-width: 120px; flex: none; }
-.map-chip .swatch-gares { border-radius: 3px; }
+.couche .swatch-gares { border-radius: 3px; }
 
 /* ------------------------------------------------ tarifs */
 .fares { list-style: none; margin: 0; padding: 0; }
@@ -380,9 +372,22 @@ table.quality td { padding: 5px 4px; border-bottom: 1px solid var(--line); }
 .timeline li.before { opacity: 0.55; }
 
 /* ------------------------------------------------ fonds de carte */
-.top-actions { display: inline-flex; gap: 8px; }
-.basemap-wrap { position: relative; }
-.basemap-menu { position: absolute; right: 0; top: 52px; background: var(--surface); border-radius: 14px; box-shadow: 0 8px 28px rgba(0,0,0,.22); padding: 6px; width: 240px; display: flex; flex-direction: column; gap: 2px; z-index: 7; }
+.top-actions { display: inline-flex; gap: 8px; position: relative; }
+/* menu « Carte » ouvert : l'en-tête passe au-dessus du panneau */
+.topbar:has(.basemap-menu) { z-index: 8; }
+.basemap-wrap { position: static; }
+.basemap-menu { position: absolute; right: 0; top: 52px; background: var(--surface); border-radius: 14px; box-shadow: 0 8px 28px rgba(0,0,0,.22); padding: 6px 8px 8px; width: min(320px, calc(100vw - 24px)); max-height: calc(100dvh - 90px); overflow-y: auto; display: flex; flex-direction: column; gap: 2px; z-index: 7; }
+/* menu « Carte » : fond (grille 2 × 2) puis éléments affichés, chacun avec sa case et, au besoin, son réglage */
+.menu-titre { margin: 6px 6px 2px; font-size: 13px; font-weight: 700; color: var(--muted); }
+.basemap-grille { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; }
+.basemap-grille .basemap-opt { padding: 6px; gap: 8px; min-height: 48px; }
+.basemap-grille .basemap-thumb { width: 32px; height: 32px; }
+.basemap-grille .basemap-opt small { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.couches { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.couche { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 6px; border-radius: 10px; }
+.couche:hover { background: var(--surface-2); }
+.couche .toggle { flex: 1; min-height: 44px; font-weight: 600; }
+.couche .link { min-height: 44px; font-size: 14px; }
 .basemap-opt { display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: 10px; min-height: 52px; }
 .basemap-opt:hover { background: var(--surface-2); }
 .basemap-opt.on { background: color-mix(in srgb, var(--brand) 12%, var(--surface)); }
@@ -397,7 +402,6 @@ table.quality td { padding: 5px 4px; border-bottom: 1px solid var(--line); }
 /* ------------------------------------------------ revue UX : lisibilité, cibles, cohérence */
 /* cibles tactiles ≥ 44 px (public senior) */
 .pill-btn { min-height: 44px; min-width: 44px; justify-content: center; }
-.map-chip { min-height: 40px; }
 .group-label { min-height: 40px; }
 .chip { min-height: 40px; }
 .chip.time { min-height: 40px; min-width: 56px; }
@@ -410,11 +414,9 @@ table.quality td { padding: 5px 4px; border-bottom: 1px solid var(--line); }
 /* distance jamais coupée */
 .card-head .muted { white-space: nowrap; flex: none; }
 /* barre de filtres : indice de défilement */
-.map-filters { mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); padding-right: 28px; }
-.shell.desktop .map-filters { mask-image: none; -webkit-mask-image: none; padding-right: 2px; }
 /* panneau plein écran (mobile) : on libère le haut */
-.shell.sheet-full .topbar, .shell.sheet-full .map-filters, .shell.sheet-full .map-credits { opacity: 0; pointer-events: none; }
-.topbar, .map-filters, .map-credits { transition: opacity .2s; }
+.shell.sheet-full .topbar, .shell.sheet-full .map-credits { opacity: 0; pointer-events: none; }
+.topbar, .map-credits { transition: opacity .2s; }
 /* options d'itinéraire repliées */
 .options { grid-column: 1 / -1; border: 1px solid var(--line); border-radius: 10px; padding: 0 12px; }
 .options summary { min-height: 44px; display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 14px; font-weight: 600; }
@@ -508,14 +510,14 @@ table.quality td { padding: 5px 4px; border-bottom: 1px solid var(--line); }
 .btn.small { min-height: 36px; padding: 0 12px; font-size: 13.5px; border-radius: 10px; }
 .tip-src { margin: 0; padding: 2px 6px 4px; font-size: 11px; color: var(--muted); }
 /* puce « Lieux » : pastille multicolore */
-.map-chip .swatch-lieux { background: conic-gradient(#7c3aed 0 25%, #d97706 0 50%, #dc2626 0 75%, #059669 0) !important; }
+.couche .swatch-lieux { background: conic-gradient(#7c3aed 0 25%, #d97706 0 50%, #dc2626 0 75%, #059669 0) !important; }
 
 /* légende des lieux (puce « Lieux ») */
 .chip-caret { font-size: 10px; margin-left: -2px; opacity: .7; }
 .poi-badge { flex: none; display: block; }
-.poi-legend { position: absolute; z-index: 7; top: calc(max(12px, env(safe-area-inset-top)) + 100px); right: 12px; width: min(320px, calc(100vw - 24px));
+.poi-legend { position: absolute; z-index: 7; top: calc(max(12px, env(safe-area-inset-top)) + 54px); right: 12px; width: min(320px, calc(100vw - 24px));
   background: var(--surface); color: var(--text); border-radius: 14px; box-shadow: 0 8px 28px rgba(0,0,0,.22); padding: 8px; }
-.shell.desktop .poi-legend { top: 62px; left: var(--pg); right: auto; }
+.shell.desktop .poi-legend { top: 62px; }
 .poi-legend-head { display: flex; align-items: center; justify-content: space-between; padding: 2px 4px 6px 6px; }
 .poi-legend-head .tip-close { position: static; }
 .poi-legend-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -683,9 +685,6 @@ table.quality td { padding: 5px 4px; border-bottom: 1px solid var(--line); }
 .bloc[data-r] .bloc-ic { background: var(--r-fond); color: var(--r); }
 .bloc[data-r] .voir-tout { color: var(--r); }
 
-/* puces de la carte : la couche affichée prend la teinte de sa rubrique */
-.map-chip[data-r].on { background: var(--r-fond); color: var(--r); }
-.map-chip { transition: background-color .15s ease, color .15s ease; }
 
 /* haut du panneau légèrement teinté de la rubrique ouverte */
 .sheet[data-r] { background-image: linear-gradient(to bottom, color-mix(in srgb, var(--r) 10%, var(--surface)) 0, var(--surface) 170px); background-repeat: no-repeat; }
@@ -701,7 +700,7 @@ button.card:active { transform: translateY(0) scale(.99); }
 .empty > svg { box-sizing: content-box; padding: 14px; border-radius: 50%; background: var(--r-fond, color-mix(in srgb, var(--brand) 11%, var(--surface))); color: var(--r, var(--brand)); margin-bottom: 4px; }
 
 @media (prefers-reduced-motion: reduce) {
-  .tabbar button .tab-ic, .map-chip, button.card { transition: none; }
+  .tabbar button .tab-ic, button.card { transition: none; }
   .tabbar button:active .tab-ic, button.card:hover, button.card:active { transform: none; }
 }
 
