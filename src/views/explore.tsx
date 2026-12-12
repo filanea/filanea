@@ -99,7 +99,7 @@ function VoirTout({ label, onClick }: { label: string; onClick: () => void }) {
   return <button class="link voir-tout" onClick={onClick}>{label} <span aria-hidden="true">›</span></button>
 }
 
-export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLocation, onManageLocations, parcours, onParcours, evenements, evtsTous, filtre, setFiltre, onEvenement, pois, poiHidden, onPoi, onCategories, theme, setTheme, usageBalade, setUsageBalade, travaux, onTravaux, identite }: {
+export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLocation, onManageLocations, parcours, onParcours, evenements, evtsTous, filtre, setFiltre, onEvenement, pois, poiHidden, onPoi, onCategories, theme, setTheme, usageBalade, setUsageBalade, travaux, onTravaux, identite, rechercheEnHaut = false }: {
   net: Network; now: Now; pos: Pos; fav: Favorites; onPlace: (i: number) => void; onRoute: (i: number) => void; onSearch: () => void
   onGoLocation: (l: SavedLocation) => void; onManageLocations: () => void; parcours: Parcours[]; onParcours: (id: string) => void
   evenements: Evenement[]; evtsTous: Evenement[]; filtre: FiltreAgenda; setFiltre: (f: FiltreAgenda) => void; onEvenement: (id: string) => void
@@ -109,6 +109,8 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
   travaux: Travaux[]; onTravaux: (id: string) => void
   /** identité de la commune ouverte (son message d'accueil) ; null sur la vue du territoire */
   identite: IdentiteCommune | null
+  /** piste B : la recherche est dans la pastille en haut de l'écran, pas dans le panneau */
+  rechercheEnHaut?: boolean
 }) {
   const [showTrains, setShowTrains] = useState(false)
   // alertes des mairies (vigilance, coupure d'eau…) : en tête de toutes les rubriques, le temps de leur publication
@@ -269,9 +271,9 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
   return (
     <div class="sheet-body">
       {tete}
-      <button class="search-pill" onClick={onSearch} aria-label="Rechercher dans la commune : lieu, arrêt, événement, adresse">
+      {!rechercheEnHaut && <button class="search-pill" onClick={onSearch} aria-label="Rechercher dans la commune : lieu, arrêt, événement, adresse">
         <Icon name="search" /> <span>Lieu, arrêt, événement, adresse…</span>
-      </button>
+      </button>}
       {pos.simulated && <p class="notice"><Icon name="locate" size={16} /> {pos.reason ?? 'Position simulée'} : départ affiché depuis {pos.at ?? 'le pôle principal du réseau'}.</p>}
       <MairieMessages messages={alertes} />
       {actif === 'accueil' && identite?.accueil?.texte && <MessageAccueil identite={identite} />}

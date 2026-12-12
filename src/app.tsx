@@ -32,6 +32,26 @@ const SOUS_TRANSPORTS: [Tab, string][] = [['explore', 'Départs'], ['trip', 'Iti
 
 const isDesktop = () => window.matchMedia('(min-width: 900px)').matches
 
+/** Nouvelle interface (piste B), en essai tant qu'elle n'a pas remplacé l'actuelle : ?interface=b l'active pour l'onglet
+ *  (le choix suit la navigation, sans cookie), ?interface=a revient à l'interface actuelle. */
+const INTERFACE_B = (() => {
+  const v = new URLSearchParams(location.search).get('interface')
+  try {
+    if (v === 'a' || v === 'b') sessionStorage.setItem('maillage:interface', v)
+    return (v ?? sessionStorage.getItem('maillage:interface')) === 'b'
+  } catch { return v === 'b' }
+})()
+/** Piste B : les cinq rubriques du dock ; « Bus » reprend la rubrique Transports, « Trafic » l'info trafic. */
+type RubriqueB = 'transports' | 'lieux' | 'agenda' | 'balades' | 'trafic'
+const DOCK: [RubriqueB, string, string][] = [['transports', 'Bus', 'bus'], ['lieux', 'Lieux', 'pin'], ['agenda', 'Agenda', 'calendar'], ['balades', 'Balades', 'walk'], ['trafic', 'Trafic', 'alert']]
+/** Hauteur réservée au dock sous le panneau (téléphone), marges comprises. */
+const DOCK_H = 92
+/** Blason par défaut : les initiales de la commune (« Ville d'Annonay » → VA, « Annonay » → AN). */
+const initiales = (nom: string) => {
+  const mots = nom.split(/[\s'’-]+/).filter(m => m.length > 2 || /^[A-ZÀ-Ý]/.test(m))
+  return (mots.length > 1 ? mots[0][0] + mots[1][0] : nom.slice(0, 2)).toUpperCase()
+}
+
 type MapKey = Kind | 'gares' | 'lieux' | 'parcours' | 'evenements' | 'travaux'
 const ALL_KINDS: MapKey[] = ['urbain', 'tad', 'scolaire', 'region', 'gares', 'lieux', 'parcours', 'evenements', 'travaux']
 // v3 : ajout des lieux utiles, affichés par défaut (une préférence v2 les aurait masqués)
@@ -267,7 +287,8 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
   const [trip, setTripState] = useState<TripState>(initialTrip)
   const setTrip = (u: (s: TripState) => TripState) => setTripState(u)
   const [focus, setFocus] = useState<{ lat: number; lon: number; zoom?: number; force?: boolean; key: number } | null>(null)
-  const [snap, setSnap] = useState<Snap>('half')
+  // piste B sur téléphone : la carte d'abord, le panneau réduit
+  const [snap, setSnap] = useState<Snap>(INTERFACE_B && !isDesktop() ? 'peek' : 'half')
   // aperçu d'une ligne survolée dans le panneau
   const [previewRoute, setPreviewRoute] = useState<number | null>(null)
   const preview = useMemo(() => ({
@@ -395,14 +416,17 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
   const [sheetH, setSheetH] = useState(0)
   const [desktop, setDesktop] = useState(isDesktop())
   useEffect(() => { const f = () => setDesktop(isDesktop()); window.addEventListener('resize', f); return () => window.removeEventListener('resize', f) }, [])
-  const padding = desktop ? { top: 70, bottom: 20, left: snap === 'peek' ? 110 : 504 } : { top: 64, bottom: Math.min(sheetH, window.innerHeight * 0.62), left: 0 }
+  const padding = desktop ? (INTERFACE_B ? { top: 76, bottom: 100, left: snap === 'peek' ? 12 : 420 } : { top: 70, bottom: 20, left: snap === 'peek' ? 110 : 504 }) : { top: 64, bottom: Math.min(sheetH, window.innerHeight * 0.62), left: 0 }
 
   // titre de la page : l'écran courant, puis le territoire (RGAA 8.6)
   // rubriques proposées (celles qui ont du contenu) et rubrique en cours
   const sections = THEMES.filter(([t]) => (t === 'lieux' ? !!pois?.pois.length : t === 'agenda' ? evenements.length > 0 : t === 'balades' ? parcours.length > 0 : true))
+  const dock = DOCK.filter(([r]) => r === 'transports' || r === 'trafic' || sections.some(([t]) => t === r))
   const section: Theme = tab !== 'explore' ? 'transports' : sections.some(([t]) => t === theme) ? theme : 'accueil'
   // couleur du panneau : celle de la fiche ouverte (lieu, événement, balade, arrêt), sinon celle de la rubrique
-  const rubrique: Theme = detail?.kind === 'evenement' || detail?.kind === 'salle' ? 'agenda' : detail?.kind === 'poi' ? 'lieux' : detail?.kind === 'parcours' ? 'balades'
+  // piste B : rubrique du dock en cours (aucune sur la carte d'accueil)
+  const rubriqueB: RubriqueB | null = tab === 'alerts' ? 'trafic' : section === 'accueil' ? null : section
+  const rubrique: Theme | 'trafic' = INTERFACE_B && tab === 'alerts' ? 'trafic' : detail?.kind === 'evenement' || detail?.kind === 'salle' ? 'agenda' : detail?.kind === 'poi' ? 'lieux' : detail?.kind === 'parcours' ? 'balades'
     : detail ? 'transports' : section
   const viewTitle = tab === 'explore'
     ? detail?.kind === 'place' ? net.places[detail.id]?.name ?? 'Arrêt'
@@ -429,8 +453,8 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
     else if (detail?.kind === 'sources') content = <SourcesView net={net} onBack={back} />
     else if (detail?.kind === 'fares' && fares) content = <FaresView net={net} fares={fares} onBack={back} />
     else if (recherche != null) content = <Recherche net={net} pois={pois} evenements={evenements} parcours={parcours} today={now.date} near={pos} q={recherche} setQ={setRecherche}
-      onClose={() => { setRecherche(null); setSnap('half'); requestAnimationFrame(() => document.querySelector<HTMLElement>('.search-pill')?.focus()) }} onPlace={openPlace} onRoute={openRoute} onPoi={openPoi} onEvenement={openEvenement} onParcours={openParcours} onAdresse={goLocation} />
-    else content = <Explore net={net} now={now} pos={pos} fav={fav} onPlace={openPlace} onRoute={openRoute} onSearch={() => { setRecherche(''); setSnap('full') }}
+      onClose={() => { setRecherche(null); setSnap('half'); requestAnimationFrame(() => document.querySelector<HTMLElement>('.pastille, .search-pill')?.focus()) }} onPlace={openPlace} onRoute={openRoute} onPoi={openPoi} onEvenement={openEvenement} onParcours={openParcours} onAdresse={goLocation} />
+    else content = <Explore net={net} now={now} pos={pos} fav={fav} onPlace={openPlace} onRoute={openRoute} onSearch={() => { setRecherche(''); setSnap('full') }} rechercheEnHaut={INTERFACE_B}
       onGoLocation={goLocation} onManageLocations={manageLocations} parcours={parcours} onParcours={openParcours} evenements={evtsPeriode} evtsTous={evenements} filtre={filtreAgenda} setFiltre={setFiltreAgenda} onEvenement={openEvenement} pois={pois} poiHidden={poiMasquees} onPoi={openPoi}
       onCategories={() => { setMenu('lieux'); setBasemapOpen(false) }} theme={theme} setTheme={setTheme} usageBalade={usageBalade} setUsageBalade={setUsageBalade} travaux={travaux} onTravaux={openTravaux} identite={identite} />
   } else if (tab === 'trip') content = <TripView net={net} now={now} pos={pos} state={trip} setState={setTrip} fares={fares} saved={fav.locations} onManageLocations={manageLocations} />
@@ -439,8 +463,21 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
 
   const allerSection = (t: Theme) => {
     setStack([]); setRecherche(null); setTab('explore'); setTheme(t)
-    if (snap === 'peek' && desktop) setSnap('half')  // téléphone : un panneau réduit le reste (la carte change de rubrique)
+    // téléphone : un panneau réduit le reste (la carte change de rubrique) ; piste B : le dock ouvre la rubrique
+    if (snap === 'peek' && (desktop || (INTERFACE_B && t !== 'accueil'))) setSnap('half')
   }
+  /** Piste B : retour à la carte d'accueil (panneau réduit sur téléphone). */
+  const retourCarte = () => { allerSection('accueil'); if (!desktop) setSnap('peek') }
+  /** Piste B : bouton du dock ; la rubrique déjà ouverte (sans fiche ni recherche) se referme sur la carte d'accueil. */
+  const allerRubrique = (r: RubriqueB) => {
+    if (r === rubriqueB && !(tab === 'explore' && (stack.length || recherche != null))) return retourCarte()
+    if (r !== 'trafic') return allerSection(r)
+    setStack([]); setRecherche(null); ouvrir('alerts')
+    if (snap === 'peek') setSnap('half')
+  }
+  const fermerRubrique = INTERFACE_B && rubriqueB && !(tab === 'explore' && (stack.length || recherche != null))
+    ? () => { retourCarte(); document.getElementById('contenu')?.focus() } : undefined
+  const ouvrirRecherche = () => { setStack([]); setTab('explore'); setRecherche(''); setSnap('full') }
   const switchTab = (t: Tab) => {
     if (t === tab && t === 'explore') setStack([])
     if (t === tab && t === 'trip') setTrip(s => ({ ...s, selected: null, booking: null }))
@@ -449,9 +486,9 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
     if (snap === 'peek' && desktop) setSnap('half')  // téléphone : un panneau réduit le reste (la carte change de rubrique)
   }
   // sous-rubriques des transports : en tête du panneau, hors fiche et recherche
-  const sousNav = section === 'transports' && !(tab === 'explore' && (stack.length || recherche != null)) && (
+  const sousNav = section === 'transports' && !(INTERFACE_B && tab === 'alerts') && !(tab === 'explore' && (stack.length || recherche != null)) && (
     <nav class="sous-nav" aria-label="Transports">
-      {SOUS_TRANSPORTS.map(([t, label]) => (
+      {SOUS_TRANSPORTS.filter(([t]) => !(INTERFACE_B && t === 'alerts')).map(([t, label]) => (
         <button key={t} class={tab === t ? 'on' : ''} aria-current={tab === t ? 'page' : undefined} onClick={() => switchTab(t)}>{label}</button>
       ))}
     </nav>
@@ -459,11 +496,11 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
 
   // fiche ouverte (arrêt, ligne, lieu…) sur téléphone : la barre du bas s'efface pour laisser la place à la carte,
   // la fiche a son bouton retour
-  const sansBarre = !desktop && tab === 'explore' && detail != null
+  const sansBarre = !INTERFACE_B && !desktop && tab === 'explore' && detail != null
 
   return (
     <RoutePreview.Provider value={preview}>
-    <div class={`shell${desktop ? ' desktop' : ''}${desktop && snap === 'peek' ? ' panneau-masque' : ''}${!desktop && snap === 'full' ? ' sheet-full' : ''}${sansBarre ? ' sans-barre' : ''}`}>
+    <div class={`shell${INTERFACE_B ? ' ib' : ''}${desktop ? ' desktop' : ''}${desktop && snap === 'peek' ? ' panneau-masque' : ''}${!desktop && snap === 'full' ? ' sheet-full' : ''}${sansBarre ? ' sans-barre' : ''}`}>
       <a class="skip-link" href="#contenu" onClick={e => { e.preventDefault(); if (snap === 'peek') setSnap('half'); document.getElementById('contenu')?.focus() }}>Aller au contenu</a>
       {!mapReady && <div class="map-loading" role="status"><div class="spinner" /> Chargement de la carte…</div>}
       <MapView net={net} start={commune ? [commune.lon, commune.lat] : undefined} basemap={basemap} ambiance={ambiance} couleur={couleur} onReady={() => setMapReady(true)} onDrag={() => { if (!desktop && snap !== 'peek') setSnap('peek') }} user={pos} highlightRoute={highlightRoute} previewRoute={previewRoute} journey={journey} focus={focus} padding={padding} onPlace={openPlace} onRoute={openRoute} kinds={kinds}
@@ -480,11 +517,21 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
       )}
       {menu === 'transports' && <TransportLegend net={net} kinds={kinds} toggle={toggleKind} setGroup={setKindGroup} onClose={() => { setMenu(null); basemapBtn.current?.focus() }} />}
       <div class="topbar">
-        {/* le client d'abord : la commune (ou le territoire), son logo ; le service en petit */}
+        {/* piste B : la recherche en tête, au nom de la commune, avec son blason (ou ses initiales) */}
+        {INTERFACE_B ? (
+          <button class="pastille" onClick={ouvrirRecherche} aria-label={`${commune ? `Rechercher à ${commune.nom}` : `Rechercher : ${net.tenant.name}`} : lieu, arrêt, événement, adresse`}>
+            {identite?.logo ? <img class="pastille-blason" src={contenusUrl(`logos/${identite.logo}`)} alt="" />
+              : <span class="pastille-blason initiales" aria-hidden="true">{initiales(identite?.nom || commune?.nom || net.tenant.name)}</span>}
+            <span class="pastille-txt">{commune ? `Rechercher à ${commune.nom}` : `Rechercher : ${net.tenant.name}`}</span>
+            <Icon name="search" />
+          </button>
+        ) : (
+        /* le client d'abord : la commune (ou le territoire), son logo ; le service en petit */
         <span class="brand">
           {identite?.logo ? <img class="brand-logo" src={contenusUrl(`logos/${identite.logo}`)} alt="" /> : <span class="brand-point" aria-hidden="true" />}
           <strong>{identite?.nom || commune?.nom || net.tenant.name}</strong><em>avec {BRAND.name}</em>
         </span>
+        )}
         <span class="top-actions">
           <span class="basemap-wrap">
             <button ref={basemapBtn} class="icon-btn floating" onClick={() => setBasemapOpen(o => !o)} aria-label="Carte : fond et éléments affichés" aria-expanded={basemapOpen} aria-controls="basemap-menu"><Icon name="layers" /></button>
@@ -507,21 +554,32 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
               </div>
             )}
           </span>
-          <button class="icon-btn floating" onClick={locate} aria-label="Me localiser"><Icon name="locate" /></button>
+          {!INTERFACE_B && <button class="icon-btn floating" onClick={locate} aria-label="Me localiser"><Icon name="locate" /></button>}
         </span>
       </div>
       </header>
-      <Sheet snap={snap} setSnap={setSnap} onHeight={setSheetH} desktop={desktop} barre={sansBarre ? 0 : 56} rubrique={rubrique} scrollKey={`${tab}|${stack.length}|${trip.selected}|${trip.booking}`}>
+      <Sheet snap={snap} setSnap={setSnap} onHeight={setSheetH} desktop={desktop} barre={INTERFACE_B ? DOCK_H : sansBarre ? 0 : 56} rubrique={rubrique} fermer={fermerRubrique} scrollKey={`${tab}|${stack.length}|${trip.selected}|${trip.booking}`}>
         {sousNav}
         {content}
       </Sheet>
-      <nav class="tabbar" aria-label="Navigation principale" style={{ '--n': sections.length }} inert={sansBarre} aria-hidden={sansBarre || undefined}>
+      {INTERFACE_B && <>
+        {/* bouton de position au-dessus du panneau (téléphone), en bas à droite de la carte (ordinateur) */}
+        <button class="icon-btn floating localiser" onClick={locate} aria-label="Me localiser" style={desktop ? undefined : { bottom: `calc(${sheetH + 12}px + env(safe-area-inset-bottom))` }}><Icon name="locate" /></button>
+        <nav class="dock" aria-label="Navigation principale" style={{ '--n': dock.length }}>
+          {dock.map(([r, label, icone]) => (
+            <button key={r} class={rubriqueB === r ? 'on' : ''} data-r={r} aria-current={rubriqueB === r ? 'page' : undefined} onClick={() => allerRubrique(r)}>
+              <span class="dock-ic"><Icon name={icone} /></span><span>{label}</span>
+            </button>
+          ))}
+        </nav>
+      </>}
+      {!INTERFACE_B && <nav class="tabbar" aria-label="Navigation principale" style={{ '--n': sections.length }} inert={sansBarre} aria-hidden={sansBarre || undefined}>
         {sections.map(([t, label]) => (
           <button key={t} class={section === t ? 'on' : ''} data-r={t} aria-current={section === t ? 'page' : undefined} onClick={() => allerSection(t)}>
             <span class="tab-ic"><Icon name={SECTION_ICONE[t]} /></span><span>{label}</span>
           </button>
         ))}
-      </nav>
+      </nav>}
     </div>
     </RoutePreview.Provider>
   )
@@ -577,8 +635,10 @@ const ORDRE: Snap[] = ['peek', 'half', 'full']
 const ZONE_HAUT = '.sheet-header, .sous-nav, .rubriques'
 
 /** Feuille glissante (mobile) / panneau latéral (bureau). */
-function Sheet({ snap, setSnap, onHeight, desktop, barre, rubrique, scrollKey, children }: {
-  snap: Snap; setSnap: (s: Snap) => void; onHeight: (h: number) => void; desktop: boolean; barre: number; rubrique: Theme; scrollKey: string; children: ComponentChildren
+function Sheet({ snap, setSnap, onHeight, desktop, barre, rubrique, scrollKey, fermer, children }: {
+  snap: Snap; setSnap: (s: Snap) => void; onHeight: (h: number) => void; desktop: boolean; barre: number; rubrique: string; scrollKey: string
+  /** piste B : referme la rubrique ouverte (retour à la carte d'accueil) */
+  fermer?: () => void; children: ComponentChildren
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
@@ -688,6 +748,7 @@ function Sheet({ snap, setSnap, onHeight, desktop, barre, rubrique, scrollKey, c
             aria-label={snap === 'peek' ? 'Agrandir le panneau' : 'Réduire le panneau'} />
         </div>
       )}
+      {fermer && <button class="icon-btn sheet-fermer" onClick={fermer} aria-label="Fermer la rubrique" title="Fermer la rubrique"><Icon name="close" /></button>}
       <main class="sheet-scroll" id="contenu" tabIndex={-1} ref={scroller as any}>{children}</main>
     </div></>
   )

@@ -777,3 +777,47 @@ button.card:active { transform: translateY(0) scale(.99); }
 .evt-compte { display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; min-height: 44px; margin: 4px 0 2px; }
 .evt-compte p { margin: 0; }
 .evt-effacer { min-height: 44px; padding: 0 4px; }
+
+/* ===== Piste B (?interface=b) : pastille de recherche, dock de rubriques, panneau en carte au-dessus du dock ===== */
+[data-r="trafic"] { --r: #b54a00; }
+.shell.ib .topbar { gap: 10px; }
+.pastille { flex: 1; min-width: 0; max-width: 440px; display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 6px 16px 6px 6px;
+  background: var(--surface); border-radius: 999px; box-shadow: 0 2px 12px rgba(21, 27, 61, .16); color: var(--muted); font-size: 16px; text-align: left; }
+.pastille:hover { box-shadow: 0 0 0 1px color-mix(in srgb, var(--brand) 40%, transparent), 0 4px 16px rgba(21, 27, 61, .18); }
+.pastille > svg { flex: none; color: var(--text); }
+.pastille-txt { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pastille-blason { width: 40px; height: 40px; flex: none; border-radius: 50%; object-fit: contain; }
+.pastille-blason.initiales { display: grid; place-items: center; background: var(--brand); color: #fff; font-weight: 800; font-size: 14px; letter-spacing: .02em; }
+
+/* dock : cinq rubriques, chacune dans sa couleur ; la rubrique ouverte prend la pastille pleine */
+.dock { position: absolute; z-index: 5; left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); display: grid;
+  grid-template-columns: repeat(var(--n, 5), minmax(0, 1fr)); gap: 2px; padding: 8px 4px; background: var(--surface); border-radius: 22px;
+  box-shadow: 0 4px 20px rgba(21, 27, 61, .18); }
+.dock button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 60px; border-radius: 14px;
+  font-size: 12.5px; font-weight: 600; color: var(--text); line-height: 1.15; }
+.dock-ic { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; background: var(--r-fond); color: var(--r); transition: background-color .15s ease, transform .15s ease; }
+.dock button:hover .dock-ic { background: color-mix(in srgb, var(--r) 18%, var(--surface)); }
+.dock button:active .dock-ic { transform: scale(.92); }
+.dock button.on { color: var(--r); font-weight: 800; }
+.dock button.on .dock-ic { background: var(--r); color: #fff; }
+
+/* panneau : une carte posée au-dessus du dock, qui ne le recouvre jamais */
+.shell.ib:not(.desktop) .sheet { left: 8px; right: 8px; bottom: calc(92px + env(safe-area-inset-bottom)); padding-bottom: 0; border-radius: 20px;
+  box-shadow: 0 4px 24px rgba(21, 27, 61, .2); }
+.sheet-fermer { position: absolute; top: 4px; right: 6px; z-index: 2; color: var(--muted); }
+.sheet-fermer:hover { color: var(--text); }
+.localiser { position: absolute; right: 12px; z-index: 3; transition: bottom .25s cubic-bezier(.2, .8, .2, 1), opacity .2s; }
+.shell.ib.sheet-full .localiser { opacity: 0; pointer-events: none; }
+
+/* ordinateur : panneau à gauche sous la pastille, dock centré sur la carte visible */
+.shell.ib.desktop { --pg: 420px; }
+.shell.ib.desktop.panneau-masque { --pg: 12px; }
+.shell.ib.desktop .pastille { flex: none; width: 396px; }
+.shell.ib.desktop .sheet { left: 12px; top: 76px; }
+.shell.ib.desktop .sheet-fermer { top: 8px; right: 8px; }
+.shell.ib.desktop .sheet-plier { left: 408px; }
+.shell.ib.desktop.panneau-masque .sheet-plier { left: 12px; }
+.shell.ib.desktop .dock { left: calc(var(--pg) + (100% - var(--pg)) / 2); right: auto; bottom: 16px; transform: translateX(-50%);
+  grid-template-columns: repeat(var(--n, 5), 84px); transition: left .25s cubic-bezier(.2, .8, .2, 1); }
+.shell.ib.desktop .localiser { bottom: 24px; right: 16px; }
+@media (prefers-reduced-motion: reduce) { .dock-ic, .localiser, .shell.ib.desktop .dock { transition: none; } .dock button:active .dock-ic { transform: none; } }
