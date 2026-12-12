@@ -91,6 +91,11 @@ export function EvenementsList({ evts, tous, today, onOpen, filtre, setFiltre, d
   const maj = (f: Partial<FiltreAgenda>) => { setFiltre({ ...filtre, ...f }); setTout(false) }
   const vus = tout ? evts : evts.slice(0, 8)
   const actif = filtreActif(filtre)
+  // le compte dit pour quand il vaut (« 3 événements le samedi 13 décembre ») : on voit que la liste a changé
+  const pourQuand = filtre.periode === 'jour' ? (filtre.date ? `le ${new Date(filtre.date + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}` : '')
+    : ({ auj: 'aujourd’hui', weekend: 'ce week-end', semaine: 'dans les 7 jours' } as Record<string, string>)[filtre.periode] ?? ''
+  /** change à chaque nouveau choix : la liste est redessinée, avec un court fondu */
+  const cle = [filtre.periode, filtre.date, filtre.cat, filtre.q.trim()].join('|')
   return (
     <Bloc id="evts-title" icon="calendar" titre="Agenda" sous={`${tous.length} événement${tous.length > 1 ? 's' : ''} à venir`} discret={discret}>
       <div class="segmented small-seg evt-periodes" role="group" aria-label="Quand (la carte suit le même choix)">
@@ -123,13 +128,15 @@ export function EvenementsList({ evts, tous, today, onOpen, filtre, setFiltre, d
         )}
       </div>
       <div class="evt-compte">
-        <p class="small muted" role="status">{evts.length} événement{evts.length > 1 ? 's' : ''}{actif && evts.length !== tous.length ? ` sur ${tous.length}` : ''}</p>
+        <p class="small muted" role="status"><strong key={cle} class="evt-n">{evts.length} événement{evts.length > 1 ? 's' : ''}{pourQuand ? ` ${pourQuand}` : ''}</strong>{actif && evts.length !== tous.length ? ` sur ${tous.length} à venir` : ''}</p>
         {actif && <button class="link evt-effacer" onClick={() => { setFiltre(FILTRE_VIDE); setTout(false) }}>Effacer les filtres</button>}
       </div>
+      <div key={cle} class="evt-resultats">
       {vus.map(e => <EvtRow key={e.id} e={e} today={today} onOpen={onOpen} />)}
       {!evts.length && videGuide && !filtre.cat && !filtre.q.trim() && filtre.periode !== 'tout'
         ? <AgendaVide tous={tous} today={today} filtre={filtre} onOpen={onOpen} maj={maj} />
         : !evts.length && <p class="muted">{filtre.cat || filtre.q.trim() ? 'Aucun événement ne correspond à ces critères' : 'Aucun événement'}{filtre.periode === 'jour' ? (filtre.date ? ' ce jour-là' : '') : filtre.periode === 'auj' ? ' aujourd’hui' : filtre.periode === 'weekend' ? ' ce week-end' : filtre.periode === 'semaine' ? ' dans les 7 jours' : ''}.</p>}
+      </div>
       {evts.length > 8 && <button class="link evt-plus" onClick={() => setTout(t => !t)} aria-expanded={tout}>{tout ? 'Voir moins' : `Voir les ${evts.length} événements`}</button>}
     </Bloc>
   )

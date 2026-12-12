@@ -784,6 +784,12 @@ button.card:active { transform: translateY(0) scale(.99); }
 .evt-filtre:focus-within { outline: 3px solid var(--focus); outline-offset: 2px; box-shadow: 0 0 0 2px #fff; }
 .evt-compte { display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; min-height: 44px; margin: 4px 0 2px; }
 .evt-compte p { margin: 0; }
+/* nouveau choix de jour ou de période : le compte s'éclaire et la liste apparaît en fondu (on voit qu'elle a changé) */
+.evt-n { color: var(--text); border-radius: 6px; animation: evt-maj 1.2s ease-out; }
+.evt-resultats { animation: evt-arrivee .35s ease-out; }
+@keyframes evt-maj { from { background: color-mix(in srgb, var(--r, var(--brand)) 22%, transparent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--r, var(--brand)) 22%, transparent); } to { background: transparent; box-shadow: 0 0 0 4px transparent; } }
+@keyframes evt-arrivee { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .evt-n { animation-duration: 1.2s; } .evt-resultats { animation: none; } }
 .evt-effacer { min-height: 44px; padding: 0 4px; }
 
 /* ===== Piste B (?interface=b) : pastille de recherche, dock de rubriques, panneau en carte au-dessus du dock ===== */
