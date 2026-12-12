@@ -178,7 +178,7 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
       : <RubriqueTete icon="bus" titre="Transports" sous={`Départs, lignes et gares · ${net.tenant.name}`} />)
     : actif === 'lieux' ? <RubriqueTete icon="pin" titre="Lieux" sous={`${procheLieux.length} lieu${procheLieux.length > 1 ? 'x' : ''} à moins de 1,5 km${nbMasquees ? ` · ${pluriel(nbMasquees, 'catégorie')} masquée${nbMasquees > 1 ? 's' : ''}` : ''}`} />
     : actif === 'agenda' ? <RubriqueTete icon="calendar" titre="Agenda" sous={rechercheEnHaut && filtre.periode !== 'tout'
-        ? `${({ jour: 'Ce jour-là', auj: 'Aujourd’hui', weekend: 'Ce week-end', semaine: 'Ces 7 jours' } as Record<string, string>)[filtre.periode] ?? ''} · ${pluriel(evenements.length, 'sortie')}`
+        ? `${({ jour: 'Ce jour-là', auj: 'Aujourd’hui', weekend: 'Ce week-end', semaine: 'Ces 7 jours' } as Record<string, string>)[filtre.periode] ?? ''} · ${evenements.length ? pluriel(evenements.length, 'sortie') : 'aucune sortie'}`
         : `${pluriel(evtsTous.length, 'événement')} à venir`} />
     : <RubriqueTete icon="walk" titre="Balades" sous={`${pluriel(balades.length, 'balade')} à pied et à vélo, des plus proches aux plus lointaines`} />
 
@@ -312,7 +312,7 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
     </Bloc>
     </>
   )
-  else if (actif === 'agenda') panneau = <EvenementsList evts={evenements} tous={evtsTous} today={now.date} onOpen={onEvenement} filtre={filtre} setFiltre={setFiltre} discret />
+  else if (actif === 'agenda') panneau = <EvenementsList evts={evenements} tous={evtsTous} today={now.date} onOpen={onEvenement} filtre={filtre} setFiltre={setFiltre} discret videGuide={rechercheEnHaut} />
   else {
     const filtrees = balades.filter(p => usageBalade === 'tout' || p.usage === usageBalade || p.usage === 'mixte')
     const aVelo = balades.some(p => p.usage !== 'pied'), aPied = balades.some(p => p.usage !== 'velo')

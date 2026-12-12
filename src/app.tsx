@@ -8,7 +8,7 @@ import { MapView, type Basemap } from './map'
 import type { Map as MLMap } from 'maplibre-gl'
 import { Icon, RoutePreview } from './ui'
 import { RoutePreviewCard } from './preview'
-import { useFavorites } from './store'
+import { LOCATION_META, useFavorites } from './store'
 import { Explore, PlaceView, RouteView, THEMES, type Theme, type UsageBalade } from './views/explore'
 import { ParcoursView } from './views/parcours'
 import { EvenementView, SalleView } from './views/evenements'
@@ -168,8 +168,14 @@ export function App() {
     if (COMMUNE) loadCommunes().then(cs => setCommune(cs.find(c => c.code === COMMUNE && c.territoire === TENANT) ?? null)).catch(() => setCommune(null))
   }, [])
   if (!TENANT) return memo ? <div class="splash"><div class="spinner" /><p>Ouverture de votre commune…</p></div> : <CommunePicker />
-  if (error) return <div class="splash"><strong>Impossible de charger les données</strong><p>{error}</p></div>
-  if (!net || commune === undefined) return <div class="splash"><div class="spinner" /><p>Chargement du réseau…</p></div>
+  if (error) return (
+    <div class="splash" role="alert"><strong>Impossible de charger les données</strong>
+      <p>{navigator.onLine ? 'Les lignes et les horaires n’ont pas pu être lus. Réessayez dans un instant.' : 'Pas de connexion internet. Vérifiez le réseau mobile ou le wifi.'}</p>
+      {navigator.onLine && <p class="small">Détail technique : {error}</p>}
+      <button class="btn primary" onClick={() => location.reload()}>Réessayer</button>
+    </div>
+  )
+  if (!net || commune === undefined) return <div class="splash" role="status"><div class="spinner" aria-hidden="true" /><p>Chargement des lignes et des horaires…</p></div>
   return <Shell net={net} commune={commune} />
 }
 
@@ -207,6 +213,34 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
     )
   }
   useEffect(locate, [])
+  // piste B : connexion perdue en cours de route (les horaires déjà chargés restent consultables)
+  const [enLigne, setEnLigne] = useState(navigator.onLine)
+  useEffect(() => {
+    const maj = () => setEnLigne(navigator.onLine)
+    addEventListener('online', maj); addEventListener('offline', maj)
+    return () => { removeEventListener('online', maj); removeEventListener('offline', maj) }
+  }, [])
+  // piste B : avis « position non partagée » sur la carte d'accueil (masquable), choix du point de départ
+  const [avisPosFerme, setAvisPosFerme] = useState(false)
+  const [choixDepart, setChoixDepart] = useState(false)
+  const [geoBloquee, setGeoBloquee] = useState(false)
+  useEffect(() => {
+    if (!pos.simulated || !navigator.permissions) return
+    navigator.permissions.query({ name: 'geolocation' }).then(p => setGeoBloquee(p.state === 'denied')).catch(() => {})
+  }, [pos.simulated, pos.reason])
+  const partirDe = (l: { lat: number; lon: number; name: string }) => {
+    setPos({ lat: l.lat, lon: l.lon, simulated: true, reason: 'Départ choisi', at: l.name })
+    setFocus({ lat: l.lat, lon: l.lon, zoom: 15, force: true, key: Date.now() })
+    setChoixDepart(false)
+  }
+  const etatsRef = useRef<HTMLDivElement>(null)
+  const [etatsH, setEtatsH] = useState(0)
+  useEffect(() => {
+    const el = etatsRef.current
+    if (!el) { setEtatsH(0); return }
+    const ro = new ResizeObserver(() => setEtatsH(el.offsetHeight))
+    ro.observe(el); return () => ro.disconnect()
+  })
 
   const [fares, setFares] = useState<Fares | null>(null)
   useEffect(() => { loadFares().then(setFares) }, [])
@@ -589,9 +623,39 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
           {!INTERFACE_B && <button class="icon-btn floating" onClick={locate} aria-label="Me localiser"><Icon name="locate" /></button>}
         </span>
       </div>
+      {INTERFACE_B && (!enLigne || (accueilCarte && pos.simulated && pos.reason !== 'Localisation en attente' && !avisPosFerme)) && (
+        <div class="etats" ref={etatsRef}>
+          {!enLigne && (
+            <p class="etat-carte hors-ligne" role="status"><Icon name="alert" size={20} />
+              <span><strong>Hors connexion</strong> Les horaires déjà chargés restent affichés, sans temps réel ni mise à jour.</span></p>
+          )}
+          {accueilCarte && pos.simulated && pos.reason !== 'Localisation en attente' && !avisPosFerme && (
+            <div class="etat-carte position">
+              <Icon name="locate" size={20} />
+              <span class="etat-txt">
+                <strong>{pos.reason === 'Départ choisi' ? `Départ : ${pos.at}` : pos.reason === 'Vous êtes hors du territoire' ? 'Vous êtes hors du territoire' : 'Position non partagée'}</strong>
+                {pos.reason !== 'Départ choisi' && <> Distances comptées depuis {pos.at}.</>}
+              </span>
+              <button class="btn etat-btn" aria-expanded={choixDepart} aria-controls="choix-depart" onClick={() => setChoixDepart(v => !v)}>Changer</button>
+              <button class="icon-btn etat-fermer" aria-label="Masquer cet avis" onClick={() => { setAvisPosFerme(true); setChoixDepart(false); requestAnimationFrame(() => document.querySelector<HTMLElement>('.pastille')?.focus()) }}><Icon name="close" size={18} /></button>
+              {choixDepart && (
+                <div class="choix-depart" id="choix-depart">
+                  {geoBloquee
+                    ? <p class="small">La localisation est bloquée pour ce site : autorisez-la dans les réglages du navigateur, puis rechargez la page.</p>
+                    : <button class="btn" onClick={() => { locate(); setChoixDepart(false) }}><Icon name="locate" size={18} /> Utiliser ma position</button>}
+                  {fav.locations.map(l => (
+                    <button key={l.id} class="btn" onClick={() => partirDe({ lat: l.lat, lon: l.lon, name: l.label || l.name })}><Icon name={LOCATION_META[l.kind].icon} size={18} /> Partir de : {l.label || l.name}</button>
+                  ))}
+                  {pos.reason === 'Départ choisi' && <button class="btn" onClick={() => partirDe({ lat: hub.lat, lon: hub.lon, name: hub.at })}><Icon name="bus" size={18} /> Partir de : {hub.at}</button>}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
       </header>
       {accueilCarte && <BullesCarte carte={carteML} bulles={surLaCarte.bulles} onBulle={agirCarte}
-        zone={desktop ? { top: 76, bottom: 90, left: snap === 'peek' ? 12 : 420, right: 72 } : { top: 72, bottom: sheetH + 64, left: 0, right: 0 }} />}
+        zone={desktop ? { top: Math.max(76, etatsH && etatsH + 24), bottom: 90, left: snap === 'peek' ? 12 : 420, right: 72 } : { top: etatsH ? etatsH + 96 : 72, bottom: sheetH + 64, left: 0, right: 0 }} />}
       {INTERFACE_B && accueilCarte && surLaCarte.groupes.length > 0 && (
         <button class="voir-liste" onClick={ouvrirListe} style={desktop ? undefined : { bottom: `calc(${sheetH + 12}px + env(safe-area-inset-bottom))` }}>
           <Icon name="list" /> Voir en liste

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { addDays, distance, fmtHM, inWindow, lieuPrecis, parAuteur, type Evenement, type Network, type Pois } from '../net'
 import { lieuDeLEvenement } from './lieu'
 import { normalize } from '../search'
-import { FILTRE_VIDE, PERIODES, filtreActif, type FiltreAgenda, type Salle } from '../agenda'
+import { FILTRE_VIDE, PERIODES, dansPeriode, filtreActif, weekend, type FiltreAgenda, type Salle } from '../agenda'
 import { Bloc, DistanceVous, Header, Icon } from '../ui'
 import { contenusUrl } from '../tenant'
 import { icsEvenement, nomIcs } from '../ics'
@@ -37,16 +37,40 @@ export function EvtRow({ e, today, onOpen, lieu = true }: { e: Evenement; today:
   )
 }
 
+/** Période sans sortie : la prochaine annoncée, et une période plus large (7 jours, sinon tout l'agenda). */
+function AgendaVide({ tous, today, filtre, onOpen, maj }: {
+  tous: Evenement[]; today: string; filtre: FiltreAgenda; onOpen: (id: string) => void; maj: (f: Partial<FiltreAgenda>) => void
+}) {
+  const fin = filtre.periode === 'auj' ? today : filtre.periode === 'semaine' ? addDays(today, 6) : filtre.periode === 'weekend' ? weekend(today)[1] : filtre.date || today
+  const quand = ({ auj: 'aujourd’hui', weekend: 'ce week-end', semaine: 'dans les 7 jours', jour: 'ce jour-là' } as Record<string, string>)[filtre.periode] ?? ''
+  const prochaine = tous.filter(e => e.debut > fin).sort((a, b) => a.debut.localeCompare(b.debut) || a.heure_debut.localeCompare(b.heure_debut))[0]
+  const semaine = filtre.periode !== 'semaine' && tous.some(e => dansPeriode(e, 'semaine', today))
+  const jourLong = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })
+  return (
+    <div class="etat-vide" role="status">
+      <span class="etat-vide-ic" aria-hidden="true"><Icon name="calendar" size={26} /></span>
+      <p class="etat-vide-titre">Aucune sortie annoncée {quand}</p>
+      {prochaine && <p>La prochaine : <button class="link" onClick={() => onOpen(prochaine.id)}>{prochaine.titre}</button>, {jourLong(prochaine.debut)}.</p>}
+      {filtre.periode === 'jour' && prochaine
+        ? <button class="btn primary" onClick={() => maj({ date: prochaine.debut })}>Voir le {jourLong(prochaine.debut)}</button>
+        : <button class="btn primary" onClick={() => maj(semaine ? { periode: 'semaine', date: '' } : { periode: 'tout', date: '' })}>
+            {semaine ? 'Voir les 7 prochains jours' : 'Voir tout l’agenda'}
+          </button>}
+    </div>
+  )
+}
+
 /** « Jeu. 10 déc. » */
 const jourCourt = (d: string) =>
   new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' }).replace(/^./, c => c.toUpperCase())
 
 /** Agenda : filtres (quand, mot-clé, type ; la carte suit les mêmes choix) et liste des événements. */
-export function EvenementsList({ evts, tous, today, onOpen, filtre, setFiltre, discret = false }: {
+export function EvenementsList({ evts, tous, today, onOpen, filtre, setFiltre, discret = false, videGuide = false }: {
   /** événements retenus par les filtres */ evts: Evenement[]
   /** événements à venir, sans filtre (types proposés) */ tous: Evenement[]
   today: string; onOpen: (id: string) => void; filtre: FiltreAgenda; setFiltre: (f: FiltreAgenda) => void
   /** l'en-tête de la rubrique Agenda tient lieu de titre */ discret?: boolean
+  /** piste B : période vide → la prochaine sortie et une période plus large */ videGuide?: boolean
 }) {
   const [tout, setTout] = useState(false)
   // « Un jour… » : le champ date apparaît et prend le focus (calendrier ouvert quand le navigateur le permet)
@@ -103,7 +127,9 @@ export function EvenementsList({ evts, tous, today, onOpen, filtre, setFiltre, d
         {actif && <button class="link evt-effacer" onClick={() => { setFiltre(FILTRE_VIDE); setTout(false) }}>Effacer les filtres</button>}
       </div>
       {vus.map(e => <EvtRow key={e.id} e={e} today={today} onOpen={onOpen} />)}
-      {!evts.length && <p class="muted">{filtre.cat || filtre.q.trim() ? 'Aucun événement ne correspond à ces critères' : 'Aucun événement'}{filtre.periode === 'jour' ? (filtre.date ? ' ce jour-là' : '') : filtre.periode === 'auj' ? ' aujourd’hui' : filtre.periode === 'weekend' ? ' ce week-end' : filtre.periode === 'semaine' ? ' dans les 7 jours' : ''}.</p>}
+      {!evts.length && videGuide && !filtre.cat && !filtre.q.trim() && filtre.periode !== 'tout'
+        ? <AgendaVide tous={tous} today={today} filtre={filtre} onOpen={onOpen} maj={maj} />
+        : !evts.length && <p class="muted">{filtre.cat || filtre.q.trim() ? 'Aucun événement ne correspond à ces critères' : 'Aucun événement'}{filtre.periode === 'jour' ? (filtre.date ? ' ce jour-là' : '') : filtre.periode === 'auj' ? ' aujourd’hui' : filtre.periode === 'weekend' ? ' ce week-end' : filtre.periode === 'semaine' ? ' dans les 7 jours' : ''}.</p>}
       {evts.length > 8 && <button class="link evt-plus" onClick={() => setTout(t => !t)} aria-expanded={tout}>{tout ? 'Voir moins' : `Voir les ${evts.length} événements`}</button>}
     </Bloc>
   )

@@ -964,3 +964,30 @@ button.card:active { transform: translateY(0) scale(.99); }
 .balade-arret svg { flex: none; margin-top: 1px; }
 .balades-sources { margin-top: 10px; }
 .tuile-loin { font-size: 13px; color: var(--muted); }
+
+/* ===== piste B : états difficiles (lot 7) ===== */
+.etats { position: absolute; z-index: 3; top: calc(max(12px, env(safe-area-inset-top)) + 76px); left: 12px; right: 12px; display: flex; flex-direction: column; gap: 8px; max-width: 520px; }
+.shell.ib.desktop .etats { top: max(12px, env(safe-area-inset-top)); left: calc(var(--pg) + 16px); right: auto; width: min(460px, calc(100% - var(--pg) - 88px)); }
+.shell.sheet-full .etats { display: none; }
+.etat-carte { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 0; padding: 10px 10px 10px 14px; border-radius: 16px;
+  background: var(--surface); color: var(--text); font-size: 14px; line-height: 1.35; box-shadow: 0 2px 12px rgba(21, 27, 61, .14); }
+.etat-carte > svg { flex: none; color: var(--brand); }
+.etat-carte strong { display: block; font-size: 15px; }
+.etat-txt { flex: 1 1 160px; min-width: 0; color: var(--muted); }
+.etat-txt strong { color: var(--text); }
+.etat-btn { min-height: 44px; padding: 0 16px; border-radius: 999px; }
+.etat-fermer { flex: none; }
+.etat-carte.hors-ligne { background: #fff4e5; box-shadow: 0 0 0 1px #f0b46c, 0 2px 12px rgba(21, 27, 61, .14); }
+.etat-carte.hors-ligne > svg { color: #b54a00; }
+.etat-carte.hors-ligne > span { flex: 1; }
+.choix-depart { flex-basis: 100%; display: flex; flex-direction: column; gap: 6px; padding-top: 4px; }
+.choix-depart .btn { justify-content: flex-start; min-height: 44px; }
+.choix-depart p { margin: 0; color: var(--text); }
+.etat-vide { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 20px 8px 8px; text-align: center; }
+.etat-vide p { margin: 0; color: var(--muted); }
+.etat-vide .etat-vide-titre { font-size: 17px; font-weight: 800; color: var(--text); }
+.etat-vide-ic { display: grid; place-items: center; width: 60px; height: 60px; border-radius: 50%; color: var(--r, var(--brand)); background: color-mix(in srgb, var(--r, var(--brand)) 12%, var(--surface)); }
+.etat-vide .btn { margin-top: 6px; }
+.splash .btn { justify-self: center; }
+.etat-carte.position { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; padding-right: 6px; }
+.etat-carte.position .choix-depart { grid-column: 1 / -1; }
