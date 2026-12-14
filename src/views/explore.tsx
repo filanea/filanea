@@ -173,7 +173,7 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
   // en-tête de la rubrique : son nom et ce qu'elle contient (le détail des blocs suit)
   const pluriel = (n: number, mot: string) => `${n} ${mot}${n > 1 ? 's' : ''}`
   const jour = new Date(`${now.date}T12:00:00`).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })
-  const tete = actif === 'accueil' ? <RubriqueTete icon="locate" titre="Près d’ici" surtitre={jour.charAt(0).toUpperCase() + jour.slice(1)} sous="Départs, sorties et lieux autour de vous" />
+  const tete = actif === 'accueil' ? <RubriqueTete icon="locate" titre="Près d’ici" surtitre={jour.charAt(0).toUpperCase() + jour.slice(1)} sous="Sorties, lieux, balades et départs autour de vous" />
     : actif === 'transports' ? (rechercheEnHaut ? <RubriqueTete icon="bus" titre="Bus et trajets" sous="Arrêts proches · prochains départs" />
       : <RubriqueTete icon="bus" titre="Transports" sous={`Départs, lignes et gares · ${net.tenant.name}`} />)
     : actif === 'lieux' ? <RubriqueTete icon="pin" titre="Lieux" sous={`${procheLieux.length} lieu${procheLieux.length > 1 ? 'x' : ''} à moins de 1,5 km${nbMasquees ? ` · ${pluriel(nbMasquees, 'catégorie')} masquée${nbMasquees > 1 ? 's' : ''}` : ''}`} />
@@ -185,15 +185,7 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
   let panneau
   if (actif === 'accueil') panneau = (
     <>
-      {fav.locations.length > 0 && (
-        <Bloc id="myloc-title" icon="home" titre="Mes lieux">
-          {fav.locations.slice(0, 4).map(l => <LocationCard key={l.id} net={net} loc={l} now={now} pos={pos} onGo={onGoLocation} />)}
-        </Bloc>
-      )}
-      <Bloc id="deps-proches" icon="bus" titre="Prochains départs" action={<VoirTout label="Tout voir" onClick={() => setTheme('transports')} />}>
-        {departs(2)}
-      </Bloc>
-      <TravauxProches travaux={travaux} today={now.date} pos={pos} onOpen={onTravaux} />
+      {/* sorties, lieux et balades d'abord ; les transports (trajets enregistrés, départs, travaux) ensuite */}
       {evtsTous.length > 0 && (
         <Bloc id="evts-resume" icon="calendar" titre="À venir" action={<VoirTout label={`Agenda (${evtsTous.length})`} onClick={() => setTheme('agenda')} />}>
           {evtsTous.slice(0, 2).map(e => <EvtRow key={e.id} e={e} today={now.date} onOpen={onEvenement} />)}
@@ -209,6 +201,15 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
           <ParcoursList parcours={balades.slice(0, 1)} onOpen={onParcours} titre={false} />
         </Bloc>
       )}
+      {fav.locations.length > 0 && (
+        <Bloc id="myloc-title" icon="home" titre="Mes lieux">
+          {fav.locations.slice(0, 4).map(l => <LocationCard key={l.id} net={net} loc={l} now={now} pos={pos} onGo={onGoLocation} />)}
+        </Bloc>
+      )}
+      <Bloc id="deps-proches" icon="bus" titre="Prochains départs" action={<VoirTout label="Tout voir" onClick={() => setTheme('transports')} />}>
+        {departs(2)}
+      </Bloc>
+      <TravauxProches travaux={travaux} today={now.date} pos={pos} onOpen={onTravaux} />
       {!fav.locations.length && <button class="row-btn loc-invite" onClick={onManageLocations}><Icon name="home" size={18} /> Enregistrer domicile, travail ou école pour voir le prochain trajet en tête de liste</button>}
     </>
   )
