@@ -67,11 +67,14 @@ function connectionsFor(net: Network, date: string, opt: RouterOptions, tripDate
   return conns
 }
 
-const cache = new Map<string, { conns: Conn[]; tripDates: Map<number, string> }>()
+// un cache par réseau : deux territoires chargés dans la même page ne partagent pas leurs connexions
+const caches = new WeakMap<Network, Map<string, { conns: Conn[]; tripDates: Map<number, string> }>>()
 
 function getConnections(net: Network, date: string, opt: RouterOptions) {
   const tadOk = opt.includeTad && tadBookable(net, date, opt.now)
   const key = `${date}|${opt.includeScolaire}|${tadOk}|${opt.includeTrain !== false}`
+  let cache = caches.get(net)
+  if (!cache) caches.set(net, cache = new Map())
   let c = cache.get(key)
   if (!c) {
     const tripDates = new Map<number, string>()
@@ -91,7 +94,11 @@ function nearStops(net: Network, p: Point, maxWalk: number): [number, number, nu
 }
 
 /** Un passage CSA : itinéraire arrivant au plus tôt en partant après `t0`. */
-function scan(net: Network, conns: Conn[], tripDates: Map<number, string>, origin: Point, dest: Point, t0: number, maxWalk: number, allowDirectWalk = true): Journey | null {
+/**
+ * `transitOnly` : le trajet doit emprunter au moins une course (la marche directe est proposée à part) ;
+ * sans lui, un bus qui arrive quelques minutes après le piéton n'était jamais trouvé.
+ */
+function scan(net: Network, conns: Conn[], tripDates: Map<number, string>, origin: Point, dest: Point, t0: number, maxWalk: number, allowDirectWalk = true, transitOnly = false): Journey | null {
   const n = net.stops.length
   const S = new Float64Array(n).fill(Infinity)
   const byVehicle = new Uint8Array(n)
@@ -106,8 +113,11 @@ function scan(net: Network, conns: Conn[], tripDates: Map<number, string>, origi
   for (const [s, sec] of nearStops(net, dest, maxWalk)) egress.set(s, sec)
 
   const directM = distance(origin.lat, origin.lon, dest.lat, dest.lon)
-  let best = allowDirectWalk && directM <= 2500 ? t0 + walkSeconds(directM) : Infinity
+  let best = !transitOnly && allowDirectWalk && directM <= 2500 ? t0 + walkSeconds(directM) : Infinity
   let bestStop = -1
+  // arrivée la plus tôt déjà atteinte par une course (et la marche finale) : les connexions plus tardives n'y changent rien
+  let bound = Infinity
+  const reach = (s: number, t: number) => { const eg = egress.get(s); if (eg != null && t + eg < bound) bound = t + eg }
 
   // première connexion partant après t0 (recherche dichotomique)
   let lo = 0, hi = conns.length
@@ -115,7 +125,7 @@ function scan(net: Network, conns: Conn[], tripDates: Map<number, string>, origi
 
   for (let i = lo; i < conns.length; i++) {
     const c = conns[i]
-    if (c.dep >= best) break
+    if (c.dep >= best || c.dep >= bound) break
     const onTrip = boarded.has(c.trip)
     if (!onTrip) {
       const isTrain = net.routes[net.trips[c.trip % net.trips.length].route].kind === 'train'
@@ -129,13 +139,15 @@ function scan(net: Network, conns: Conn[], tripDates: Map<number, string>, origi
       byVehicle[c.to] = 1
       byBooking[c.to] = net.trips[c.trip % net.trips.length].booking ? 1 : 0
       J[c.to] = { k: 'ride', board: boarded.get(c.trip)!, alight: i }
+      reach(c.to, c.arr)
       for (const [to, sec] of net.foot[c.to]) {
-        if (c.arr + sec < S[to]) { S[to] = c.arr + sec; byVehicle[to] = 0; byBooking[to] = byBooking[c.to]; J[to] = { k: 'walk', from: c.to, sec } }
+        if (c.arr + sec < S[to]) { S[to] = c.arr + sec; byVehicle[to] = 0; byBooking[to] = byBooking[c.to]; J[to] = { k: 'walk', from: c.to, sec }; reach(to, S[to]) }
       }
     }
   }
   // meilleure sortie
   for (const [s, sec] of egress) {
+    if (transitOnly && (!J[s] || J[s].k === 'access')) continue
     if (S[s] + sec < best) { best = S[s] + sec; bestStop = s }
   }
   if (!isFinite(best)) return null
@@ -284,10 +296,21 @@ export function plan(net: Network, origin: Point, dest: Point, date: string, t0:
   }
 }
 
+/** L'option à pied passe avant les transports : courte (≤ 15 min) ou nettement plus rapide (10 min d'avance). */
+export function walkFirst(walk: Journey | undefined, journeys: Journey[]): boolean {
+  if (!walk) return false
+  if (!journeys.length) return true
+  return walk.arr - walk.dep <= 15 * 60 || walk.arr + 600 <= Math.min(...journeys.map(j => j.arr))
+}
+
 function planWalk(net: Network, origin: Point, dest: Point, date: string, t0: number, opt: RouterOptions, maxWalk: number): PlanResult {
   const notes: string[] = []
   const journeys: Journey[] = []
-  let directWalk: Journey | undefined
+  // marche directe (≤ 2,5 km) : proposée à côté des transports, sans les remplacer
+  const directM = distance(origin.lat, origin.lon, dest.lat, dest.lon)
+  const directWalk: Journey | undefined = directM <= 2500
+    ? finalize([{ type: 'walk', from: origin, to: dest, dep: t0, arr: t0 + walkSeconds(directM), meters: Math.round(directM * 1.25) }])
+    : undefined
   const seen = new Set<string>()
   let t = t0
   // on peut chercher sur le jour J et, si rien, sur J+1
@@ -296,10 +319,10 @@ function planWalk(net: Network, origin: Point, dest: Point, date: string, t0: nu
     const base = d === date ? 0 : 86400
     t = d === date ? t0 : 0
     for (let k = 0; k < 8 && journeys.length < 4; k++) {
-      const j = scan(net, conns, tripDates, origin, dest, t, maxWalk)
+      const j = scan(net, conns, tripDates, origin, dest, t, maxWalk, false, true)
       if (!j) break
-      if (j.key === 'walk') { directWalk = directWalk ?? shift(j, base); break }
-      const first = j.legs.find(l => l.type === 'ride')!
+      const first = j.legs.find(l => l.type === 'ride')
+      if (!first) break
       if (!seen.has(j.key)) { seen.add(j.key); journeys.push(shift(j, base)) }
       t = first.dep + 60
     }
@@ -326,7 +349,11 @@ function planWalk(net: Network, origin: Point, dest: Point, date: string, t0: nu
   }
   // à arrivée voisine (≤ 10 min), on écarte l'option qui fait marcher nettement plus (≥ 300 m)
   const walkier = (o: Journey, j: Journey) => o.arr <= j.arr + 600 && o.transfers <= j.transfers && o.walkMeters + 300 <= j.walkMeters
-  const kept = journeys.filter(j => !journeys.some(o => o !== j && (dominates(o, j) || walkier(o, j))))
+  // face à la marche directe : inutile si l'on marche autant, ou si l'on arrive bien après le piéton
+  // (on tolère un retard égal à la durée de la marche, au moins 15 min : attendre assis vaut mieux que marcher)
+  const useful = (j: Journey) => !directWalk || (j.walkMeters < directWalk.walkMeters &&
+    j.arr <= directWalk.arr + Math.max(15 * 60, directWalk.arr - directWalk.dep))
+  const kept = journeys.filter(j => useful(j) && !journeys.some(o => o !== j && (dominates(o, j) || walkier(o, j))))
   return { journeys: kept.sort((a, b) => a.arr - b.arr || b.dep - a.dep).slice(0, 6), directWalk, notes }
 }
 

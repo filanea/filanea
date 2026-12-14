@@ -8,7 +8,7 @@ import { Bloc, BusWhen, Empty, Header, Icon, MairieMessages, MessageAccueil, Pil
 import { busStatus, useBusRealtime } from '../busRealtime'
 import { TrainBoard } from '../trains'
 import { INTERFACE_B } from '../interface'
-import { plan, type Journey } from '../router'
+import { plan, walkFirst, type Journey } from '../router'
 import { LOCATION_META, type SavedLocation } from '../store'
 import { lineScheme, schemeWorthShowing, shareLabel, type Scheme, type Variant } from '../lineScheme'
 import type { Favorites } from '../store'
@@ -68,7 +68,7 @@ function LocationCard({ net, loc, now, pos, onGo }: { net: Network; loc: SavedLo
   }, [net, loc.id, loc.lat, loc.lon, pos.lat, pos.lon, now.date, minute])
   let body
   if ('here' in res) body = <span class="muted">Vous y êtes</span>
-  else if (res.walk && (!res.best || res.walk.arr <= res.best.arr)) body = <span>À pied · <strong>{fmtDuration(res.walk.arr - res.walk.dep)}</strong></span>
+  else if (res.walk && walkFirst(res.walk, res.best ? [res.best] : [])) body = <span>À pied · <strong>{fmtDuration(res.walk.arr - res.walk.dep)}</strong></span>
   else if (res.best) {
     const inMin = Math.round((res.best.dep - now.sec) / 60)
     const rides = res.best.legs.filter(l => l.type === 'ride') as any[]

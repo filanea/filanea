@@ -3,7 +3,7 @@ import { BRAND } from '../brand'
 import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { Fares, Kind, Network, fmtHM, fmtDuration, fmtDay, addDays, fmtEur } from '../net'
-import { Journey, Leg, PlanResult, Point, plan, planArriveBy, tadBookable } from '../router'
+import { Journey, Leg, PlanResult, Point, plan, planArriveBy, tadBookable, walkFirst } from '../router'
 import { Suggestion, searchAddress, searchLocal, searchPois } from '../search'
 import { Empty, Header, Icon, Pill, TheoNotice } from '../ui'
 import { RtNote, TrainRowView, connectingTrains } from '../trains'
@@ -235,7 +235,7 @@ export function TripView({ net, now, pos, state, setState, fares, saved = [], on
 
 function legIcons(net: Network, j: Journey) {
   return j.legs.map((l, k) => l.type === 'walk'
-    ? (l.meters > 60 ? <span key={k} class="leg-walk" aria-label={`${Math.max(1, Math.round((l.arr - l.dep) / 60))} minutes à pied`}><Icon name="walk" size={16} />{Math.max(1, Math.round((l.arr - l.dep) / 60))} min</span> : null)
+    ? (l.meters > 60 ? <span key={k} class="leg-walk" aria-label={`${Math.max(1, Math.round((l.arr - l.dep) / 60))} minute${Math.round((l.arr - l.dep) / 60) > 1 ? 's' : ''} à pied`}><Icon name="walk" size={16} />{Math.max(1, Math.round((l.arr - l.dep) / 60))} min</span> : null)
     : <Pill key={k} route={net.routes[l.trip.route]} small />)
 }
 
@@ -243,6 +243,16 @@ function legIcons(net: Network, j: Journey) {
 const KIND_PHRASE: Record<Kind, string> = { urbain: 'bus urbains', tad: 'transport à la demande', scolaire: 'lignes scolaires', region: 'cars Région', train: 'trains' }
 function Results({ net, now, res, at, fares, onOpen }: { net: Network; now: Now; res: PlanResult; at: { date: string; sec: number }; fares: Fares | null; onOpen: (k: number) => void }) {
   const isToday = at.date === now.date
+  // la marche passe en tête seulement si elle est courte ou nettement plus rapide ; sinon après les transports
+  const aPiedDabord = walkFirst(res.directWalk, res.journeys)
+  const carteAPied = res.directWalk && (
+    <li>
+      <button class="card journey" onClick={() => onOpen(-1)}>
+        <div class="j-top"><span class="j-times"><Icon name="walk" size={18} /> À pied</span><span class="j-dur">{fmtDuration(res.directWalk.arr - res.directWalk.dep)}</span></div>
+        <div class="j-meta muted">{res.directWalk.walkMeters} m</div>
+      </button>
+    </li>
+  )
   return (
     <section>
       {res.notes.map((n, k) => <p key={k} class="notice">{n}</p>)}
@@ -256,6 +266,7 @@ function Results({ net, now, res, at, fares, onOpen }: { net: Network; now: Now;
         {res.journeys.length ? `${res.journeys.length} itinéraire${res.journeys.length > 1 ? 's' : ''} trouvé${res.journeys.length > 1 ? 's' : ''}` : res.directWalk ? 'Trajet à pied proposé' : 'Aucun itinéraire trouvé'}
       </p>
       <ul class="results">
+        {aPiedDabord && carteAPied}
         {res.journeys.map((j, k) => {
           const inMin = Math.round((j.dep - now.sec) / 60)
           const day = Math.floor(j.dep / 86400)
@@ -278,14 +289,7 @@ function Results({ net, now, res, at, fares, onOpen }: { net: Network; now: Now;
             </li>
           )
         })}
-        {res.directWalk && (
-          <li>
-            <button class="card journey" onClick={() => onOpen(-1)}>
-              <div class="j-top"><span class="j-times"><Icon name="walk" size={18} /> À pied</span><span class="j-dur">{fmtDuration(res.directWalk.arr - res.directWalk.dep)}</span></div>
-              <div class="j-meta muted">{res.directWalk.walkMeters} m</div>
-            </button>
-          </li>
-        )}
+        {res.directWalk && !aPiedDabord && carteAPied}
       </ul>
       <TheoNotice net={net} />
     </section>
