@@ -616,6 +616,23 @@ def valider_message(d, ctx):
             "gravite": gravite, "lignes": lignes, "arrets": arrets, "lien": lien(d, "lien")}
 
 
+def champs_salle(d):
+    """Salle louée par la commune (facultatif) : capacité, tarifs en clair, liens vers le règlement et la réservation.
+    La réservation elle-même reste sur le site de la mairie ou de son prestataire."""
+    v = d.get("capacite")
+    if v in (None, "", 0):
+        capacite = 0
+    else:
+        try:
+            capacite = int(v)
+        except (TypeError, ValueError):
+            raise Refus(400, "capacité : un nombre de personnes")
+        if not 1 <= capacite <= 20000:
+            raise Refus(400, "capacité : entre 1 et 20 000 personnes")
+    return {"capacite": capacite, "tarifs": texte(d, "tarifs", 300, requis=False),
+            "reglement": lien(d, "reglement"), "reservation": lien(d, "reservation")}
+
+
 def valider_lieu(d, ctx, photos_dir):
     cat = d.get("cat")
     if cat not in CATEGORIES and cat not in {c["id"] for c in ctx["couches"]}:
@@ -630,7 +647,7 @@ def valider_lieu(d, ctx, photos_dir):
     return {"nom": texte(d, "nom", 90), "cat": cat, "lat": round(lat, 6), "lon": round(lon, 6),
             "adresse": texte(d, "adresse", 160, requis=False), "horaires": texte(d, "horaires", 200, requis=False),
             "tel": texte(d, "tel", 30, requis=False), "web": lien(d, "web"), "description": texte(d, "description", 300, requis=False),
-            "photo": nom_photo(d, photos_dir), "nouveau_jusqu": date_nouveau(d)}
+            "photo": nom_photo(d, photos_dir), "nouveau_jusqu": date_nouveau(d)} | champs_salle(d)
 
 
 def nom_photo(d, photos_dir):
@@ -655,7 +672,7 @@ def droits_photo(doc, d, ancien, email, now, nom_commune):
     doc["photo_credit"] = texte(d, "photo_credit", 80, requis=False) or f"Mairie {'d’' if nom_commune[:1].lower() in 'aeiouyhéèêâîô' else 'de '}{nom_commune}"
 
 
-CORRIGEABLES = ("nom", "cat", "lat", "lon", "horaires", "tel", "web", "description", "photo", "nouveau_jusqu")
+CORRIGEABLES = ("nom", "cat", "lat", "lon", "horaires", "tel", "web", "description", "photo", "nouveau_jusqu", "capacite", "tarifs", "reglement", "reservation")
 DEPLACEMENT_MAX_M = 1500
 PHOTO_MAX = 600 * 1024
 
@@ -674,9 +691,10 @@ def valider_correction(d, origine, photos_dir):
     photo = nom_photo(d, photos_dir)
     v = {"nom": texte(d, "nom", 90), "cat": cat, "lat": lat, "lon": lon, "horaires": texte(d, "horaires", 200, requis=False),
          "tel": texte(d, "tel", 30, requis=False), "web": lien(d, "web"), "description": texte(d, "description", 300, requis=False), "photo": photo,
-         "nouveau_jusqu": date_nouveau(d)}
+         "nouveau_jusqu": date_nouveau(d)} | champs_salle(d)
     avant = {"nom": origine["nom"], "cat": origine["cat"], "lat": round(origine["lat"], 6), "lon": round(origine["lon"], 6),
-             "horaires": origine.get("horaires", ""), "tel": origine.get("tel", ""), "web": origine.get("web", ""), "description": "", "photo": "", "nouveau_jusqu": ""}
+             "horaires": origine.get("horaires", ""), "tel": origine.get("tel", ""), "web": origine.get("web", ""), "description": "", "photo": "", "nouveau_jusqu": "",
+             "capacite": 0, "tarifs": "", "reglement": "", "reservation": ""}
     # une position à moins de 2 m de l'origine n'est pas un déplacement
     if metres((avant["lon"], avant["lat"]), (lon, lat)) < 2:
         v["lat"], v["lon"] = avant["lat"], avant["lon"]
@@ -2223,7 +2241,8 @@ def resume_lieux(heures=24):
     if faits:
         sortie.append(f"Lieux changés par les mairies depuis {heures} h :")
         champs = {"nom": "nom", "cat": "catégorie", "lat": "position", "horaires": "horaires", "tel": "téléphone", "web": "site",
-                  "description": "description", "photo": "photo"}
+                  "description": "description", "photo": "photo", "capacite": "capacité", "tarifs": "tarifs",
+                  "reglement": "règlement", "reservation": "réservation"}
         for r in faits:
             slug_, _, reste = r["details"].partition(" ")
             if r["action"] in ("lieu ajouté", "lieu modifié", "lieu supprimé"):

@@ -2,7 +2,7 @@
 import { useMemo } from 'preact/hooks'
 import { distance, parAuteur, type Network, type Travaux } from '../net'
 import { normalize } from '../search'
-import { Bloc, DistanceVous, Header, Icon } from '../ui'
+import { Bloc, DistanceVous, Header, Icon, ReportLink } from '../ui'
 import { PlaceCard } from './explore'
 
 const dateLongue = (d: string, mois = true) =>
@@ -69,6 +69,9 @@ export function TravauxView({ net, t, now, pos, onBack, onPlace, onGo }: {
       <p class="muted small">{t.source
         ? <>Information reprise de {t.source}{t.source_detail ? ` (${t.source_detail})` : ''}.</>
         : <>Information publiée par {parAuteur(t.commune_nom, t.agglo)}.</>} Les dates peuvent changer selon l’avancement du chantier.</p>
+      <ReportLink subject={`Signalement — chantier ${t.titre}`} libelle="Signaler un problème sur ce chantier"
+        exemples="chantier terminé ou pas commencé, passage piéton bloqué, signalisation absente, dates fausses"
+        context={`Chantier : ${t.titre}${t.adresse ? `, ${t.adresse}` : ''}${t.commune_nom ? ` (${t.commune_nom})` : ''}\n${periodeTravaux(t, now.date)}\nSource : ${t.source || parAuteur(t.commune_nom, t.agglo)}\nRéférence : ${t.id}`} />
     </div>
   )
 }

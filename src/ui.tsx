@@ -177,11 +177,13 @@ export function Empty({ icon = 'info', title, children }: { icon?: string; title
 
 /** Lien « Signaler un problème » : courriel pré-rempli à l'éditeur seul. Jamais directement au réseau ni à son
  *  exploitant : Filanea trie les signalements et transmet lui-même ce qui le concerne. */
-export function ReportLink({ subject, context }: { subject: string; context: string }) {
-  const body = `Bonjour,\n\nJe souhaite signaler un problème :\n\n(décrivez ici : horaire erroné, arrêt déplacé, information manquante…)\n\n---\n${context}\nSignalé depuis ${BRAND.name} le ${new Date().toLocaleString('fr-FR')}.`
+export function ReportLink({ subject, context, libelle = 'Signaler un problème sur cette fiche', exemples = 'horaire erroné, arrêt déplacé, information manquante' }: {
+  subject: string; context: string; libelle?: string; exemples?: string
+}) {
+  const body = `Bonjour,\n\nJe souhaite signaler un problème :\n\n(décrivez ici : ${exemples}…)\n\n---\n${context}\nSignalé depuis ${BRAND.name} le ${new Date().toLocaleString('fr-FR')}.`
   return (
     <a class="report-link" href={`mailto:${BRAND.contact}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`}>
-      <Icon name="alert" size={16} /> Signaler un problème sur cette fiche
+      <Icon name="alert" size={16} /> {libelle}
     </a>
   )
 }

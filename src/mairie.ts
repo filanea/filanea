@@ -22,8 +22,8 @@ type Contexte = { slug: string; nom: string; genre: 'commune' | 'agglo'; commune
   osm_envoi: boolean }
 type Evenement = { id?: string; doublon?: string; titre: string; texte: string; cat: string; debut: string; fin: string; heure_debut: string; heure_fin: string; lieu: string; adresse: string; lat: number; lon: number; prix: string; lien: string; publie: boolean; modifie?: string; photo?: string; photo_credit?: string }
 type Message = { id?: string; titre: string; texte: string; debut: string; fin: string; gravite: 'info' | 'perturbation' | 'alerte'; lignes: string[]; arrets: string[]; lien: string; modifie?: string; auteur?: string }
-type Lieu = { id?: string; doublon?: string; nom: string; cat: string; lat: number; lon: number; adresse: string; horaires: string; tel: string; web: string; description?: string; photo?: string; photo_credit?: string; nouveau_jusqu?: string }
-type Correction = { nom?: string; cat?: string; lat?: number; lon?: number; horaires?: string; tel?: string; web?: string; description?: string; photo?: string; photo_credit?: string; nouveau_jusqu?: string; modifie?: string }
+type Lieu = { id?: string; doublon?: string; nom: string; cat: string; lat: number; lon: number; adresse: string; horaires: string; tel: string; web: string; description?: string; photo?: string; photo_credit?: string; nouveau_jusqu?: string; capacite?: number; tarifs?: string; reglement?: string; reservation?: string }
+type Correction = { nom?: string; cat?: string; lat?: number; lon?: number; horaires?: string; tel?: string; web?: string; description?: string; photo?: string; photo_credit?: string; nouveau_jusqu?: string; capacite?: number; tarifs?: string; reglement?: string; reservation?: string; modifie?: string }
 type Osm = { cle: string; nom: string; cat: string; type: string; lat: number; lon: number; horaires: string; tel: string; web: string; details?: string[]; masque: boolean; correction?: Correction | null
   /** correction à proposer à OpenStreetMap : texte de la note ; dernière note envoyée (état OSM : open, closed, hidden) */
   note_texte?: string; note?: { note: number; envoye: string; statut: string; ferme: string; a_jour: boolean } }
@@ -1360,6 +1360,7 @@ async function formLieu(vue: HTMLElement, panneau: HTMLElement, fermer: () => vo
         <label class="m-field"><span>Site <small>(facultatif, https://)</small></span><input type="url" name="web" placeholder="https://…" /></label>
         <label class="m-field"><span>Description courte <small>(facultatif, 300 caractères au plus)</small></span><textarea name="description" maxlength="300" placeholder="Ex. : sous la halle, entrée par la place de l’église."></textarea></label>
         ${blocNouveau(e?.nouveau_jusqu)}
+        ${blocSalle(e)}
         ${blocPhoto()}
         <div class="m-actions"><button class="m-btn primary" type="submit">${e?.id ? 'Enregistrer' : couche ? 'Ajouter le point' : 'Ajouter le lieu'}</button>${e?.id || couche ? '<button class="m-btn" type="button" id="b-annuler">Annuler</button>' : ''}</div>
       </form>
@@ -1379,7 +1380,7 @@ async function formLieu(vue: HTMLElement, panneau: HTMLElement, fermer: () => vo
     if (!ph.verifier()) return
     const fd = new FormData(f)
     const body = { ...Object.fromEntries(['nom', 'cat', 'adresse', 'horaires', 'tel', 'web', 'lat', 'lon', 'description'].map(k => [k, String(fd.get(k) ?? '').trim()])),
-      ...ph.champs(String(fd.get('photo_credit') ?? '').trim()), nouveau_jusqu: nouveau() }
+      ...ph.champs(String(fd.get('photo_credit') ?? '').trim()), nouveau_jusqu: nouveau(), ...champsSalle(fd) }
     try {
       await api(`/communes/${commune.slug}/lieux${e?.id ? '/' + e.id : ''}`, { method: e?.id ? 'PUT' : 'POST', body })
       const nom = String(fd.get('nom') ?? '').trim()
@@ -1466,6 +1467,24 @@ function blocNouveau(jusqu = '') {
     <label class="m-check"><input type="checkbox" name="nouveau" ${actif ? 'checked' : ''} /> Signaler comme nouveau : commerce, association ou service ouvert récemment</label>
     <label class="m-field"><span>Jusqu’au <small>(un an au plus ; ensuite le badge disparaît seul)</small></span><input type="date" name="nouveau_jusqu" value="${actif ? jusqu : dans(91)}" min="${auj()}" max="${dans(366)}" ${actif ? '' : 'disabled'} /></label></fieldset>`
 }
+/** Salle louée par la commune : replié tant qu'il est vide (la plupart des lieux ne sont pas des salles). */
+function blocSalle(v: { capacite?: number; tarifs?: string; reglement?: string; reservation?: string } = {}) {
+  const rempli = !!(v.capacite || v.tarifs || v.reglement || v.reservation)
+  return `<details class="m-salle"${rempli ? ' open' : ''}><summary>Salle à louer <small>(facultatif)</small> : capacité, tarifs, réservation</summary>
+    <p class="m-small m-muted">Affiché sur la fiche, sous « Louer cette salle ». La réservation se fait sur votre site ou celui de votre prestataire.</p>
+    <div class="m-row">
+      <label class="m-field"><span>Capacité <small>(personnes)</small></span><input type="number" name="capacite" min="1" max="20000" inputmode="numeric" value="${v.capacite || ''}" /></label>
+      <label class="m-field"><span>Lien de réservation <small>(https://)</small></span><input type="url" name="reservation" placeholder="https://…" value="${esc(v.reservation ?? '')}" /></label>
+    </div>
+    <label class="m-field"><span>Tarifs <small>(300 caractères au plus)</small></span><textarea name="tarifs" maxlength="300" placeholder="Ex. : habitants 150 € le week-end, extérieurs 300 € ; gratuit pour les associations de la commune.">${esc(v.tarifs ?? '')}</textarea></label>
+    <label class="m-field"><span>Règlement de la salle <small>(lien https:// vers le document)</small></span><input type="url" name="reglement" placeholder="https://…/reglement.pdf" value="${esc(v.reglement ?? '')}" /></label>
+  </details>`
+}
+const champsSalle = (fd: FormData) => {
+  const t = (k: string) => String(fd.get(k) ?? '').trim()
+  return { capacite: t('capacite'), tarifs: t('tarifs'), reglement: t('reglement'), reservation: t('reservation') }
+}
+
 function brancherNouveau(f: HTMLFormElement) {
   const c = f.elements.namedItem('nouveau') as HTMLInputElement, d = f.elements.namedItem('nouveau_jusqu') as HTMLInputElement
   c.onchange = () => { d.disabled = !c.checked }
@@ -1502,6 +1521,7 @@ async function formCorrection(vue: HTMLElement, panneau: HTMLElement, p: Osm, fe
         <label class="m-field"><span>Site <small>(facultatif, https://)</small></span><input type="url" name="web" placeholder="https://…" /></label>
         <label class="m-field"><span>Description courte <small>(facultatif, 300 caractères au plus)</small></span><textarea name="description" maxlength="300" placeholder="Ex. : accueil du public au rez-de-chaussée, parking à l’arrière."></textarea></label>
         ${blocNouveau(c.nouveau_jusqu)}
+        ${blocSalle(c)}
         ${blocPhoto()}
         <div class="m-actions"><button class="m-btn primary" type="submit">${ic('check')}Enregistrer</button><button class="m-btn" type="button" id="c-annuler">Annuler</button>${p.correction ? '<button class="m-btn danger" type="button" id="c-retour">Revenir à la fiche d’origine</button>' : ''}</div>
       </form>
@@ -1547,7 +1567,7 @@ async function formCorrection(vue: HTMLElement, panneau: HTMLElement, p: Osm, fe
     const t = (k: string) => String(fd.get(k) ?? '').trim()
     // horaires d'origine laissés tels quels (affichés en clair) : renvoyés au format d'origine, pour continuer de suivre la source
     const horaires = t('horaires') === horairesClairs(p.horaires) ? p.horaires : t('horaires')
-    const body = { cle: p.cle, nom: t('nom'), cat: t('cat'), lat: pos[1], lon: pos[0], horaires, tel: t('tel'), web: t('web'), description: t('description'), ...ph.champs(t('photo_credit')), nouveau_jusqu: nouveau() }
+    const body = { cle: p.cle, nom: t('nom'), cat: t('cat'), lat: pos[1], lon: pos[0], horaires, tel: t('tel'), web: t('web'), description: t('description'), ...ph.champs(t('photo_credit')), nouveau_jusqu: nouveau(), ...champsSalle(fd) }
     try {
       await api(`/communes/${commune.slug}/corrections`, { body })
       statut(`« ${body.nom} » est corrigé : visible dans une minute au plus.`)

@@ -120,6 +120,24 @@ class LieuAjoute(unittest.TestCase):
         S.droits_photo(doc2, d, doc, "c@d", "2026-12-08", "Ornex")
         self.assertEqual(doc2["photo_droits"]["email"], "a@b")
 
+    def test_salle_a_louer(self):
+        # salle louée par la commune : capacité, tarifs, règlement et réservation (liens https), tous facultatifs
+        e = next(x for x in S.communes().values() if x["territoire"] == "paysdegex")
+        ctx = S.contexte(e["slug"])
+        d = {"nom": "Salle des fêtes", "cat": "loisirs", "lat": ctx["osm"][0]["lat"], "lon": ctx["osm"][0]["lon"]}
+        doc = S.valider_lieu(d, ctx, PHOTOS)
+        self.assertEqual((doc["capacite"], doc["tarifs"], doc["reglement"], doc["reservation"]), (0, "", "", ""))
+        doc = S.valider_lieu(dict(d, capacite="120", tarifs="Habitants : 150 € le week-end", reglement="https://exemple.fr/reglement.pdf",
+                                  reservation="https://exemple.fr/reserver"), ctx, PHOTOS)
+        self.assertEqual((doc["capacite"], doc["reservation"]), (120, "https://exemple.fr/reserver"))
+        for mauvais, morceau in (({"capacite": "beaucoup"}, "nombre"), ({"capacite": "0"}, "entre"), ({"reservation": "exemple.fr"}, "https")):
+            with self.assertRaises(S.Refus) as r:
+                S.valider_lieu(dict(d, **mauvais), ctx, PHOTOS)
+            self.assertIn(morceau, str(r.exception))
+        # fiche OpenStreetMap corrigée : seuls les champs de salle remplis sont gardés
+        corr = S.valider_correction(dict(ORIGINE, nom=ORIGINE["nom"], capacite=80, tarifs="Gratuit pour les associations"), ORIGINE, PHOTOS)
+        self.assertEqual(corr, {"capacite": 80, "tarifs": "Gratuit pour les associations"})
+
     def test_couches_pratiques(self):
         # défibrillateur, toilettes, parking… : la mairie ajoute et corrige ces éléments comme les autres lieux
         e = next(x for x in S.communes().values() if x["territoire"] == "paysdegex")

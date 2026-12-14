@@ -60,6 +60,20 @@ export function LieuView({ net, poi, pois, evenements, parcours, now, pos, onBac
           {poi.access === 'no' && <p class="lieu-acces">Non accessible en fauteuil roulant</p>}
         </section>
       )}
+      {poi.salle && (
+        <section aria-labelledby="lieu-salle" class="lieu-salle">
+          <h3 class="section-title" id="lieu-salle"><Icon name="home" size={16} /> Louer cette salle</h3>
+          {poi.salle.capacite && <p><strong>Jusqu’à {poi.salle.capacite.toLocaleString('fr-FR')} personne{poi.salle.capacite > 1 ? 's' : ''}</strong></p>}
+          {poi.salle.tarifs && <p class="lieu-tarifs">{poi.salle.tarifs}</p>}
+          {(poi.salle.reservation || poi.salle.reglement) && (
+            <div class="lieu-actions">
+              {poi.salle.reservation && <a class="btn" href={poi.salle.reservation} target="_blank" rel="noopener noreferrer"><Icon name="calendar" size={18} /> Réserver<span class="sr-only"> la salle (nouvel onglet)</span></a>}
+              {poi.salle.reglement && <a class="btn" href={poi.salle.reglement} target="_blank" rel="noopener noreferrer"><Icon name="external" size={18} /> Règlement<span class="sr-only"> de la salle (nouvel onglet)</span></a>}
+            </div>
+          )}
+          {!poi.salle.reservation && <p class="muted small">Pour réserver, contactez {parAuteur(poi.mairie, poi.mairieAgglo)}{poi.phone ? ' (bouton « Appeler » ci-dessus)' : ''}.</p>}
+        </section>
+      )}
       {ici.length > 0 && (
         <section aria-labelledby="lieu-agenda">
           <h3 class="section-title" id="lieu-agenda"><Icon name="calendar" size={16} /> Ici prochainement</h3>

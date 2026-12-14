@@ -283,6 +283,14 @@ export interface Poi {
   nouveau?: string
   /** couche pratique (catégorie marquée « pratique ») et ses renseignements OpenStreetMap (places, prises, emplacement…) */
   pratique?: boolean; details?: string[]
+  /** salle louée par la commune (espace mairie) : capacité, tarifs, liens vers le règlement et la réservation */
+  salle?: Salle
+}
+export interface Salle { capacite?: number; tarifs?: string; reglement?: string; reservation?: string }
+/** Champs « salle à louer » d'une fiche de la mairie, s'il y en a au moins un. */
+function salleDe(c: { capacite?: number; tarifs?: string; reglement?: string; reservation?: string }): Salle | undefined {
+  const s: Salle = { capacite: c.capacite || undefined, tarifs: c.tarifs || undefined, reglement: c.reglement || undefined, reservation: c.reservation || undefined }
+  return s.capacite || s.tarifs || s.reglement || s.reservation ? s : undefined
 }
 /** Lieu encore « nouveau » ce jour-là. */
 export const estNouveau = (p: Poi, today: string) => !!p.nouveau && p.nouveau >= today
@@ -320,7 +328,7 @@ export async function loadPois(): Promise<Pois | null> {
       pois.push({ i: pois.length, name: a.nom, cat: a.cat, type: a.type || (cats.find(c => c.id === a.cat)?.label ?? a.cat), commune: a.agglo ? '' : a.commune_nom ?? '',
         lat: a.lat, lon: a.lon, hours: a.horaires || undefined, phone: a.tel || undefined, web: a.web || undefined,
         ajout: true, mairie: a.commune_nom || a.commune, mairieAgglo: a.agglo, desc: a.description || undefined,
-        photo: a.photo ? contenusUrl(`photos/${a.photo}`) : undefined, photoCredit: a.photo ? a.photo_credit : undefined, nouveau: a.nouveau_jusqu || undefined })
+        photo: a.photo ? contenusUrl(`photos/${a.photo}`) : undefined, photoCredit: a.photo ? a.photo_credit : undefined, nouveau: a.nouveau_jusqu || undefined, salle: salleDe(a) })
     }
     const pratiques = new Set(cats.filter(c => c.pratique).map(c => c.id))
     for (const p of pois) if (pratiques.has(p.cat)) p.pratique = true
@@ -340,6 +348,8 @@ export function appliquerCorrection(poi: Poi, c: CorrectionLieu, cats: PoiCatego
   if (c.description) p.desc = c.description
   if (c.photo) { p.photo = contenusUrl(`photos/${c.photo}`); p.photoCredit = c.photo_credit }
   if (c.nouveau_jusqu) p.nouveau = c.nouveau_jusqu
+  const salle = salleDe(c)
+  if (salle) p.salle = salle
   return p
 }
 
@@ -362,9 +372,11 @@ export interface MairieMessage {
 export const RANG_GRAVITE: Record<string, number> = { alerte: 0, perturbation: 1, info: 2 }
 /** Correction d'un lieu OpenStreetMap par une mairie : seuls les champs changés (ODbL, ADR-032). */
 export interface CorrectionLieu { commune: string; commune_nom?: string; agglo?: boolean; cle: string; nom?: string; cat?: string; lat?: number; lon?: number
-  horaires?: string; tel?: string; web?: string; description?: string; photo?: string; photo_credit?: string; nouveau_jusqu?: string }
+  horaires?: string; tel?: string; web?: string; description?: string; photo?: string; photo_credit?: string; nouveau_jusqu?: string
+  capacite?: number; tarifs?: string; reglement?: string; reservation?: string }
 interface LieuxMairie { ajouts: { nom: string; cat: string; type?: string; lat: number; lon: number; horaires: string; tel: string; web: string; commune: string; commune_nom?: string; agglo?: boolean
-    description?: string; photo?: string; photo_credit?: string; nouveau_jusqu?: string }[]
+    description?: string; photo?: string; photo_credit?: string; nouveau_jusqu?: string
+    capacite?: number; tarifs?: string; reglement?: string; reservation?: string }[]
   masques: { commune: string; cle: string }[]; corrections: CorrectionLieu[]
   /** couches créées par les mairies : des catégories en plus, dont les points sont parmi les lieux ajoutés */
   couches: { id: string; label: string; color: string; picto: string; pratique: boolean }[] }
