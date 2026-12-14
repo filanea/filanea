@@ -129,6 +129,13 @@ def main():
                 for court, long_ in sorted(ens):
                     changements.append(f"{name} : {nom} {court} ({long_})")
                     notable = True
+            # flux à trou comblé par sa version précédente : publié, mais signalé par e-mail
+            for f in net.get("feeds", []):
+                if f.get("trous"):
+                    jours = ", ".join(dt.date.fromisoformat(j).strftime("%d/%m") for j in f["trous"])
+                    changements.append(f"{name} : le flux « {f.get('name', f['id'])} » est vide ou presque le(s) {jours} ; "
+                                       "ces jours-là sont repris de sa version précédente")
+                    notable = True
             old_feeds = {f["id"]: f for f in old_net.get("feeds", [])}
             for f in net.get("feeds", []):
                 o = old_feeds.get(f["id"])
