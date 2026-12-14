@@ -675,10 +675,18 @@ export function MapView(props: MapProps) {
   )
 }
 
+/** Au survol, l'info-bulle reste courte : au-delà, le clic l'épingle avec la liste complète. */
+const MAX_SURVOL = 4
+
 function LineTooltip({ net, hover, onRoute, onPlace, onClose }: {
   net: Network; hover: Hover; onRoute: (r: number) => void; onPlace: (pl: number) => void; onClose: () => void
 }) {
   const w = 300
+  // une rangée par ligne : ses parcours (variantes) ouvrent tous la même fiche
+  const parLigne = new Map<number, HoverItem[]>()
+  for (const it of hover.items) parLigne.set(it.route, [...(parLigne.get(it.route) ?? []), it])
+  const lignes = [...parLigne.values()]
+  const nRoutes = lignes.length
   const left = Math.max(8, Math.min(hover.x + 14, window.innerWidth - w - 8))
   const below = hover.y < window.innerHeight * 0.4
   const style = { left: `${left}px`, width: `${w}px`, ...(below ? { top: `${hover.y + 14}px` } : { bottom: `${window.innerHeight - hover.y + 14}px` }) }
@@ -708,7 +716,10 @@ function LineTooltip({ net, hover, onRoute, onPlace, onClose }: {
           </>
         )
       })()}
-      {hover.items.map(it => {
+      {hover.items.length > 0 && (hover.pinned
+        ? nRoutes > 1 && <div class="tip-titre">Choisissez votre ligne</div>
+        : <div class="tip-hint">{nRoutes > 1 ? `${nRoutes} lignes ici : cliquez pour figer et choisir la vôtre` : 'Cliquez pour ouvrir la fiche de la ligne'}</div>)}
+      {(hover.pinned ? lignes : lignes.slice(0, MAX_SURVOL)).map(([it, ...autres]) => {
         const r = net.routes[it.route]
         const body = (
           <>
@@ -717,15 +728,15 @@ function LineTooltip({ net, hover, onRoute, onPlace, onClose }: {
               <strong>{r.long}</strong>
               <span class="tip-od">{it.from && it.to
                 ? <>{it.from} <span aria-hidden="true">{it.both ? '⇄' : '→'}</span><span class="sr-only">{it.both ? ' et retour depuis ' : ' vers '}</span> {it.to}</>
-                : r.agency}</span>
+                : r.agency}{autres.length > 0 && ` · ${autres.length + 1} parcours`}</span>
             </span>
           </>
         )
         return hover.pinned
-          ? <button key={`${it.route}${it.from}${it.to}`} class="tip-row" onClick={() => onRoute(it.route)}>{body}</button>
-          : <div key={`${it.route}${it.from}${it.to}`} class="tip-row">{body}</div>
+          ? <button key={it.route} class="tip-row" onClick={() => onRoute(it.route)}>{body}</button>
+          : <div key={it.route} class="tip-row">{body}</div>
       })}
-      {!hover.pinned && hover.items.length > 0 && <div class="tip-hint">Cliquez pour choisir une ligne et ouvrir sa fiche</div>}
+      {!hover.pinned && nRoutes > MAX_SURVOL && <div class="tip-plus">et {nRoutes - MAX_SURVOL} autre{nRoutes - MAX_SURVOL > 1 ? 's' : ''} ligne{nRoutes - MAX_SURVOL > 1 ? 's' : ''} : cliquez pour tout voir</div>}
     </div>
   )
 }
