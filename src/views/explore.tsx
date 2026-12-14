@@ -482,7 +482,7 @@ export function PlaceView({ net, id, now, pos, fav, toggleFav, onBack, onRoute, 
         {p.stations.map(([si, m]) => <TrainBoard key={si} net={net} station={si} now={now} walkMeters={m} />)}
         {deps.some(x => x.trip.booking) && <p class="notice">Les courses « Sur réservation » (TAD) ne circulent que si elles ont été réservées la veille avant 15 h.</p>}
         <p class="small muted">Accessibilité de l'arrêt : non renseignée par le réseau.</p>
-        <ReportLink email={net.tenant.links.email} subject={`Signalement — arrêt ${p.name}`}
+        <ReportLink subject={`Signalement — arrêt ${p.name}`}
           context={`Arrêt : ${p.name} (${p.lat.toFixed(5)}, ${p.lon.toFixed(5)})\nLignes : ${p.routes.map(r => net.routes[r].kind === 'train' ? `TER ${net.routes[r].long}` : net.routes[r].short).join(', ')}`} />
         <TheoNotice net={net} live />
       </div>
@@ -542,7 +542,7 @@ export function PlaceView({ net, id, now, pos, fav, toggleFav, onBack, onRoute, 
       {p.stations.map(([si, m]) => <TrainBoard key={si} net={net} station={si} now={now} walkMeters={m} />)}
       <p class="small muted">Accessibilité de l'arrêt : non renseignée par le réseau.</p>
 
-      <ReportLink email={net.tenant.links.email} subject={`Signalement — arrêt ${p.name}`}
+      <ReportLink subject={`Signalement — arrêt ${p.name}`}
         context={`Arrêt : ${p.name} (${p.lat.toFixed(5)}, ${p.lon.toFixed(5)})\nLignes : ${p.routes.map(r => net.routes[r].kind === 'train' ? `TER ${net.routes[r].long}` : net.routes[r].short).join(', ')}`} />
       <TheoNotice net={net} live />
     </div>
@@ -672,7 +672,7 @@ export function RouteView({ net, id, now, fav, toggleFav, onBack, onPlace, fromP
         </div>
         <div id="ligne-horaires" class="ligne-horaires" hidden={!toutesHeures}>{horaires}</div>
         {schemeWorthShowing(scheme) && <LineSchemeView net={net} s={scheme} color={r.color} onPlace={onPlace} />}
-        <ReportLink email={net.tenant.links.email} subject={`Signalement — ligne ${r.short}`}
+        <ReportLink subject={`Signalement — ligne ${r.short}`}
           context={`Ligne : ${r.short} — ${r.long}\nSens : ${dirLabel(dir)}\nArrêt consulté : ${net.places[at]?.name ?? '—'}\nDate : ${date}`} />
         <TheoNotice net={net} />
       </div>
@@ -713,7 +713,7 @@ export function RouteView({ net, id, now, fav, toggleFav, onBack, onPlace, fromP
           </ol>
         </>
       )}
-      <ReportLink email={net.tenant.links.email} subject={`Signalement — ligne ${r.short}`}
+      <ReportLink subject={`Signalement — ligne ${r.short}`}
         context={`Ligne : ${r.short} — ${r.long}\nSens : ${dirLabel(dir)}\nArrêt consulté : ${net.places[at]?.name ?? '—'}\nDate : ${date}`} />
       <TheoNotice net={net} />
     </div>
