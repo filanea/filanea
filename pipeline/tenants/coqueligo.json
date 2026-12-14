@@ -102,8 +102,21 @@
       "licence": "ODbL",
       "filter": {
         "exclude_agency_contains": [
-          "coqueligo"
+          "coqueligo",
+          "cars région express"
         ],
+        "serving_radius_km": 6
+      }
+    },
+    {
+      "id": "region-express",
+      "kind": "region",
+      "credit": "Région Auvergne-Rhône-Alpes, cars Région Express (ODbL)",
+      "name": "Cars Région Express",
+      "url": "https://www.data.gouv.fr/api/1/datasets/r/c379471b-c554-4838-9c00-39d7ced7b53a",
+      "page": "https://transport.data.gouv.fr/datasets/reseau-interurbain-cars-region-express",
+      "licence": "ODbL",
+      "filter": {
         "serving_radius_km": 6
       }
     },
