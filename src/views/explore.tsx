@@ -122,6 +122,7 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
   const alertes = useMessages().filter(m => m.gravite === 'alerte' && m.debut <= now.date)
   const [plusLieux, setPlusLieux] = useState(false)
   const [plusBalades, setPlusBalades] = useState(false)
+  const [plusSalles, setPlusSalles] = useState(false)
   // piste B, rubrique Lieux : catégorie choisie dans les tuiles
   const [catLieux, setCatLieux] = useState<string | null>(null)
   useEffect(() => setCatLieux(null), [theme])
@@ -143,6 +144,9 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
     const un = sorties.filter(l => (vus.has(l.x.type) ? false : (vus.add(l.x.type), true)))
     return [...un, ...sorties.filter(l => !un.includes(l))].slice(0, 3).sort((a, b) => a.d - b.d)
   }, [procheLieux])
+  // salles louées par les communes (espace mairie), à toute distance : il y en a peu, et on se déplace pour une fête
+  const salles = useMemo(() => (pois?.pois ?? []).filter(x => x.salle)
+    .map(x => ({ x, d: distance(pos.lat, pos.lon, x.lat, x.lon) })).sort((a, b) => a.d - b.d), [pois, pos.lat, pos.lon])
   // catégories retirées par l'habitant (les couches pratiques, masquées tant qu'il ne les a pas activées, ne comptent pas)
   const nbMasquees = poiHidden.filter(c => !pois?.categories.find(k => k.id === c)?.pratique).length
   const balades = useMemo(() => parcours.map(p => ({ p, d: Math.min(...p.coords.map(([lon, lat]) => distance(pos.lat, pos.lon, lat, lon))) })).sort((a, b) => a.d - b.d).map(x => x.p), [parcours, pos.lat, pos.lon])
@@ -158,6 +162,17 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
       <PoiBadge cat={x.cat} color={pois!.categories.find(c => c.id === x.cat)?.color} size={26} />
       <span class="loc-body"><strong>{x.name}{estNouveau(x, now.date) && <> <span class="badge nouveau">Nouveau</span></>}</strong><span class="muted small">{x.type} · {dist(d)}</span></span>
     </button>
+  )
+  const blocSalles = salles.length > 0 && (
+    <Bloc id="lieux-salles" icon="pin" titre="Salles à louer" sous="Pour une fête, une réunion ou une association : capacité, tarifs et réservation sur chaque fiche">
+      {(plusSalles ? salles : salles.slice(0, 5)).map(({ x, d }) => (
+        <button key={x.i} class="row-btn parcours-row" onClick={() => onPoi(x.i)}>
+          <PoiBadge cat={x.cat} color={pois!.categories.find(c => c.id === x.cat)?.color} size={26} />
+          <span class="loc-body"><strong>{x.name}</strong><span class="muted small">{x.salle!.capacite ? `Jusqu’à ${x.salle!.capacite.toLocaleString('fr-FR')} pers. · ` : ''}{dist(d)}</span></span>
+        </button>
+      ))}
+      {salles.length > 5 && <button class="link evt-plus" onClick={() => setPlusSalles(v => !v)} aria-expanded={plusSalles}>{plusSalles ? 'Voir moins' : `Voir les ${salles.length} salles`}</button>}
+    </Bloc>
   )
   const departs = (n: number) => (
     <>
@@ -294,6 +309,7 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
             ))}
           </Bloc>
         )}
+        {blocSalles}
         {onVoirCarte && tousProches.length > 0 && <button class="btn block voir-carte" onClick={onVoirCarte}><Icon name="pin" size={18} /> Voir les lieux sur la carte</button>}
         {pois?.pois.some(x => x.pratique) && <p class="muted small lieux-pratiques">Défibrillateurs, toilettes, parkings, bornes de recharge… <button class="link" onClick={onCategories}>Choisir les couches pratiques</button></p>}
       </>
@@ -306,13 +322,14 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
         {nouveaux.map(lieuRow)}
       </Bloc>
     )}
-    <Bloc id="lieux-title" icon="pin" titre="Lieux utiles" discret={!nouveaux.length} sous={`À moins de 1,5 km, du plus proche au plus loin${nbMasquees ? ` · ${nbMasquees} catégorie${nbMasquees > 1 ? 's' : ''} masquée${nbMasquees > 1 ? 's' : ''}` : ''}`}
+    <Bloc id="lieux-title" icon="pin" titre="Lieux utiles" discret={!nouveaux.length && !salles.length} sous={`À moins de 1,5 km, du plus proche au plus loin${nbMasquees ? ` · ${nbMasquees} catégorie${nbMasquees > 1 ? 's' : ''} masquée${nbMasquees > 1 ? 's' : ''}` : ''}`}
       action={<button class="link voir-tout" onClick={onCategories}>Catégories</button>}>
       {(plusLieux ? procheLieux : procheLieux.slice(0, 15)).map(lieuRow)}
       {!procheLieux.length && <p class="muted">Aucun lieu utile à moins de 1,5 km. Cherchez-en un par son nom avec la recherche.</p>}
       {procheLieux.length > 15 && <button class="link evt-plus" onClick={() => setPlusLieux(v => !v)} aria-expanded={plusLieux}>{plusLieux ? 'Voir moins' : `Voir les ${procheLieux.length} lieux`}</button>}
       {pois?.pois.some(x => x.pratique) && <p class="muted small lieux-pratiques">Défibrillateurs, toilettes, parkings, bornes de recharge… <button class="link" onClick={onCategories}>Choisir les couches pratiques</button></p>}
     </Bloc>
+    {blocSalles}
     </>
   )
   else if (actif === 'agenda') panneau = <EvenementsList evts={evenements} tous={evtsTous} today={now.date} onOpen={onEvenement} filtre={filtre} setFiltre={setFiltre} discret videGuide={rechercheEnHaut} />
