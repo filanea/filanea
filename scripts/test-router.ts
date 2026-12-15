@@ -1,7 +1,7 @@
 // Tests de bout en bout du calculateur sur les vraies données (npm run test:router).
 // Vérifie surtout l'invariant clé : chaque horaire affiché existe dans les GTFS.
 import { readFileSync } from 'node:fs'
-import { parseNetwork, fmtHM, departures, addDays, distance, trainPasses, stationLabel } from '../src/net'
+import { parseNetwork, fmtHM, departures, addDays, distance, trainPasses, stationLabel, retoursApres } from '../src/net'
 import { plan, planArriveBy, Point } from '../src/router'
 
 const net = parseNetwork(JSON.parse(readFileSync(new URL('../public/data/coqueligo/network.json', import.meta.url), 'utf8')))
@@ -108,6 +108,31 @@ for (const st of net.stations) {
   check(dep.every(t => t.to !== st.name && !t.noPickup), `départ invalide (terminus ou sans montée) à ${st.name}`)
   check(dep.every((t, k) => k === 0 || t.abs >= dep[k - 1].abs), `départs non triés à ${st.name}`)
 }
+// --- « Rentrer après » un événement : départs du GTFS après la fin, premier et dernier par ligne et direction
+{
+  const gr = net.places.find(p => /gare routi/i.test(p.name))!
+  for (const fin of [18 * 3600, 21 * 3600 + 30 * 60, 23 * 3600]) {
+    const { retours, avant } = retoursApres(net, gr.stops, DATE, fin)
+    console.log(`Rentrer après ${fmtHM(fin)} depuis ${gr.name} : ${retours.map(r => `${net.routes[r.route].short} → ${r.headsign} ${fmtHM(r.premier.abs)}…${fmtHM(r.dernier.abs)} (${r.n})`).join(' · ') || `aucun départ${avant ? `, dernier à ${fmtHM(avant.abs)}` : ''}`}`)
+    for (const r of retours) {
+      for (const d of [r.premier, r.dernier]) {
+        check((d.abs - d.trip.dep[d.pos]) % 86400 === 0, `« rentrer après » : horaire absent du GTFS (${net.routes[r.route].short})`)
+        check(d.abs >= fin && d.abs < 28 * 3600, `« rentrer après » : départ hors de la soirée (${fmtHM(d.abs)})`)
+      }
+      check(r.premier.abs <= r.dernier.abs && r.n >= 1, '« rentrer après » : premier départ après le dernier')
+    }
+    // le dernier annoncé est bien le dernier départ de cette ligne et direction dans la soirée
+    const tous = departures(net, gr.stops, { date: DATE, sec: fin }, { limit: Infinity, horizonDays: 0 }).filter(d => d.abs < 28 * 3600 && net.routes[d.trip.route].kind !== 'scolaire')
+    check(retours.every(r => net.routes[r.route].kind !== 'scolaire'), '« rentrer après » : ligne scolaire proposée')
+    for (const r of retours) {
+      const max = Math.max(...tous.filter(d => d.trip.route === r.route && d.trip.headsign === r.headsign).map(d => d.abs))
+      check(max === r.dernier.abs, `« rentrer après » : dernier départ faux (${net.routes[r.route].short})`)
+    }
+    if (!retours.length) check(!tous.length, '« rentrer après » : départs oubliés')
+  }
+  check(retoursApres(net, gr.stops, DATE, 18 * 3600).retours.length > 0, '« rentrer après » : aucun départ à 18 h de la gare routière')
+}
+
 const peage = net.places.find(p => p.stations.length && /SNCF/i.test(p.name))
 check(!!peage, 'aucun pôle de bus rattaché à une gare')
 void addDays; void distance

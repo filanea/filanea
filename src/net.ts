@@ -214,6 +214,32 @@ export function departures(net: Network, stopIds: number[], from: { date: string
   return out.slice(0, limit)
 }
 
+/** Une ligne et sa direction pour rentrer après un événement : premier et dernier départ prévus après l'heure donnée. */
+export interface Retour { route: number; headsign: string; premier: Departure; dernier: Departure; n: number; booking: boolean }
+
+/**
+ * « Rentrer après » : départs prévus (GTFS) depuis des arrêts entre `sec` (fin d'un événement, en secondes depuis
+ * minuit du jour `date`, au-delà de 24 h s'il finit après minuit) et 4 h du matin, par ligne et direction,
+ * sans les lignes scolaires (réservées aux élèves, écartées aussi par défaut du calcul d'itinéraire).
+ * Sans départ, `avant` donne le dernier départ de la journée parti avant la fin.
+ */
+export function retoursApres(net: Network, stopIds: number[], date: string, sec: number): { retours: Retour[]; avant?: Departure } {
+  const NUIT = 28 * 3600
+  const jour = departures(net, stopIds, { date, sec: 0 }, { limit: Infinity, horizonDays: 1 })
+    .filter(d => d.abs < NUIT && net.routes[d.trip.route].kind !== 'scolaire')
+  const groupes = new Map<string, Retour>()
+  for (const d of jour) {
+    if (d.abs < sec) continue
+    const k = `${d.trip.route}|${d.trip.headsign}`
+    const g = groupes.get(k)
+    if (!g) groupes.set(k, { route: d.trip.route, headsign: d.trip.headsign, premier: d, dernier: d, n: 1, booking: d.trip.booking })
+    else { g.dernier = d; g.n++ }
+  }
+  const retours = [...groupes.values()]
+  const avant = retours.length ? undefined : jour.filter(d => d.abs < sec).pop()
+  return { retours, avant }
+}
+
 /** Courses d'une ligne actives à une date, par sens, triées par heure de départ. */
 export function tripsOfRoute(net: Network, route: number, date: string): Trip[][] {
   const dirs: Trip[][] = [[], []]

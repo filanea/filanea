@@ -2,7 +2,7 @@ import { BRAND } from './brand'
 import { INTERFACE_B } from './interface'
 import type { ComponentChildren } from 'preact'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
-import { Fares, Kind, Network, Pois, type Poi, type PoiCategory, Trip, loadFares, loadNetwork, parisNow, distance, useMessages, usePois, useParcours, useEvenements, useIdentite, useTravaux, inWindow, lieuPrecis, type Evenement } from './net'
+import { Fares, Kind, Network, Pois, type Poi, type PoiCategory, Trip, loadFares, loadNetwork, parisNow, distance, useMessages, usePois, useParcours, useEvenements, useIdentite, useTravaux, inWindow, lieuPrecis, addDays, type Evenement } from './net'
 import type { Journey } from './router'
 import { MapView, type Basemap } from './map'
 import type { Map as MLMap } from 'maplibre-gl'
@@ -395,6 +395,13 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
     ouvrir('trip')
     setSnap('half')
   }
+  /** « Calculer mon retour » : depuis le lieu de l'événement, en partant à sa fin ; la destination reste à choisir. */
+  const goRetour = (e: Evenement, fin: number) => {
+    const date = fin >= 86400 ? addDays(e.debut, 1) : e.debut
+    setTrip(s => ({ ...s, from: { lat: e.lat, lon: e.lon, label: e.lieu }, to: null, when: { date, sec: fin % 86400 }, mode: 'depart', selected: null, booking: null, focusTo: s.focusTo + 1 }))
+    ouvrir('trip')
+    setSnap('half')
+  }
   // lien direct vers un événement (encart « Agenda », calendrier iCal) : ?evenement=<id>, ouvert une fois les événements chargés
   const evtDemande = useRef(new URLSearchParams(location.search).get('evenement'))
   useEffect(() => {
@@ -551,7 +558,7 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
     else if (detail?.kind === 'route') content = <RouteView key={`${detail.id}-${detail.from ?? ''}-${detail.dir ?? ''}`} net={net} id={detail.id} fromPlace={detail.from} fromDir={detail.dir} now={now} fav={fav} toggleFav={toggle} onBack={back} onPlace={openPlace} onTrip={setRouteTrip}
       onCarte={INTERFACE_B ? () => setSnap('peek') : undefined} />
     else if (detail?.kind === 'parcours' && parcours.some(p => p.id === detail.id)) content = <ParcoursView key={detail.id} net={net} p={parcours.find(p => p.id === detail.id)!} now={now} pos={pos} pois={pois} onPoi={p => openPoi(p.i)} onBack={back} onPlace={openPlace} evenements={evenements} onEvenement={openEvenement} onGo={goLocation} onFrom={goFromLocation} />
-    else if (detail?.kind === 'evenement' && evenements.some(e => e.id === detail.id)) content = <EvenementView key={detail.id} net={net} e={evenements.find(e => e.id === detail.id)!} now={now} pos={pos} onBack={back} onPlace={openPlace} onGo={goEvenement} pois={pois} onPoi={openPoi} />
+    else if (detail?.kind === 'evenement' && evenements.some(e => e.id === detail.id)) content = <EvenementView key={detail.id} net={net} e={evenements.find(e => e.id === detail.id)!} now={now} pos={pos} onBack={back} onPlace={openPlace} onGo={goEvenement} onRetour={goRetour} pois={pois} onPoi={openPoi} />
     else if (detail?.kind === 'salle' && toutesSalles.some(x => x.cle === detail.cle)) content = <SalleView key={detail.cle} net={net} salle={toutesSalles.find(x => x.cle === detail.cle)!} now={now} pos={pos} onBack={back} onPlace={openPlace} onEvenement={openEvenement} onGo={goLocation} />
     else if (detail?.kind === 'poi' && pois?.pois[detail.id]) content = <LieuView key={detail.id} net={net} poi={pois.pois[detail.id]} pois={pois} evenements={evenements} parcours={parcours} now={now} pos={pos} onBack={back} onGo={goPoi} onPlace={openPlace} onEvenement={openEvenement} onParcours={openParcours} />
     else if (detail?.kind === 'travaux' && travaux.some(t => t.id === detail.id)) content = <TravauxView key={detail.id} net={net} t={travaux.find(t => t.id === detail.id)!} now={now} pos={pos} onBack={back} onPlace={openPlace} onGo={goLocation} />

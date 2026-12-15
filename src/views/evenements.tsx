@@ -1,15 +1,15 @@
 // Événements publiés par les mairies : liste « À venir », fiche, arrêts proches et itinéraire pour s'y rendre.
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
-import { addDays, distance, fmtHM, inWindow, lieuPrecis, parAuteur, type Evenement, type Network, type Pois } from '../net'
+import { addDays, distance, fmtHM, inWindow, lieuPrecis, parAuteur, retoursApres, type Evenement, type Network, type Pois } from '../net'
 import { lieuDeLEvenement } from './lieu'
 import { normalize } from '../search'
 import { FILTRE_VIDE, PERIODES, dansPeriode, filtreActif, weekend, type FiltreAgenda, type Salle } from '../agenda'
-import { Bloc, DistanceVous, Header, Icon } from '../ui'
+import { Bloc, DistanceVous, Header, Icon, Pill } from '../ui'
 import { contenusUrl } from '../tenant'
 import { icsEvenement, nomIcs } from '../ics'
 import { PlaceCard } from './explore'
 
-const heure = (h: string) => h.replace(':', ' h ').replace(/ h 00$/, ' h')
+const heure = (h: string) => h.replace(/^0(?=\d)/, '').replace(':', ' h ').replace(/ h 00$/, ' h')
 const jour = (d: string, today: string) =>
   d === today ? 'Aujourd’hui' : d === addDays(today, 1) ? 'Demain'
     : new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }).replace(/^./, c => c.toUpperCase())
@@ -165,7 +165,48 @@ export function SalleView({ net, salle, now, pos, onBack, onPlace, onEvenement, 
   )
 }
 
-export function EvenementView({ net, e, now, pos, onBack, onPlace, onGo, pois, onPoi }: { net: Network; e: Evenement; now: { date: string; sec: number }; pos: { lat: number; lon: number; simulated: boolean }; onBack: () => void; onPlace: (i: number) => void; onGo: (e: Evenement) => void; pois: Pois | null; onPoi: (i: number) => void }) {
+/** Fin d'un événement d'un seul jour, en secondes depuis minuit de son jour (au-delà de 24 h s'il finit après minuit) ;
+ *  null sans heure de fin ou sur plusieurs jours. */
+export function finEvenement(e: Evenement): number | null {
+  if (!e.heure_fin || e.debut !== e.fin) return null
+  const s = (h: string) => Number(h.slice(0, 2)) * 3600 + Number(h.slice(3, 5)) * 60
+  const fin = s(e.heure_fin)
+  return e.heure_debut && fin <= s(e.heure_debut) ? fin + 86400 : fin
+}
+
+/** « Rentrer après » : lignes qui partent encore des arrêts proches après la fin (premier et dernier départ prévus). */
+function RentrerApres({ net, e, fin, stops, onRetour }: { net: Network; e: Evenement; fin: number; stops: number[]; onRetour: () => void }) {
+  const { retours, avant } = useMemo(() => retoursApres(net, stops, e.debut, fin), [net, stops, e.debut, fin])
+  const ligne = (r: number) => net.routes[r].short
+  const [toutes, setToutes] = useState(false)
+  const MAX = 5
+  return (
+    <section aria-labelledby="evt-retour-titre">
+      <h3 class="section-title" id="evt-retour-titre"><Icon name="home" size={16} /> Rentrer après</h3>
+      {stops.length > 0 && (retours.length
+        ? <>
+          <p class="muted small">Départs prévus après la fin ({heure(fmtHM(fin))}), à moins de 500 m :</p>
+          <ul class="retours">
+            {(toutes ? retours : retours.slice(0, MAX)).map(r => (
+              <li key={`${r.route}|${r.headsign}`} class="retour">
+                <span class="retour-tete"><Pill route={net.routes[r.route]} small /><span class="dep-head">vers {r.headsign}</span>{r.booking && <span class="badge-tad">Sur réservation</span>}</span>
+                <span class="retour-heures">{r.n === 1
+                  ? <>Un seul départ : <strong>{heure(fmtHM(r.premier.abs))}</strong></>
+                  : <>De <strong>{heure(fmtHM(r.premier.abs))}</strong> à <strong>{heure(fmtHM(r.dernier.abs))}</strong> (dernier), {r.n} départs</>}
+                  <span class="muted"> · {net.stops[r.premier.trip.stops[r.premier.pos]].name}</span></span>
+              </li>
+            ))}
+          </ul>
+          {retours.length > MAX && <button class="link" aria-expanded={toutes} onClick={() => setToutes(t => !t)}>{toutes ? 'Voir moins' : `Voir les ${retours.length} lignes`}</button>}
+        </>
+        : <p class="retour-aucun" role="note"><strong>Plus aucun départ à moins de 500 m après la fin ({heure(fmtHM(fin))}).</strong>
+          {avant ? ` Le dernier part à ${heure(fmtHM(avant.abs))} (ligne ${ligne(avant.trip.route)} vers ${avant.trip.headsign}).` : ''} Prévoyez un autre moyen de rentrer.</p>)}
+      <button class="btn ghost evt-retour-btn" onClick={onRetour}><Icon name="route" size={18} /> Calculer mon retour</button>
+    </section>
+  )
+}
+
+export function EvenementView({ net, e, now, pos, onBack, onPlace, onGo, onRetour, pois, onPoi }: { net: Network; e: Evenement; now: { date: string; sec: number }; pos: { lat: number; lon: number; simulated: boolean }; onBack: () => void; onPlace: (i: number) => void; onGo: (e: Evenement) => void; onRetour: (e: Evenement, fin: number) => void; pois: Pois | null; onPoi: (i: number) => void }) {
   const precis = lieuPrecis(e)
   const lieu = useMemo(() => (precis ? lieuDeLEvenement(e, pois) : undefined), [e, pois, precis])
   const ics = useMemo(() => `data:text/calendar;charset=utf-8,${encodeURIComponent(icsEvenement(e))}`, [e])
@@ -176,6 +217,10 @@ export function EvenementView({ net, e, now, pos, onBack, onPlace, onGo, pois, o
   // départs affichés : ceux du jour de l'événement, une heure avant son début (sinon, ceux d'aujourd'hui)
   const debutSec = e.heure_debut ? Number(e.heure_debut.slice(0, 2)) * 3600 + Number(e.heure_debut.slice(3)) * 60 : 9 * 3600
   const jourEvt = e.debut > now.date && inWindow(net, e.debut) ? { date: e.debut, sec: Math.max(0, debutSec - 3600) } : null
+  // « Rentrer après » : événement d'un jour, avec une heure de fin, pas encore terminé, dans la période des horaires
+  const fin = finEvenement(e)
+  const retour = precis && fin != null && inWindow(net, e.debut) && (e.debut > now.date || (e.debut === now.date && fin > now.sec))
+  const arretsRetour = useMemo(() => stops.flatMap(s => net.places[s.i].stops), [net, stops])
   return (
     <div class="sheet-body">
       <Header title={e.titre} onBack={onBack} icon="calendar" sub={<>{e.cat_label}{e.commune_nom ? ` · ${e.commune_nom}` : ''}</>} />
@@ -198,6 +243,7 @@ export function EvenementView({ net, e, now, pos, onBack, onPlace, onGo, pois, o
         {jourEvt && stops.length > 0 && <p class="muted small">Départs du {jour(jourEvt.date, now.date).replace(/^./, c => c.toLowerCase())} à partir de {heure(fmtHM(jourEvt.sec))}.</p>}
         {stops.length ? stops.map(s => <PlaceCard key={s.i} net={net} place={s.i} now={jourEvt ?? now} dist={s.d} onOpen={onPlace} autreJour={!!jourEvt} />) : <p class="muted">Aucun arrêt à moins de 500 m : « Comment y aller » propose aussi la marche.</p>}
       </section>}
+      {retour && <RentrerApres net={net} e={e} fin={fin!} stops={arretsRetour} onRetour={() => onRetour(e, fin!)} />}
       <p class="muted small">{e.origine === 'site'
         ? <>{e.avant && <>Événement mis en avant par {mairie(e.commune_nom, e.agglo)}. </>}{openAgenda
           ? <>Repris d’OpenAgenda{openAgenda[1] ? ` (${openAgenda[1]})` : ''}{e.licence ? `, ${e.licence}` : ''}.</>

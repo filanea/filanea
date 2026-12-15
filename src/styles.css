@@ -642,6 +642,14 @@ table.quality td { padding: 5px 4px; border-bottom: 1px solid var(--line); }
 .evt-go { margin: 8px 0 4px; }
 .evt-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 4px; }
 .evt-actions .btn { flex: 1 1 12rem; }
+/* « Rentrer après » : une rangée par ligne et direction, heures en gras */
+.retours { list-style: none; margin: 4px 0 8px; padding: 0; }
+.retour { display: grid; gap: 2px; padding: 8px 0; border-bottom: 1px solid var(--line, #e5e7eb); }
+.retour:last-child { border-bottom: 0; }
+.retour-tete { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.retour-heures { font-size: 14.5px; }
+.retour-aucun { margin: 4px 0 8px; padding: 10px 12px; border-radius: 10px; background: #fef3c7; color: #78350f; }
+.evt-retour-btn { width: 100%; min-height: 44px; }
 .evt-texte { white-space: pre-line; }
 
 /* Recherche unique de l'accueil */
