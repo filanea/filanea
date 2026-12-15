@@ -25,7 +25,7 @@ type Contexte = { slug: string; nom: string; genre: 'commune' | 'agglo'; commune
   /** compte de l'équipe Filanea : règle les options (rubrique « Options ») */
   filanea: boolean }
 type Evenement = { id?: string; doublon?: string; titre: string; texte: string; cat: string; debut: string; fin: string; heure_debut: string; heure_fin: string; lieu: string; adresse: string; lat: number; lon: number; prix: string; lien: string; publie: boolean; modifie?: string; photo?: string; photo_credit?: string }
-type Message = { id?: string; titre: string; texte: string; debut: string; fin: string; gravite: 'info' | 'perturbation' | 'alerte'; lignes: string[]; arrets: string[]; lien: string; modifie?: string; auteur?: string }
+type Message = { id?: string; titre: string; texte: string; debut: string; fin: string; gravite: 'info' | 'perturbation' | 'alerte'; lignes: string[]; arrets: string[]; lien: string; modifie?: string; auteur?: string; notifie?: string; notifier?: boolean }
 type Lieu = { id?: string; doublon?: string; nom: string; cat: string; lat: number; lon: number; adresse: string; horaires: string; tel: string; web: string; description?: string; photo?: string; photo_credit?: string; nouveau_jusqu?: string; capacite?: number; tarifs?: string; reglement?: string; reservation?: string }
 type Correction = { nom?: string; cat?: string; lat?: number; lon?: number; horaires?: string; tel?: string; web?: string; description?: string; photo?: string; photo_credit?: string; nouveau_jusqu?: string; capacite?: number; tarifs?: string; reglement?: string; reservation?: string; modifie?: string }
 type Osm = { cle: string; nom: string; cat: string; type: string; lat: number; lon: number; horaires: string; tel: string; web: string; details?: string[]; masque: boolean; correction?: Correction | null
@@ -648,6 +648,7 @@ async function vueMessages(vue: HTMLElement, edition?: Message, ouvert = !!editi
   const item = (m: Message) => {
     const [cls, lab] = etatMessage(m)
     return `<li class="m-item"><div class="t"><span class="m-badge ${cls}">${lab}</span>${m.gravite === 'perturbation' ? '<span class="m-badge warn">Perturbation</span>' : m.gravite === 'alerte' ? '<span class="m-badge danger">Alerte</span>' : ''}
+      ${m.notifie ? '<span class="m-badge">Notification envoyée</span>' : ''}
       <strong>${esc(m.titre)}</strong><span class="m-small m-muted">du ${fmtDate(m.debut)} au ${fmtDate(m.fin)}${m.lignes.length ? ` · ligne(s) ${m.lignes.map(esc).join(', ')}` : ''}${m.arrets.length ? ` · ${m.arrets.map(esc).join(', ')}` : ''}</span>
       ${m.texte ? `<div class="m-small">${esc(m.texte)}</div>` : ''}</div>
       <div class="m-actions"><button class="m-btn small" data-edit="${m.id}">Modifier<span class="m-sr"> « ${esc(m.titre)} »</span></button>${m.fin >= auj() ? `<button class="m-btn small" data-stop="${m.id}">Terminer aujourd'hui<span class="m-sr"> « ${esc(m.titre)} »</span></button>` : ''}<button class="m-btn small danger" data-del="${m.id}">Supprimer<span class="m-sr"> « ${esc(m.titre)} »</span></button></div></li>`
@@ -664,6 +665,7 @@ async function vueMessages(vue: HTMLElement, edition?: Message, ouvert = !!editi
           <label><input type="radio" name="gravite" value="perturbation" checked /> Perturbation (travaux, déviation, arrêt déplacé)</label>
           <label><input type="radio" name="gravite" value="info" /> Information (marché, événement, nouveauté)</label>
           <label><input type="radio" name="gravite" value="alerte" /> Alerte (vigilance météo, coupure d'eau, consigne de sécurité) : en tête de la carte, 31 jours au plus</label></div></fieldset>
+        <div class="m-notif" id="notif-msg"></div>
         <div class="m-row">
           <label class="m-field"><span>Premier jour</span><input type="date" name="debut" required /></label>
           <label class="m-field"><span>Dernier jour</span><input type="date" name="fin" required /></label>
@@ -696,16 +698,44 @@ async function vueMessages(vue: HTMLElement, edition?: Message, ouvert = !!editi
     $('#apercu-msg', vue).innerHTML = `<div class="w-msg${fd.get('gravite') === 'alerte' ? ' danger' : fd.get('gravite') === 'perturbation' ? ' warn' : ''}"><strong>${fd.get('gravite') === 'alerte' ? 'Alerte · ' : ''}${esc(titre || 'Titre du message')}</strong>${texte ? `<span>${esc(texte)}</span>` : ''}</div>`
   }
   f.addEventListener('input', apercu); apercu()
+  // « Prévenir les abonnés » : alertes et perturbations seulement, une fois par message, nombre d'abonnés concernés
+  const notif = $('#notif-msg', vue)
+  let attente = 0, envoyerNotif = false
+  const majNotif = () => {
+    const fd = new FormData(f), g = String(fd.get('gravite'))
+    if (edition?.notifie) { notif.innerHTML = `<p class="m-small m-muted">${ic('check')} Notification envoyée le ${esc(fmtDate(edition.notifie.slice(0, 10)))} : une modification ne la renvoie pas.</p>`; return }
+    if (g === 'info') { envoyerNotif = false; notif.innerHTML = ''; return }
+    if (!notif.firstElementChild) notif.innerHTML = `<label class="m-check-ligne"><input type="checkbox" name="notifier" /> <span><strong>Prévenir les abonnés par notification</strong>
+      <small class="m-muted" id="notif-compte" aria-live="polite">Calcul des abonnés concernés…</small></span></label>`
+    const box = $<HTMLInputElement>('input[name=notifier]', notif)
+    box.checked = envoyerNotif
+    box.onchange = () => { envoyerNotif = box.checked }
+    clearTimeout(attente)
+    attente = window.setTimeout(async () => {
+      const q = new URLSearchParams({ gravite: g, lignes: fd.getAll('lignes').join(','), arrets: fd.getAll('arrets').join('|') })
+      try {
+        const r = await api<{ abonnes: number; restants: number; par_jour: number }>(`/communes/${commune.slug}/notif?${q}`)
+        const n = r.abonnes ? `${r.abonnes} abonné${r.abonnes > 1 ? 's' : ''} concerné${r.abonnes > 1 ? 's' : ''}` : 'Aucun abonné concerné pour l’instant'
+        const cible = g === 'perturbation' && (fd.getAll('lignes').length || fd.getAll('arrets').length) ? ' (ceux qui suivent ces lignes ou arrêts)' : ' (habitants abonnés aux alertes)'
+        $('#notif-compte', vue).textContent = r.restants ? `${n}${r.abonnes ? cible : ''} · encore ${r.restants} envoi${r.restants > 1 ? 's' : ''} possible${r.restants > 1 ? 's' : ''} aujourd'hui sur ${r.par_jour}` : `Limite de ${r.par_jour} notifications atteinte aujourd'hui`
+        box.disabled = !r.restants
+        if (!r.restants) { box.checked = envoyerNotif = false }
+      } catch { $('#notif-compte', vue).textContent = 'Nombre d’abonnés indisponible.' }
+    }, 300)
+  }
+  f.addEventListener('change', e => { if ((e.target as HTMLInputElement).name !== 'notifier') majNotif() }); majNotif()
   const fermer = () => { fermerTiroir(); vueMessages(vue) }
   const annuler = $('#b-annuler', vue); if (annuler) annuler.onclick = () => { if (quitterPanneau()) fermer() }
   f.onsubmit = async ev => {
     ev.preventDefault()
     const fd = new FormData(f)
     const body: Message = { titre: String(fd.get('titre')), texte: String(fd.get('texte')), debut: String(fd.get('debut')), fin: String(fd.get('fin')),
-      gravite: fd.get('gravite') as Message['gravite'], lignes: fd.getAll('lignes').map(String), arrets: fd.getAll('arrets').map(String), lien: String(fd.get('lien')).trim() }
+      gravite: fd.get('gravite') as Message['gravite'], lignes: fd.getAll('lignes').map(String), arrets: fd.getAll('arrets').map(String), lien: String(fd.get('lien')).trim(),
+      notifier: envoyerNotif && fd.get('gravite') !== 'info' }
     try {
-      await api(`/communes/${commune.slug}/messages${edition?.id ? '/' + edition.id : ''}`, { method: edition?.id ? 'PUT' : 'POST', body })
-      statut(edition?.id ? 'Message modifié : visible dans une minute au plus.' : 'Message publié : visible dans une minute au plus.')
+      const r = await api<{ notifies: number }>(`/communes/${commune.slug}/messages${edition?.id ? '/' + edition.id : ''}`, { method: edition?.id ? 'PUT' : 'POST', body })
+      const prevenus = body.notifier ? ` ${r.notifies ? `${r.notifies} abonné${r.notifies > 1 ? 's' : ''} prévenu${r.notifies > 1 ? 's' : ''} par notification.` : 'Aucun abonné à prévenir.'}` : ''
+      statut((edition?.id ? 'Message modifié : visible dans une minute au plus.' : 'Message publié : visible dans une minute au plus.') + prevenus)
       panneauModifie = false; focusApres ||= '[data-nouveau]'; fermer()
     } catch (err) { statut((err as Error).message) }
   }

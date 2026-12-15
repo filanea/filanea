@@ -513,6 +513,12 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
     setStack([]); setRecherche(null); ouvrir('alerts')
     if (snap === 'peek') setSnap('half')
   }
+  // notification de la mairie touchée (public/sw.js) : ?vue=trafic ouvre l'info trafic
+  useEffect(() => {
+    if (new URLSearchParams(location.search).get('vue') !== 'trafic') return
+    setStack([]); setRecherche(null); ouvrir('alerts')
+    if (!desktop) setSnap('half')
+  }, [])
   const fermerRubrique = INTERFACE_B && rubriqueB && !(tab === 'explore' && (stack.length || recherche != null))
     ? () => { retourCarte(); document.getElementById('contenu')?.focus() } : undefined
   const ouvrirRecherche = () => { setStack([]); setTab('explore'); setRecherche(''); setSnap('full') }

@@ -180,6 +180,13 @@ legend { font-weight: 700; font-size: var(--t-s); margin-bottom: var(--s-2); pad
 .m-check { display: inline-flex; align-items: center; gap: .55rem; padding: .4rem .8rem; border: 1px solid var(--line-strong); border-radius: 999px; background: #fff; cursor: pointer; min-height: 2.5rem; font-size: var(--t-s); }
 .m-check:has(input:checked) { border-color: var(--brand); background: var(--brand-soft); box-shadow: inset 0 0 0 1px var(--brand); }
 .m-check input { margin: 0; width: 1.1rem; height: 1.1rem; accent-color: var(--brand); flex: none; }
+/* message : « Prévenir les abonnés » (case sur toute la ligne, cible ≥ 44 px) */
+.m-notif:empty { display: none; }
+.m-check-ligne { display: flex; align-items: flex-start; gap: .7rem; min-height: 2.75rem; padding: .6rem .8rem; border: 1px solid var(--line-strong); border-radius: .75rem; background: #fff; cursor: pointer; }
+.m-check-ligne:has(input:checked) { border-color: var(--brand); background: var(--brand-soft); }
+.m-check-ligne:has(input:disabled) { cursor: default; opacity: .75; }
+.m-check-ligne input { margin: .15rem 0 0; width: 1.2rem; height: 1.2rem; accent-color: var(--brand); flex: none; }
+.m-check-ligne span { display: grid; gap: .15rem; }
 /* case longue (confirmation des droits d'une photo) : bloc, pas pastille */
 fieldset .m-check:last-child { border-radius: var(--radius-s); align-items: flex-start; padding: .7rem .9rem; line-height: 1.45; }
 fieldset .m-check:last-child input { margin-top: .15rem; }

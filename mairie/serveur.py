@@ -127,6 +127,9 @@ def init_db():
           CREATE TABLE IF NOT EXISTS identites (commune TEXT PRIMARY KEY, data TEXT, modifie TEXT, auteur TEXT);
           CREATE TABLE IF NOT EXISTS sources_agenda (commune TEXT PRIMARY KEY, url TEXT, modifie TEXT, auteur TEXT);
           CREATE TABLE IF NOT EXISTS agendas_membres (agglo TEXT, insee TEXT, url TEXT, modifie TEXT, auteur TEXT, PRIMARY KEY (agglo, insee));
+          CREATE TABLE IF NOT EXISTS abonnements (endpoint TEXT PRIMARY KEY, territoire TEXT, commune TEXT, alertes INTEGER,
+                                                  perturbations INTEGER, lignes TEXT, arrets TEXT, cree TEXT, modifie TEXT);
+          CREATE TABLE IF NOT EXISTS envois (jour TEXT, espace TEXT, message TEXT, abonnes INTEGER, ts TEXT);
           CREATE TABLE IF NOT EXISTS notes_osm (note INTEGER PRIMARY KEY, commune TEXT, cle TEXT, texte TEXT, envoye TEXT, auteur TEXT,
                                                 statut TEXT, ferme TEXT, verifie TEXT);
         """)
@@ -593,15 +596,20 @@ def importes_commune(ctx, choix):
             sorted(w, key=lambda x: (x["debut"], x["titre"])))
 
 
+def insee_des_communes():
+    """Code INSEE de chaque commune cliente (slug → code, vide si inconnu) : celui de son registre s'il y figure, sinon le
+    registre des communes de l'application ([INSEE, nom, codes postaux, territoire, …]), par territoire et nom."""
+    insee = {(c[3], sans_accent(c[1])): c[0] for c in lire_json(os.path.join(DONNEES_DIR, "communes.json"), {}).get("communes", [])
+             if isinstance(c, list) and len(c) > 3}
+    return {s_: e.get("insee") or insee.get((e["territoire"], sans_accent(e.get("commune_osm") or e["nom"])), "")
+            for s_, e in communes().items()}
+
+
 def publier_index():
     """contenus/communes.json : communes clientes (identifiant, nom, territoire, code INSEE) et ouverture de l'application.
     Lu par l'extension WordPress : la mairie choisit sa commune dans une liste, sans identifiant à recopier."""
-    # code INSEE : registre des communes de l'application ([INSEE, nom, codes postaux, territoire, …]), par territoire et nom
-    insee = {(c[3], sans_accent(c[1])): c[0] for c in lire_json(os.path.join(DONNEES_DIR, "communes.json"), {}).get("communes", [])
-             if isinstance(c, list) and len(c) > 3}
-    liste = [{"commune": s_, "nom": e["nom"], "territoire": e["territoire"],
-              "insee": insee.get((e["territoire"], sans_accent(e.get("commune_osm") or e["nom"])), "")}
-             for s_, e in communes().items()]
+    codes = insee_des_communes()
+    liste = [{"commune": s_, "nom": e["nom"], "territoire": e["territoire"], "insee": codes[s_]} for s_, e in communes().items()]
     ecrire_json(os.path.join(CONTENUS_DIR, "communes.json"), {
         "version": 1, "generated_at": dt.datetime.now(PARIS).isoformat(timespec="seconds"),
         "application_publique": APPLI_PUBLIQUE, "communes": sorted(liste, key=lambda c: (sans_accent(c["nom"]), c["commune"]))})
@@ -1678,6 +1686,163 @@ def agenda_membre(agglo, insee, url, auteur):
     return url
 
 
+
+# ------------------------------------------------------------------ notifications (Web Push : docs/notifications-push.md)
+# Poussée vide : le service worker de l'appareil (public/sw.js) lit ensuite les messages publics (contenus/<territoire>/
+# messages.json) et affiche ceux qui le concernent ; le service de poussée (Google, Apple, Mozilla) ne voit aucun texte.
+# Seule la signature VAPID (ES256) est nécessaire : confiée à openssl, Python reste sans bibliothèque.
+# Stocké par abonnement : adresse donnée par le navigateur, territoire, commune (INSEE), lignes et arrêts suivis. Ni IP, ni compte.
+NOTIF_PAR_JOUR = 3
+# services de poussée acceptés (le serveur appelle l'adresse fournie : jamais une autre, contre les requêtes détournées)
+NOTIF_HOTES = ("fcm.googleapis.com", ".push.apple.com", ".push.services.mozilla.com", ".notify.windows.com")
+NOTIF_TTL = 86400
+_vapid = {}
+
+
+def b64u(b):
+    return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+
+
+def vapid_cle():
+    """Clé VAPID (P-256) du service, créée au premier besoin dans ESPACE_DIR : (fichier PEM privé, clé publique base64url)."""
+    pem = os.path.join(ESPACE_DIR, "vapid.pem")
+    if _vapid.get("pem") != pem:
+        if not os.path.exists(pem):
+            os.makedirs(ESPACE_DIR, exist_ok=True)
+            tmp = pem + ".tmp"
+            subprocess.run(["openssl", "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", tmp], check=True, capture_output=True)
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, pem)
+        der = subprocess.run(["openssl", "ec", "-in", pem, "-pubout", "-outform", "DER"], check=True, capture_output=True).stdout
+        _vapid.clear()
+        _vapid.update(pem=pem, pub=b64u(der[-65:]), jetons={})  # point public non compressé (65 octets) en fin de SubjectPublicKeyInfo
+    return _vapid["pem"], _vapid["pub"]
+
+
+def der_vers_brut(sig):
+    """Signature ECDSA DER (SEQUENCE de deux INTEGER) → r‖s sur 32 octets chacun, format attendu par JWS (ES256)."""
+    if len(sig) < 8 or sig[0] != 0x30:
+        raise ValueError("signature DER attendue")
+    i, out = (2 if sig[1] < 0x80 else 2 + (sig[1] & 0x7F)), b""
+    for _ in range(2):
+        if sig[i] != 0x02:
+            raise ValueError("entier DER attendu")
+        n = sig[i + 1]
+        v = sig[i + 2:i + 2 + n].lstrip(b"\0")
+        if len(v) > 32:
+            raise ValueError("entier trop long")
+        out += v.rjust(32, b"\0")
+        i += 2 + n
+    return out
+
+
+def jeton_vapid(aud):
+    """En-tête Authorization d'une poussée vers le service `aud` (https://hôte) : jeton signé, gardé une heure."""
+    pem, pub = vapid_cle()
+    garde = _vapid["jetons"].get(aud)
+    if garde and garde[0] > time.time() + 3600 * 11:
+        return garde[1]
+    exp = int(time.time()) + 12 * 3600
+    tete = b64u(json.dumps({"typ": "JWT", "alg": "ES256"}, separators=(",", ":")).encode())
+    corps_ = b64u(json.dumps({"aud": aud, "exp": exp, "sub": f"mailto:{marque()[1]}"}, separators=(",", ":")).encode())
+    sig = subprocess.run(["openssl", "dgst", "-sha256", "-sign", pem], input=f"{tete}.{corps_}".encode(), check=True, capture_output=True).stdout
+    entete = f"vapid t={tete}.{corps_}.{b64u(der_vers_brut(sig))}, k={pub}"
+    _vapid["jetons"][aud] = (exp, entete)
+    return entete
+
+
+def service_accepte(endpoint):
+    u = urllib.parse.urlsplit(endpoint)
+    hote = (u.hostname or "").lower()
+    return (u.scheme == "https" and u.port in (None, 443) and not u.username and not u.password
+            and any(hote.endswith(h) if h.startswith(".") else hote == h for h in NOTIF_HOTES))
+
+
+def valider_abonnement(d):
+    endpoint = d.get("endpoint")
+    if not isinstance(endpoint, str) or len(endpoint) > 1000 or not service_accepte(endpoint):
+        raise Refus(400, "service de notification non pris en charge")
+    t = d.get("territoire")
+    if not isinstance(t, str) or not re.fullmatch(r"[a-z0-9-]{1,40}", t) or not os.path.isdir(os.path.join(DONNEES_DIR, t)):
+        raise Refus(400, "territoire inconnu")
+    commune = d.get("commune") or ""
+    if not isinstance(commune, str) or (commune and not re.fullmatch(r"\d[\dAB]\d{3}", commune)):
+        raise Refus(400, "commune inconnue")
+    liste = lambda k, maxi: [x[:maxi] for x in (d.get(k) if isinstance(d.get(k), list) else []) if isinstance(x, str) and x][:40]
+    v = {"endpoint": endpoint, "territoire": t, "commune": commune, "alertes": d.get("alertes") is True and bool(commune),
+         "perturbations": d.get("perturbations") is True, "lignes": liste("lignes", 40), "arrets": liste("arrets", 120)}
+    if not v["alertes"] and not (v["perturbations"] and (v["lignes"] or v["arrets"])):
+        raise Refus(400, "rien à suivre : choisissez votre commune ou des favoris")
+    return v
+
+
+def espaces_de_commune(territoire, insee):
+    """Espaces dont les messages s'adressent aux habitants de la commune : la commune cliente et ses intercommunalités."""
+    if not insee:
+        return []
+    codes = insee_des_communes()
+    out = [s_ for s_, e in communes().items() if e["territoire"] == territoire and codes.get(s_) == insee]
+    return out + [s_ for s_, a in agglos().items() if a["territoire"] == territoire and any(m["insee"] == insee for m in a.get("membres", []))]
+
+
+def communes_cibles(slug):
+    """Codes INSEE des habitants visés par les messages de l'espace : la commune, ou toutes les membres de l'intercommunalité."""
+    if slug in agglos():
+        return {m["insee"] for m in agglos()[slug].get("membres", [])}
+    code = insee_des_communes().get(slug)
+    return {code} if code else set()
+
+
+def abonnes_concernes(slug, territoire, m):
+    """Adresses des abonnés que le message concerne (même règle que public/sw.js) : une perturbation ciblée va à ceux qui
+    suivent ses lignes ou arrêts ; une alerte ou une perturbation sans cible, aux habitants de la commune abonnés aux alertes."""
+    with db() as c:
+        rows = c.execute("SELECT * FROM abonnements WHERE territoire=?", (territoire,)).fetchall()
+    if m["gravite"] == "perturbation" and (m["lignes"] or m["arrets"]):
+        return [r["endpoint"] for r in rows if r["perturbations"]
+                and (set(json.loads(r["lignes"])) & set(m["lignes"]) or set(json.loads(r["arrets"])) & set(m["arrets"]))]
+    if m["gravite"] in ("alerte", "perturbation"):
+        cibles = communes_cibles(slug)
+        return [r["endpoint"] for r in rows if r["alertes"] and r["commune"] in cibles]
+    return []
+
+
+def envois_restants(slug):
+    with db() as c:
+        n = c.execute("SELECT COUNT(*) FROM envois WHERE jour=? AND espace=?", (today().isoformat(), slug)).fetchone()[0]
+    return max(0, NOTIF_PAR_JOUR - n)
+
+
+class SansRedirection(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
+
+POUSSEE = urllib.request.build_opener(SansRedirection)
+
+
+def pousser(endpoint, urgence="normal"):
+    """Poussée vide vers un abonné ; renvoie le code HTTP du service (0 : injoignable)."""
+    u = urllib.parse.urlsplit(endpoint)
+    req = urllib.request.Request(endpoint, data=b"", method="POST", headers={
+        "TTL": str(NOTIF_TTL), "Urgency": urgence, "Authorization": jeton_vapid(f"{u.scheme}://{u.netloc}")})
+    try:
+        with POUSSEE.open(req, timeout=10) as r:
+            return r.status
+    except urllib.error.HTTPError as e:
+        return e.code
+    except (urllib.error.URLError, OSError):
+        return 0
+
+
+def envoyer_notifications(adresses, urgence):
+    """Envoi en tâche de fond ; un abonnement que le service dit disparu (404, 410) est effacé aussitôt."""
+    perimes = [a for a in adresses if pousser(a, urgence) in (404, 410)]
+    if perimes:
+        with LOCK, db() as c:
+            c.executemany("DELETE FROM abonnements WHERE endpoint=?", [(a,) for a in perimes])
+    log("notifications", len(adresses), "envoyées,", len(perimes), "abonnements périmés effacés")
+
 # ------------------------------------------------------------------ e-mail
 
 def marque():
@@ -1775,7 +1940,7 @@ def limiter(cle, n, secondes):
 
 # ------------------------------------------------------------------ HTTP
 
-ROUTES = re.compile(r"^/api/mairie/communes/([a-z0-9-]+)/(contexte|messages|lieux|masques|corrections|photos|stats|parcours|trace|evenements|imports|signalements|identite|logo|travaux|marches|couches|agenda-site|agenda-membre|osm|membres|modules)(?:/([A-Za-z0-9_-]{6,40}))?$")
+ROUTES = re.compile(r"^/api/mairie/communes/([a-z0-9-]+)/(contexte|messages|lieux|masques|corrections|photos|stats|parcours|trace|evenements|imports|signalements|identite|logo|travaux|marches|couches|agenda-site|agenda-membre|osm|membres|modules|notif)(?:/([A-Za-z0-9_-]{6,40}))?$")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1843,6 +2008,8 @@ class Handler(BaseHTTPRequestHandler):
                     with LOCK, db() as cx:
                         cx.execute("DELETE FROM sessions WHERE hash=?", (h(c.value),))
                 return self.envoyer(200, {"ok": True}, [("Set-Cookie", f"{COOKIE}=; Path=/api/mairie; Max-Age=0; HttpOnly; Secure; SameSite=Strict")])
+            if path.startswith("/api/mairie/notif/"):
+                return self.notif_public(methode, path)
             a = self.compte()
             mes = communes_du_compte(a)
             if path == "/api/mairie/moi" and methode == "GET":
@@ -1861,6 +2028,31 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:  # erreur inattendue : jamais de détail technique au navigateur
             log("erreur", methode, path, repr(e))
             self.envoyer(500, {"erreur": "erreur du serveur"})
+
+    def notif_public(self, methode, path):
+        """Abonnement des habitants aux notifications : sans compte ni cookie (docs/notifications-push.md)."""
+        if path == "/api/mairie/notif/cle" and methode == "GET":
+            return self.envoyer(200, {"cle": vapid_cle()[1]})
+        if path == "/api/mairie/notif/abonnement" and methode == "POST":
+            limiter("notif", 3000, 3600)
+            v = valider_abonnement(self.corps())
+            now = dt.datetime.now(PARIS).isoformat(timespec="seconds")
+            with LOCK, db() as c:
+                c.execute("INSERT INTO abonnements VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET territoire=excluded.territoire, "
+                          "commune=excluded.commune, alertes=excluded.alertes, perturbations=excluded.perturbations, lignes=excluded.lignes, "
+                          "arrets=excluded.arrets, modifie=excluded.modifie",
+                          (v["endpoint"], v["territoire"], v["commune"], int(v["alertes"]), int(v["perturbations"]),
+                           json.dumps(v["lignes"], ensure_ascii=False), json.dumps(v["arrets"], ensure_ascii=False), now, now))
+            # espaces dont les messages concernent la commune : le service worker applique la même règle que l'envoi
+            return self.envoyer(200, {"ok": True, "espaces": espaces_de_commune(v["territoire"], v["commune"]), "depuis": now})
+        if path == "/api/mairie/notif/desabonnement" and methode == "POST":
+            limiter("notif", 3000, 3600)
+            endpoint = self.corps().get("endpoint")
+            if isinstance(endpoint, str):
+                with LOCK, db() as c:
+                    c.execute("DELETE FROM abonnements WHERE endpoint=?", (endpoint,))
+            return self.envoyer(200, {"ok": True})
+        raise Refus(404, "inconnu")
 
     def connexion(self, d):
         email = texte(d, "email", 200).lower()
@@ -1948,6 +2140,11 @@ class Handler(BaseHTTPRequestHandler):
                     journal(c, a["email"], "options réglées", f"{slug} retirées : {','.join(k for k, v in etat.items() if not v) or 'aucune'}")
                 publier(t)
                 return self.envoyer(200, {"ok": True, "modules": etat})
+        if quoi == "notif" and methode == "GET":
+            # abonnés que toucherait un message (type, lignes, arrêts) et envois encore possibles aujourd'hui
+            m = {"gravite": (query.get("gravite") or ["alerte"])[0], "lignes": [x for x in (query.get("lignes") or [""])[0].split(",") if x],
+                 "arrets": [x for x in (query.get("arrets") or [""])[0].split("|") if x]}
+            return self.envoyer(200, {"abonnes": len(abonnes_concernes(slug, t, m)), "restants": envois_restants(slug), "par_jour": NOTIF_PAR_JOUR})
         # rubrique d'une option retirée à l'espace : plus rien ne s'y enregistre
         if (mod := RUBRIQUE_MODULE.get(quoi)) and methode != "GET" and not modules(slug)[mod]:
             raise Refus(403, "cette option n’est pas comprise dans l’abonnement : écrivez à l’équipe Filanea")
@@ -2005,16 +2202,38 @@ class Handler(BaseHTTPRequestHandler):
                     rows = c.execute("SELECT * FROM messages WHERE commune=? ORDER BY json_extract(data,'$.fin') DESC", (slug,)).fetchall()
                 return self.envoyer(200, {"messages": [dict(json.loads(r["data"]), id=r["id"], modifie=r["modifie"], auteur=r["auteur"]) for r in rows]})
             if methode in ("POST", "PUT"):
-                doc = valider_message(self.corps(), ctx)
+                d = self.corps()
+                doc = valider_message(d, ctx)
+                notifier = d.get("notifier") is True
                 with LOCK, db() as c:
+                    ancien = c.execute("SELECT data FROM messages WHERE id=? AND commune=?", (ident, slug)).fetchone() if methode == "PUT" else None
+                    if methode == "PUT" and not ancien:
+                        raise Refus(404, "message introuvable")
+                    if ancien and json.loads(ancien["data"]).get("notifie"):  # date d'envoi gardée : jamais deux fois
+                        doc["notifie"] = json.loads(ancien["data"])["notifie"]
+                        notifier = False
+                    if notifier:
+                        if doc["gravite"] == "info":
+                            raise Refus(400, "seules les alertes et les perturbations peuvent être notifiées")
+                        if not envois_restants(slug):
+                            raise Refus(429, f"{NOTIF_PAR_JOUR} notifications par jour au plus : décochez « Prévenir les abonnés » pour publier le message")
+                        doc["notifie"] = now
                     if methode == "POST":
                         ident = secrets.token_urlsafe(9)
                         c.execute("INSERT INTO messages VALUES (?,?,?,?,?,?)", (ident, slug, json.dumps(doc, ensure_ascii=False), now, now, a["email"]))
-                    elif not c.execute("UPDATE messages SET data=?, modifie=?, auteur=? WHERE id=? AND commune=?", (json.dumps(doc, ensure_ascii=False), now, a["email"], ident, slug)).rowcount:
-                        raise Refus(404, "message introuvable")
+                    else:
+                        c.execute("UPDATE messages SET data=?, modifie=?, auteur=? WHERE id=? AND commune=?", (json.dumps(doc, ensure_ascii=False), now, a["email"], ident, slug))
                     journal(c, a["email"], f"message {methode}", f"{slug} {ident} {doc['titre']}")
-                publier(t)
-                return self.envoyer(200, {"ok": True, "id": ident})
+                publier(t)  # le message est en ligne avant la poussée : l'appareil le trouve en la recevant
+                n = 0
+                if notifier:
+                    adresses = abonnes_concernes(slug, t, doc)
+                    n = len(adresses)
+                    with LOCK, db() as c:
+                        c.execute("INSERT INTO envois VALUES (?,?,?,?,?)", (today().isoformat(), slug, ident, n, now))
+                        journal(c, a["email"], "notification envoyée", f"{slug} {ident} {n} abonné(s)")
+                    threading.Thread(target=envoyer_notifications, args=(adresses, "high" if doc["gravite"] == "alerte" else "normal"), daemon=True).start()
+                return self.envoyer(200, {"ok": True, "id": ident, "notifies": n})
             if methode == "DELETE" and ident:
                 with LOCK, db() as c:
                     c.execute("DELETE FROM messages WHERE id=? AND commune=?", (ident, slug))

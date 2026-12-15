@@ -2,11 +2,13 @@
 import { BRAND } from '../brand'
 import { choisirHref } from '../tenant'
 import { Fares, Network, fmtEur, routeKey, useMessages } from '../net'
-import { useState } from 'preact/hooks'
+import { useEffect, useState } from 'preact/hooks'
 import { Empty, Header, Icon, MairieMessages, Pill } from '../ui'
 import { LOCATION_META, type LocationKind, type SavedLocation } from '../store'
 import { PlaceInput } from './trip'
 import type { Favorites } from '../store'
+import { COMMUNE } from '../tenant'
+import { abonner, desabonner, etatNotif, lireConfig, suivreFavoris, type NotifConfig } from '../notif'
 
 const FIX_LABELS: Record<string, string> = {
   temps_de_parcours_negatif_corrige: 'temps de parcours négatifs corrigés',
@@ -134,6 +136,7 @@ export function MeView({ net, fav, near, onPlace, onRoute, onSources, onFares, h
         {places.map(p => <button key={p.i} class="row-btn" onClick={() => onPlace(p.i)}><Icon name="bus" size={18} /> {p.name}</button>)}
         {routes.length > 0 && <div class="pills-wrap">{routes.map(r => <button key={r.i} class="pill-btn" onClick={() => onRoute(r.i)}><Pill route={r} /></button>)}</div>}
       </section>
+      <Notifications lignes={routes.map(r => r.short)} arrets={places.map(p => p.name)} />
       <section>
         <h3 class="section-title">Services {net.tenant.name}</h3>
         {hasFares && <button class="row-btn" onClick={onFares}><Icon name="ticket" size={18} /> Tarifs et abonnements</button>}
@@ -248,5 +251,47 @@ export function FaresView({ net, fares, onBack }: { net: Network; fares: Fares; 
       {net.tenant.links.tickets && <a class="btn primary block" href={net.tenant.links.tickets} target="_blank" rel="noopener">Acheter en ligne <Icon name="external" size={14} /></a>}
       <p class="small muted">Source : <a href={fares.source_url} target="_blank" rel="noopener">{fares.source}</a>. {fares.note}</p>
     </div>
+  )
+}
+
+/** Notifications de la mairie : alertes de la commune et perturbations sur les favoris (src/notif.ts). */
+function Notifications({ lignes, arrets }: { lignes: string[]; arrets: string[] }) {
+  const etat = etatNotif()
+  const [cfg, setCfg] = useState<NotifConfig | null>(null)
+  const [alertes, setAlertes] = useState(!!COMMUNE)
+  const [perturbations, setPerturbations] = useState(true)
+  const [occupe, setOccupe] = useState(false)
+  const [statut, setStatut] = useState('')
+  useEffect(() => { lireConfig().then(c => { setCfg(c); if (c) { setAlertes(c.alertes); setPerturbations(c.perturbations) } }).catch(() => {}) }, [])
+  const cle = `${lignes.join('|')}#${arrets.join('|')}`
+  useEffect(() => { if (cfg) suivreFavoris(lignes, arrets).then(() => lireConfig()).then(setCfg).catch(() => {}) }, [cle])
+  const agir = async (f: () => Promise<NotifConfig | null | void>, ok: string) => {
+    setOccupe(true); setStatut('')
+    try { setCfg((await f()) || null); setStatut(ok) } catch (e) { const m = (e as Error).message; setStatut(m.charAt(0).toUpperCase() + m.slice(1) + '.') }
+    setOccupe(false)
+  }
+  const rien = !(alertes && COMMUNE) && !(perturbations && (lignes.length || arrets.length))
+  return (
+    <section aria-labelledby="notif-title">
+      <h3 class="section-title" id="notif-title"><Icon name="alert" size={16} /> Notifications</h3>
+      {etat === 'ecran-accueil' && <p class="muted">Sur iPhone, ajoutez d'abord la carte à l'écran d'accueil (bouton Partager, puis « Sur l'écran d'accueil »), puis ouvrez-la depuis son icône.</p>}
+      {etat === 'indisponible' && <p class="muted">Ce navigateur ne permet pas les notifications.</p>}
+      {etat === 'bloquees' && <p class="muted">Les notifications sont bloquées pour ce site dans les réglages du navigateur.</p>}
+      {etat === 'possible' && <>
+        <p class="small muted">Recevez une notification quand la mairie publie un message important. Aucun compte : le serveur garde seulement l'adresse technique donnée par votre navigateur, votre commune et vos favoris, jusqu'à ce que vous arrêtiez.</p>
+        <div class="notif-choix">
+          <label class="check-row"><input type="checkbox" checked={alertes && !!COMMUNE} disabled={!COMMUNE || occupe} onChange={e => setAlertes(e.currentTarget.checked)} />
+            <span>Alertes de ma commune<small>{COMMUNE ? 'Coupure, vigilance, consigne de sécurité, perturbation générale' : 'Choisissez d’abord votre commune'}</small></span></label>
+          <label class="check-row"><input type="checkbox" checked={perturbations} disabled={occupe} onChange={e => setPerturbations(e.currentTarget.checked)} />
+            <span>Perturbations sur mes favoris<small>{lignes.length || arrets.length ? `${lignes.length} ligne${lignes.length > 1 ? 's' : ''}, ${arrets.length} arrêt${arrets.length > 1 ? 's' : ''} suivis` : 'Ajoutez d’abord une ligne ou un arrêt en favori'}</small></span></label>
+        </div>
+        <div class="notif-actions">
+          <button class="btn primary" disabled={occupe || rien} onClick={() => agir(() => abonner({ alertes: alertes && !!COMMUNE, perturbations, lignes, arrets }), cfg ? 'Choix enregistrés.' : 'C’est fait : les notifications sont activées.')}>
+            {cfg ? 'Enregistrer mes choix' : 'Me prévenir'}</button>
+          {cfg && <button class="btn" disabled={occupe} onClick={() => agir(desabonner, 'Notifications arrêtées : votre abonnement est effacé.')}>Arrêter</button>}
+        </div>
+      </>}
+      <p class="small" role="status">{statut}</p>
+    </section>
   )
 }
