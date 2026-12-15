@@ -72,8 +72,8 @@ const noTrain = plan(net, gare, (() => { const p = net.places.find(p => p.name.s
   { includeScolaire: false, includeTad: true, includeTrain: false, now })
 check(!noTrain.journeys.some(j => j.legs.some(l => l.type === 'ride' && net.routes[l.trip.route].kind === 'train')), 'option « sans train » ignorée')
 
-// --- « Arriver avant »
-for (const [from, to, deadline] of [['Varagnes', 'Roiffieux - Village', 8.5 * 3600], ['Gare Routière', 'Grenoble', 12 * 3600], ['Vanosc - Mairie', 'Gare Routière', 10 * 3600]] as const) {
+// --- « Arriver avant » (heures assez larges pour les semaines de vacances scolaires, moins desservies)
+for (const [from, to, deadline] of [['Varagnes', 'Roiffieux - Village', 10 * 3600], ['Gare Routière', 'Grenoble', 12 * 3600], ['Vanosc - Mairie', 'Gare Routière', 10 * 3600]] as const) {
   const r = planArriveBy(net, place(from), place(to), DATE, deadline, { includeScolaire: false, includeTad: true, now })
   console.log(`\nArriver avant ${fmtHM(deadline)} : ${from} → ${to}`)
   r.journeys.forEach(j => console.log(`  ${fmtHM(j.dep)} → ${fmtHM(j.arr)}  corresp.=${j.transfers}  ${j.legs.filter(l => l.type === 'ride').map(l => net.routes[(l as any).trip.route].short).join(' + ')}`))

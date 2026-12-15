@@ -1142,6 +1142,8 @@ def main():
             near_existing = feed.get("filter", {}).get("near_existing_stops_m")
 
             stop_pat = feed.get("filter", {}).get("stop_id_contains")
+            # noms d'arrêts fixés dans la configuration, par identifiant (« Gare SNCF » sans sa commune…)
+            stop_names = feed.get("stop_names", {})
             raw_stops = {}
             for s in g.rows("stops.txt"):
                 if s.get("location_type", "0") not in ("", "0"):
@@ -1156,7 +1158,13 @@ def main():
                 if lat == 0 and lon == 0:
                     rep["fixes"]["arret_sans_coordonnees_ignore"] += 1
                     continue
-                raw_stops[s["stop_id"]] = (s["stop_name"], lat, lon)
+                if s["stop_id"] in stop_names:
+                    rep["fixes"]["arret_renomme"] += 1
+                raw_stops[s["stop_id"]] = (stop_names.get(s["stop_id"], s["stop_name"]), lat, lon)
+            if not precedente:
+                for sid in stop_names:
+                    if sid not in raw_stops:
+                        log(f"  ATTENTION : arrêt {sid} à renommer absent du flux (identifiant changé ?) : nom d'origine gardé")
 
             raw_routes = {}
             # lignes déjà fournies par un autre flux (ex. Léman Express et TER, présents dans le flux SNCF)
@@ -1309,6 +1317,8 @@ def main():
                 short = (r.get("route_short_name") or "").replace("Ligne ", "").strip()
                 long_ = nice_name(r.get("route_long_name") or "")
                 long_ = re.sub(r"^(Ligne\s+(0?" + re.escape(short) + r"|\d+)\b|" + re.escape(short) + r"\b)\s*(-\s*)?", "", long_).strip() if short else long_
+                if short in feed.get("route_names", {}):
+                    long_ = feed["route_names"][short]  # nom de ligne fixé dans la configuration
                 if kind == "train" and feed.get("route_color"):
                     color = feed["route_color"].lstrip("#").upper()
                 routes[rid] = {"short": short, "pill": short if feed.get("train_pill") == "short" else None,

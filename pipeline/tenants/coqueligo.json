@@ -118,7 +118,17 @@
       "licence": "ODbL",
       "filter": {
         "serving_radius_km": 6
-      }
+      },
+      "stop_names": {
+        "FR:69383:ZE:107150:CARSxREGIONxEXPRESS": "Lyon-Part-Dieu Gare Routière",
+        "FR:69382:ZE:107313:CARSxREGIONxEXPRESS": "Lyon Pont Gallieni",
+        "FR:69382:ZE:107314:CARSxREGIONxEXPRESS": "Lyon Pont Gallieni",
+        "FR:38298:ZE:107186:CARSxREGIONxEXPRESS": "Le Péage-de-Roussillon",
+        "FR:38298:ZE:107187:CARSxREGIONxEXPRESS": "Le Péage-de-Roussillon",
+        "FR:07078:ZE:107122:CARSxREGIONxEXPRESS": "Église",
+        "FR:07078:ZE:107188:CARSxREGIONxEXPRESS": "Église"
+      },
+      "route_names": { "X75": "Annonay - Le Péage-de-Roussillon / Lyon Part-Dieu" }
     },
     {
       "id": "train",
