@@ -19,7 +19,11 @@ type Contexte = { slug: string; nom: string; genre: 'commune' | 'agglo'; commune
   /** ce que la commune a déjà fait (rubrique « Bien démarrer ») */
   progres: { lieux: number; evenements: number; messages: number }
   /** proposition des corrections à OpenStreetMap ouverte sur ce serveur */
-  osm_envoi: boolean }
+  osm_envoi: boolean
+  /** options de l'espace (agenda, balades, travaux et couches, salles) : retirée, sa rubrique disparaît */
+  modules: Record<string, boolean>
+  /** compte de l'équipe Filanea : règle les options (rubrique « Options ») */
+  filanea: boolean }
 type Evenement = { id?: string; doublon?: string; titre: string; texte: string; cat: string; debut: string; fin: string; heure_debut: string; heure_fin: string; lieu: string; adresse: string; lat: number; lon: number; prix: string; lien: string; publie: boolean; modifie?: string; photo?: string; photo_credit?: string }
 type Message = { id?: string; titre: string; texte: string; debut: string; fin: string; gravite: 'info' | 'perturbation' | 'alerte'; lignes: string[]; arrets: string[]; lien: string; modifie?: string; auteur?: string }
 type Lieu = { id?: string; doublon?: string; nom: string; cat: string; lat: number; lon: number; adresse: string; horaires: string; tel: string; web: string; description?: string; photo?: string; photo_credit?: string; nouveau_jusqu?: string; capacite?: number; tarifs?: string; reglement?: string; reservation?: string }
@@ -77,6 +81,7 @@ const ICONES: Record<string, string> = {
   chantier: 'M4 20h16M7 20 11 4h2l4 16M8.6 14h6.8M9.8 9h4.4',
   x: 'M18 6 6 18M6 6l12 12',
   plus: 'M12 5v14M5 12h14',
+  reglages: 'M4 6h9m4 0h3M4 12h3m4 0h9M4 18h11m4 0h1M15 4v4M9 10v4M17 16v4',
   agenda: 'M8 3v4m8-4v4M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm3 8h2m4 0h2m-8 4h2',
 }
 // application des voyageurs, ouverte sur la commune choisie : l'application la reconnaît à son code INSEE
@@ -168,7 +173,12 @@ function connexion(info?: string) {
 let moi: Moi
 let commune: Commune
 let ctx: Contexte
-let onglet: 'aide' | 'messages' | 'lieux' | 'evenements' | 'couches' | 'parcours' | 'stats' | 'encart' | 'identite' | 'communes' = 'messages'
+let onglet: 'aide' | 'messages' | 'lieux' | 'evenements' | 'couches' | 'parcours' | 'stats' | 'encart' | 'identite' | 'communes' | 'options' = 'messages'
+/** option de l'espace active (toutes le sont par défaut) */
+const option = (m: string) => ctx?.modules?.[m] !== false
+/** rubriques (et leurs questions d'aide, leur étape des premiers pas) qui dépendent d'une option */
+const ONGLET_OPTION: Record<string, string> = { evenements: 'evenements', parcours: 'parcours', couches: 'couches' }
+const ongletOuvert = (k: string) => !ONGLET_OPTION[k] || option(ONGLET_OPTION[k])
 /** espace d'une intercommunalité : ni encart, ni identité, ni contenus importés à trier (ceux des communes) */
 const estAgglo = () => ctx?.genre === 'agglo'
 /** section de l'aide à montrer à l'ouverture de la rubrique (lien « Aide » d'une rubrique) */
@@ -223,7 +233,7 @@ async function charger() {
 
 function rendre() {
   // chaque rubrique est un arrêt de la ligne ; l'état utile (messages en cours, affichages du mois) est porté par son arrêt
-  const tabs: [typeof onglet, string, string, string][] = estAgglo() ? [
+  let tabs: [typeof onglet, string, string, string][] = estAgglo() ? [
     ['communes', 'Communes', 'bus', 'actives et à activer'], ['messages', 'Messages de réseau', 'alert', enCours ? `${enCours} en cours` : 'aucun en cours'],
     ['lieux', 'Lieux', 'pin', 'déchèteries, tourisme…'], ['evenements', 'Événements', 'agenda', ''], ['couches', 'Travaux et couches', 'chantier', ''],
     ['parcours', 'Parcours', 'trace', '']] : [
@@ -232,9 +242,13 @@ function rendre() {
     ['stats', 'Statistiques', 'chart', `${affichagesMois} affichage${affichagesMois > 1 ? 's' : ''} ce mois-ci`], ['encart', 'Encart', 'code', ''],
     ['identite', 'Identité', 'palette', identite.logo || identite.couleur ? '' : 'logo et couleur à ajouter']]
   // premiers pas : en tête tant qu'il en reste, puis simple aide en fin de ligne
-  const faits = etapes().filter(e => e.fait).length
-  if (estAgglo()) { /* pas de premiers pas de commune */ } else if (faits < 5) tabs.unshift(['aide', 'Bien démarrer', 'check', `${faits} étape${faits > 1 ? 's' : ''} sur 5`])
+  const faits = etapes().filter(e => e.fait).length, total = etapes().length
+  if (estAgglo()) { /* pas de premiers pas de commune */ } else if (faits < total) tabs.unshift(['aide', 'Bien démarrer', 'check', `${faits} étape${faits > 1 ? 's' : ''} sur ${total}`])
   else tabs.push(['aide', 'Aide', 'info', ''])
+  // options retirées à l'espace : leurs rubriques disparaissent ; l'équipe Filanea a la sienne pour les régler
+  tabs = tabs.filter(([k]) => ongletOuvert(k))
+  if (ctx.filanea) tabs.push(['options', 'Options', 'reglages', 'réglées par Filanea'])
+  if (!tabs.some(([k]) => k === onglet)) onglet = tabs[0][0]
   const n = ctx.lignes.length
   const vertical = matchMedia('(min-width: 60rem)').matches
   app.innerHTML = `
@@ -259,7 +273,35 @@ function rendre() {
   // ligne horizontale (téléphone) : la rubrique ouverte reste visible, même en bout de ligne
   if (!vertical) { const t = $<HTMLElement>('.m-tabs'), b = $<HTMLElement>(`#tab-${onglet}`); t.scrollLeft = b.offsetLeft - (t.clientWidth - b.offsetWidth) / 2 }
   const vue = $('#m-vue')
-  ;({ aide: vueAide, messages: vueMessages, lieux: vueLieux, evenements: vueEvenements, couches: vueCouches, parcours: vueDessin, stats: vueStats, encart: vueEncart, identite: vueIdentite, communes: vueCommunes })[onglet](vue)
+  ;({ aide: vueAide, messages: vueMessages, lieux: vueLieux, evenements: vueEvenements, couches: vueCouches, parcours: vueDessin, stats: vueStats, encart: vueEncart, identite: vueIdentite, communes: vueCommunes, options: vueOptions })[onglet](vue)
+}
+
+/** Rubrique de l'équipe Filanea : options de l'espace, selon son contrat (invisible des agents). */
+async function vueOptions(vue: HTMLElement) {
+  type Module = { id: string; nom: string; detail: string; active: boolean }
+  const { modules } = await api<{ modules: Module[] }>(`/communes/${commune.slug}/modules`)
+  vue.innerHTML = `<section class="m-card m-options" aria-labelledby="t-options">
+    <h2 id="t-options">Options ${estAgglo() ? 'de l’intercommunalité' : 'de la commune'}</h2>
+    <p class="m-small m-muted">Rubrique réservée à l’équipe Filanea : les agents ne la voient pas. Le cœur reste toujours actif : messages, lieux, transports${estAgglo() ? '' : ', encart'}.</p>
+    <form id="f-options">
+      <fieldset><legend>Options comprises dans l’abonnement</legend>
+        ${modules.map(m => `<label class="m-option"><input type="checkbox" name="${esc(m.id)}"${m.active ? ' checked' : ''} /><span><strong>${esc(m.nom)}</strong><span class="m-small m-muted">${esc(m.detail)}</span></span></label>`).join('')}
+      </fieldset>
+      <p class="m-small m-muted">Une option décochée retire sa rubrique de l’espace et ses contenus de la carte et de l’encart. Rien n’est effacé : la recocher remet tout en ligne.</p>
+      <button class="m-btn primary" type="submit">Enregistrer les options</button>
+    </form></section>`
+  $<HTMLFormElement>('#f-options', vue).onsubmit = async e => {
+    e.preventDefault()
+    const f = e.target as HTMLFormElement
+    const choix = Object.fromEntries(modules.map(m => [m.id, (f.elements.namedItem(m.id) as HTMLInputElement).checked]))
+    try {
+      ctx.modules = (await api<{ modules: Record<string, boolean> }>(`/communes/${commune.slug}/modules`, { method: 'PUT', body: { modules: choix } })).modules
+      const retirees = modules.filter(m => !ctx.modules[m.id]).map(m => m.nom)
+      statut(`Options enregistrées${retirees.length ? ` ; retirées : ${retirees.join(', ')}` : ' : toutes actives'}.`)
+      rendre()
+      $<HTMLButtonElement>('#tab-options').focus()
+    } catch (err) { statut((err as Error).message) }
+  }
 }
 
 let dessin: typeof import('./mairieParcours') | null = null
@@ -327,7 +369,7 @@ function etapes() {
     { k: 'evenements', titre: 'Publier un premier événement', texte: 'Ou reprenez l’agenda du site de la mairie, sans rien ressaisir.', fait: p.evenements > 0 },
     { k: 'messages', titre: 'Rédiger un message', texte: 'Travaux, coupure, fête : il s’affiche en tête de la carte et dans l’encart jusqu’à la date choisie.', fait: p.messages > 0 },
     { k: 'encart', titre: 'Installer l’encart sur le site de la commune', texte: 'Prochains départs, agenda et messages sur votre site. L’étape est cochée dès ses premiers affichages.', fait: encartVu },
-  ] as const
+  ].filter(e => ongletOuvert(e.k))
 }
 
 /** Questions fréquentes, par rubrique (même clé que la rubrique : son lien « Aide » y mène). */
@@ -379,16 +421,16 @@ async function vueAide(vue: HTMLElement) {
   vue.innerHTML = `<div class="m-aide">
     <section class="m-card" aria-labelledby="t-demarrer">
       <h2 id="t-demarrer">Bien démarrer</h2>
-      <p class="m-small m-muted">${faits === 5 ? 'Les cinq étapes sont faites : votre carte est prête à montrer aux habitants.' : `Cinq étapes pour une carte prête à montrer aux habitants. ${faits ? `<strong>${faits} sur 5</strong> ${faits > 1 ? 'sont faites' : 'est faite'}.` : 'Commencez par celle que vous voulez.'}`}</p>
-      <progress class="m-progres" max="5" value="${faits}" aria-label="Étapes faites">${faits} sur 5</progress>
+      <p class="m-small m-muted">${faits === e.length ? 'Toutes les étapes sont faites : votre carte est prête à montrer aux habitants.' : `${e.length === 5 ? 'Cinq' : 'Quatre'} étapes pour une carte prête à montrer aux habitants. ${faits ? `<strong>${faits} sur ${e.length}</strong> ${faits > 1 ? 'sont faites' : 'est faite'}.` : 'Commencez par celle que vous voulez.'}`}</p>
+      <progress class="m-progres" max="${e.length}" value="${faits}" aria-label="Étapes faites">${faits} sur ${e.length}</progress>
       <ol class="m-etapes">${e.map((x, i) => `<li class="${x.fait ? 'fait' : ''}"><span class="m-etape-num" aria-hidden="true">${x.fait ? ic('check') : i + 1}</span>
         <div class="t"><strong>${x.titre}</strong><span class="m-sr">${x.fait ? ' (fait)' : ' (à faire)'}</span><span class="m-small m-muted">${x.texte}</span></div>
         <button class="m-btn small${x.fait ? '' : ' primary'}" type="button" data-aller="${x.k}">${x.fait ? 'Revoir' : 'Commencer'}<span class="m-sr"> : ${x.titre}</span></button></li>`).join('')}</ol>
-      ${faits < 5 ? `<label class="m-check"><input type="checkbox" id="m-demarrer-non"${localStorage.getItem(cle) === 'non' ? ' checked' : ''} /> Ouvrir l’espace sur les messages plutôt que sur cette page</label>` : ''}
+      ${faits < e.length ? `<label class="m-check"><input type="checkbox" id="m-demarrer-non"${localStorage.getItem(cle) === 'non' ? ' checked' : ''} /> Ouvrir l’espace sur les messages plutôt que sur cette page</label>` : ''}
     </section>
     <section aria-labelledby="t-faq">
       <h2 id="t-faq">Questions fréquentes</h2>
-      ${AIDE.map(([k, titre, qs]) => `<div class="m-card m-faq"><h3 id="aide-${k}" tabindex="-1">${titre}</h3>
+      ${AIDE.filter(([k]) => ongletOuvert(k)).map(([k, titre, qs]) => `<div class="m-card m-faq"><h3 id="aide-${k}" tabindex="-1">${titre}</h3>
         ${qs.filter(([q]) => ctx.osm_envoi || !q.includes('OpenStreetMap')).map(([q, r]) => `<details${aideCible === k ? ' open' : ''}><summary>${q}</summary><p>${esc(r)}</p></details>`).join('')}</div>`).join('')}
     </section>
     <p class="m-small m-muted">Une question sans réponse ? Écrivez à <a href="mailto:${esc(BRAND.contact)}?subject=${encodeURIComponent('Espace mairie : question')}">${esc(BRAND.contact)}</a>.</p>
@@ -1469,6 +1511,8 @@ function blocNouveau(jusqu = '') {
 }
 /** Salle louée par la commune : replié tant qu'il est vide (la plupart des lieux ne sont pas des salles). */
 function blocSalle(v: { capacite?: number; tarifs?: string; reglement?: string; reservation?: string } = {}) {
+  // option « Salles à louer » retirée : rien à saisir, mais ce qui était saisi est gardé tel quel
+  if (!option('salles')) return (['capacite', 'tarifs', 'reglement', 'reservation'] as const).map(k => `<input type="hidden" name="${k}" value="${esc(v[k] || '')}" />`).join('')
   const rempli = !!(v.capacite || v.tarifs || v.reglement || v.reservation)
   return `<details class="m-salle"${rempli ? ' open' : ''}><summary>Salle à louer <small>(facultatif)</small> : capacité, tarifs, réservation</summary>
     <p class="m-small m-muted">Affiché sur la fiche, sous « Louer cette salle ». La réservation se fait sur votre site ou celui de votre prestataire.</p>

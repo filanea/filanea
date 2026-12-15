@@ -279,6 +279,55 @@ def communes_du_compte(compte):
     return {s: toutes[s] for s in compte.get("communes", []) if s in toutes}
 
 
+# ------------------------------------------------------------------ options de chaque espace
+# Un cœur commun pour toutes les communes, et des options activées espace par espace (commune ou intercommunalité),
+# selon son contrat ; actives par défaut, sauf celles marquées "defaut": False (fonction faite pour un client, à
+# proposer aux autres). Retirée, une option enlève sa rubrique de l'espace et ses contenus de
+# la carte et de l'encart, sans rien effacer : la réactiver les remet en ligne. Réglées par l'équipe Filanea seule.
+MODULES = [
+    {"id": "evenements", "nom": "Agenda", "detail": "Événements, agenda du site de la mairie repris chaque jour, calendrier auquel s’abonner"},
+    {"id": "parcours", "nom": "Balades", "detail": "Parcours à pied et à vélo dessinés dans l’espace"},
+    {"id": "couches", "nom": "Travaux, marchés et couches", "detail": "Travaux sur la carte et vers Waze, marchés, couches libres (composteurs, boîtes à livres…)"},
+    {"id": "salles", "nom": "Salles à louer", "detail": "Capacité, tarifs et réservation sur la fiche des salles"},
+]
+# rubrique de l'API → option dont elle dépend
+RUBRIQUE_MODULE = {"evenements": "evenements", "agenda-site": "evenements", "parcours": "parcours", "trace": "parcours",
+                   "travaux": "couches", "marches": "couches", "couches": "couches"}
+CHAMPS_SALLE = ("capacite", "tarifs", "reglement", "reservation")
+
+
+def modules_file():
+    return os.path.join(ESPACE_DIR, "modules.json")
+
+
+def modules(slug):
+    """Options de l'espace : {id: active}. Le fichier ne garde que les écarts à la valeur par défaut de chaque option."""
+    ecarts = lire_json(modules_file(), {"espaces": {}}).get("espaces", {}).get(slug, {})
+    return {m["id"]: ecarts.get(m["id"], m.get("defaut", True)) for m in MODULES}
+
+
+def regler_modules(slug, d):
+    """Nouvel état des options de l'espace ({id: bool}, options du catalogue seulement) ; renvoie {id: active}."""
+    actifs = d.get("modules")
+    if not isinstance(actifs, dict) or any(k not in {m["id"] for m in MODULES} or not isinstance(v, bool) for k, v in actifs.items()):
+        raise Refus(400, "options invalides")
+    doc = lire_json(modules_file(), {"espaces": {}})
+    esp = doc.setdefault("espaces", {})
+    etat = modules(slug) | actifs
+    ecarts = {m["id"]: etat[m["id"]] for m in MODULES if etat[m["id"]] != m.get("defaut", True)}
+    if ecarts:
+        esp[slug] = ecarts
+    else:
+        esp.pop(slug, None)
+    ecrire_json(modules_file(), doc)
+    return etat
+
+
+def est_filanea(compte):
+    """Compte de l'équipe Filanea (toutes les communes) : seul à régler les options des espaces."""
+    return "*" in compte.get("communes", [])
+
+
 # ------------------------------------------------------------------ publication des fichiers statiques
 
 def publier(territoire):
@@ -304,6 +353,17 @@ def publier(territoire):
         couches = [dict(json.loads(r["data"]), id=r["id"], commune=r["commune"]) for r in c.execute(f"SELECT * FROM couches WHERE commune IN ({q}) ORDER BY json_extract(data,'$.nom')", slugs)]
         sources = {r["commune"]: r["url"] for r in c.execute(f"SELECT commune, url FROM sources_agenda WHERE commune IN ({q})", slugs)}
         par_agglo = {s_: {r["insee"]: r["url"] for r in c.execute("SELECT insee, url FROM agendas_membres WHERE agglo=?", (s_,))} for s_ in ag}
+    # options retirées à un espace : ses contenus restent enregistrés, mais ne sortent plus (carte, encart, calendrier, Waze)
+    retirees = {s_: {k for k, v in modules(s_).items() if not v} for s_ in slugs}
+    actif = lambda x, mod: mod not in retirees.get(x["commune"], ())
+    point_couche = lambda x: str(x.get("cat", "")).startswith("couche-")
+    photos_hors = {x["photo"] for x in ajouts if x.get("photo") and point_couche(x) and not actif(x, "couches")}  # gardées
+    ajouts = [x for x in ajouts if actif(x, "couches") or not point_couche(x)]
+    travaux, marches, couches = ([x for x in l_ if actif(x, "couches")] for l_ in (travaux, marches, couches))
+    for x in ajouts + corrections:
+        if not actif(x, "salles"):
+            for k in CHAMPS_SALLE:
+                x.pop(k, None)
     # contenus repris des offices de tourisme et d'OpenStreetMap : masqués par la mairie (l'application les retire),
     # ou mis en avant (ajoutés à ses propres listes : en tête dans l'application, dans son encart et son calendrier)
     masques_imports = [{"type": x["type"], "id": x["id"], "commune": x["commune"]} for x in choix if x["choix"] == "masque"]
@@ -344,8 +404,10 @@ def publier(territoire):
     if avant:
         parcours += [dict(b, commune=avant[("balade", b["id"])], commune_nom=noms.get(avant[("balade", b["id"])], ""), avant=True)
                      for b in importes(territoire)[1] if ("balade", b["id"]) in avant]
+    parcours = [p for p in parcours if actif(p, "parcours")]
     # événements publiés et pas encore terminés, du plus proche au plus lointain
     photos_evts = {e["photo"] for e in evts if e.get("photo")}  # brouillons compris : leurs photos restent
+    evts = [e for e in evts if actif(e, "evenements")]
     evts_bruts = evts
     evts = sorted(({k: v for k, v in e.items() if k not in ("publie", "photo_droits", "_cree")} | {"commune_nom": noms.get(e["commune"], ""), "cat_label": e.get("cat_label") or EVT_CATEGORIES.get(e["cat"], "")}
                    for e in evts if e["publie"] and e["fin"] >= jour), key=lambda e: (e["debut"], e["heure_debut"] or "00:00", e["titre"]))
@@ -388,7 +450,7 @@ def publier(territoire):
     # (une photo envoyée attend l'enregistrement de sa fiche)
     dossier = os.path.join(CONTENUS_DIR, territoire, "photos")
     if os.path.isdir(dossier):
-        gardees = {x["photo"] for x in corrections + ajouts if x.get("photo")} | photos_parcours_ | photos_evts
+        gardees = {x["photo"] for x in corrections + ajouts if x.get("photo")} | photos_parcours_ | photos_evts | photos_hors
         for nom_ in os.listdir(dossier):
             p_ = os.path.join(dossier, nom_)
             if nom_ not in gardees and time.time() - os.path.getmtime(p_) > 3600:
@@ -398,11 +460,11 @@ def publier(territoire):
     # adresses des agendas des sites des communes : lues par le pipeline (build_agenda.py) à chaque mise à jour des données
     ecrire_json(os.path.join(CONTENUS_DIR, territoire, "sources-agenda.json"), {"version": 1, "generated_at": gen, "sources": [
         {"commune": s_, "commune_nom": noms[s_], "commune_ban": esp[s_].get("commune_osm") or noms[s_], "url": sources[s_]}
-        for s_ in slugs if sources.get(s_) and s_ not in ag] + [
+        for s_ in slugs if sources.get(s_) and s_ not in ag and "evenements" not in retirees[s_]] + [
         # agendas des sites des communes membres pas encore actives, enregistrés par leur intercommunalité (« membre » : code INSEE) :
         # événements repris au nom de la commune ; une commune active tient elle-même son agenda
         {"commune": s_, "membre": m["insee"], "commune_nom": m["nom"], "commune_ban": m["nom"], "url": par_agglo[s_][m["insee"]]}
-        for s_ in ag for m in membres(ag[s_]) if not m["slug"] and par_agglo[s_].get(m["insee"])]})
+        for s_ in ag for m in membres(ag[s_]) if not m["slug"] and par_agglo[s_].get(m["insee"]) and "evenements" not in retirees[s_]]})
     # identité des communes (logo, couleur) : l'application la reconnaît au nom de la commune, l'encart à son identifiant
     ecrire_json(os.path.join(CONTENUS_DIR, territoire, "identites.json"), {"version": 1, "generated_at": gen, "communes": [
         {"commune": s_, "commune_nom": noms[s_], **{k: v for k, v in identites[s_].items() if v}} for s_ in slugs if s_ in identites]})
@@ -1713,7 +1775,7 @@ def limiter(cle, n, secondes):
 
 # ------------------------------------------------------------------ HTTP
 
-ROUTES = re.compile(r"^/api/mairie/communes/([a-z0-9-]+)/(contexte|messages|lieux|masques|corrections|photos|stats|parcours|trace|evenements|imports|signalements|identite|logo|travaux|marches|couches|agenda-site|agenda-membre|osm|membres)(?:/([A-Za-z0-9_-]{6,40}))?$")
+ROUTES = re.compile(r"^/api/mairie/communes/([a-z0-9-]+)/(contexte|messages|lieux|masques|corrections|photos|stats|parcours|trace|evenements|imports|signalements|identite|logo|travaux|marches|couches|agenda-site|agenda-membre|osm|membres|modules)(?:/([A-Za-z0-9_-]{6,40}))?$")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1873,6 +1935,22 @@ class Handler(BaseHTTPRequestHandler):
         # l'intercommunalité n'a ni encart, ni identité, ni agenda de site, ni contenus importés à trier : ceux des communes
         if agglo and quoi in ("stats", "imports", "agenda-site", "identite", "logo", "osm"):
             raise Refus(404, "rubrique réservée aux communes")
+        if quoi == "modules":
+            if methode == "GET":
+                etat = modules(slug)
+                return self.envoyer(200, {"modules": [m | {"active": etat[m["id"]]} for m in MODULES]})
+            if methode == "PUT":
+                if not est_filanea(a):
+                    raise Refus(403, "les options sont réglées par l’équipe Filanea")
+                d = self.corps()
+                with LOCK, db() as c:
+                    etat = regler_modules(slug, d)
+                    journal(c, a["email"], "options réglées", f"{slug} retirées : {','.join(k for k, v in etat.items() if not v) or 'aucune'}")
+                publier(t)
+                return self.envoyer(200, {"ok": True, "modules": etat})
+        # rubrique d'une option retirée à l'espace : plus rien ne s'y enregistre
+        if (mod := RUBRIQUE_MODULE.get(quoi)) and methode != "GET" and not modules(slug)[mod]:
+            raise Refus(403, "cette option n’est pas comprise dans l’abonnement : écrivez à l’équipe Filanea")
         if quoi == "membres":
             if not agglo:
                 raise Refus(404, "rubrique réservée aux intercommunalités")
@@ -1915,7 +1993,9 @@ class Handler(BaseHTTPRequestHandler):
         if quoi == "contexte" and methode == "GET":
             out = {k: v for k, v in ctx.items() if k not in ("lignes_codes", "arrets_noms", "osm")}
             # osm_envoi : proposition des corrections à OpenStreetMap ouverte sur ce serveur
-            return self.envoyer(200, out | {"progres": progres(slug), "osm_envoi": bool(OSM_API) and ctx["genre"] != "agglo"})
+            # modules : options de l'espace ; filanea : le compte peut les régler
+            return self.envoyer(200, out | {"progres": progres(slug), "osm_envoi": bool(OSM_API) and ctx["genre"] != "agglo",
+                                            "modules": modules(slug), "filanea": est_filanea(a)})
         if quoi == "stats" and methode == "GET":
             mois = (query.get("mois") or [f"{today():%Y-%m}"])[0]
             return self.envoyer(200, stats(slug, mois))
