@@ -296,7 +296,11 @@ MODULES = [
 # rubrique de l'API → option dont elle dépend
 RUBRIQUE_MODULE = {"evenements": "evenements", "agenda-site": "evenements", "parcours": "parcours", "trace": "parcours",
                    "travaux": "couches", "marches": "couches", "couches": "couches"}
-CHAMPS_SALLE = ("capacite", "tarifs", "reglement", "reservation")
+CHAMPS_SALLE = ("a_louer", "capacite", "tarifs", "reglement", "reservation", "equipements")
+# équipements d'une salle à louer (identifiant → libellé) ; mêmes libellés dans l'application (src/net.ts)
+EQUIPEMENTS_SALLE = {"fauteuil": "Accessible en fauteuil roulant", "cuisine": "Cuisine équipée", "sono": "Sonorisation",
+                     "videoprojecteur": "Vidéoprojecteur", "tables": "Tables et chaises", "exterieur": "Espace extérieur",
+                     "parking": "Parking"}
 
 
 def modules_file():
@@ -687,8 +691,13 @@ def valider_message(d, ctx):
 
 
 def champs_salle(d):
-    """Salle louée par la commune (facultatif) : capacité, tarifs en clair, liens vers le règlement et la réservation.
-    La réservation elle-même reste sur le site de la mairie ou de son prestataire."""
+    """Salle louée par la commune (facultatif) : la case « salle à louer » suffit pour la liste des salles ; capacité,
+    tarifs en clair, liens vers le règlement et la réservation, équipements. La réservation elle-même reste sur le site
+    de la mairie ou de son prestataire. Case décochée : rien n'est gardé. Sans la case (ancienne saisie) : salle à louer
+    dès qu'un champ est rempli."""
+    vide = {"a_louer": False, "capacite": 0, "tarifs": "", "reglement": "", "reservation": "", "equipements": []}
+    if d.get("a_louer") is False:
+        return vide
     v = d.get("capacite")
     if v in (None, "", 0):
         capacite = 0
@@ -699,8 +708,13 @@ def champs_salle(d):
             raise Refus(400, "capacité : un nombre de personnes")
         if not 1 <= capacite <= 20000:
             raise Refus(400, "capacité : entre 1 et 20 000 personnes")
-    return {"capacite": capacite, "tarifs": texte(d, "tarifs", 300, requis=False),
-            "reglement": lien(d, "reglement"), "reservation": lien(d, "reservation")}
+    eq = d.get("equipements") or []
+    if not isinstance(eq, list) or any(x not in EQUIPEMENTS_SALLE for x in eq):
+        raise Refus(400, "équipement de salle inconnu")
+    out = {"capacite": capacite, "tarifs": texte(d, "tarifs", 300, requis=False), "reglement": lien(d, "reglement"),
+           "reservation": lien(d, "reservation"), "equipements": [x for x in EQUIPEMENTS_SALLE if x in eq]}
+    a_louer = d.get("a_louer") is True or any(out.values())
+    return dict(out, a_louer=True) if a_louer else vide
 
 
 def valider_lieu(d, ctx, photos_dir):
@@ -742,7 +756,7 @@ def droits_photo(doc, d, ancien, email, now, nom_commune):
     doc["photo_credit"] = texte(d, "photo_credit", 80, requis=False) or f"Mairie {'d’' if nom_commune[:1].lower() in 'aeiouyhéèêâîô' else 'de '}{nom_commune}"
 
 
-CORRIGEABLES = ("nom", "cat", "lat", "lon", "horaires", "tel", "web", "description", "photo", "nouveau_jusqu", "capacite", "tarifs", "reglement", "reservation")
+CORRIGEABLES = ("nom", "cat", "lat", "lon", "horaires", "tel", "web", "description", "photo", "nouveau_jusqu") + CHAMPS_SALLE
 DEPLACEMENT_MAX_M = 1500
 PHOTO_MAX = 600 * 1024
 
@@ -764,7 +778,7 @@ def valider_correction(d, origine, photos_dir):
          "nouveau_jusqu": date_nouveau(d)} | champs_salle(d)
     avant = {"nom": origine["nom"], "cat": origine["cat"], "lat": round(origine["lat"], 6), "lon": round(origine["lon"], 6),
              "horaires": origine.get("horaires", ""), "tel": origine.get("tel", ""), "web": origine.get("web", ""), "description": "", "photo": "", "nouveau_jusqu": "",
-             "capacite": 0, "tarifs": "", "reglement": "", "reservation": ""}
+             "a_louer": False, "capacite": 0, "tarifs": "", "reglement": "", "reservation": "", "equipements": []}
     # une position à moins de 2 m de l'origine n'est pas un déplacement
     if metres((avant["lon"], avant["lat"]), (lon, lat)) < 2:
         v["lat"], v["lon"] = avant["lat"], avant["lon"]
@@ -2192,7 +2206,8 @@ class Handler(BaseHTTPRequestHandler):
             # osm_envoi : proposition des corrections à OpenStreetMap ouverte sur ce serveur
             # modules : options de l'espace ; filanea : le compte peut les régler
             return self.envoyer(200, out | {"progres": progres(slug), "osm_envoi": bool(OSM_API) and ctx["genre"] != "agglo",
-                                            "modules": modules(slug), "filanea": est_filanea(a)})
+                                            "modules": modules(slug), "filanea": est_filanea(a),
+                                            "equipements_salle": EQUIPEMENTS_SALLE})
         if quoi == "stats" and methode == "GET":
             mois = (query.get("mois") or [f"{today():%Y-%m}"])[0]
             return self.envoyer(200, stats(slug, mois))

@@ -167,10 +167,10 @@ input[type=file]::file-selector-button:hover { background: var(--surface-2); }
 .m-actions { display: flex; gap: var(--s-2); flex-wrap: wrap; margin-top: var(--s-3); align-items: center; }
 fieldset { border: 0; padding: 0; margin: var(--s-4) 0; min-width: 0; }
 .m-nouveau { display: grid; gap: var(--s-2); justify-items: start; }
-.m-salle { margin: var(--s-4) 0; }
-.m-salle summary { cursor: pointer; font-weight: 700; font-size: var(--t-s); min-height: 44px; display: flex; align-items: center; gap: .4em; }
-.m-salle summary small { font-weight: 400; }
-.m-salle[open] summary { margin-bottom: var(--s-2); }
+.m-salle { margin: var(--s-4) 0; display: grid; gap: var(--s-3); }
+/* détails de la salle : seulement si la case « Cette salle se loue » est cochée */
+.m-salle:not(:has(input[name=a_louer]:checked)) .m-salle-detail { display: none; }
+.m-salle-detail { display: grid; gap: var(--s-3); padding-inline-start: var(--s-3); border-inline-start: 3px solid var(--brand-soft); }
 legend { font-weight: 700; font-size: var(--t-s); margin-bottom: var(--s-2); padding: 0; }
 .m-radio { display: flex; gap: var(--s-2); flex-wrap: wrap; }
 .m-radio label { display: inline-flex; align-items: center; gap: .55rem; padding: .6rem .9rem; border: 1px solid var(--line-strong); border-radius: var(--radius-s); background: #fff; cursor: pointer; min-height: 2.875rem; }

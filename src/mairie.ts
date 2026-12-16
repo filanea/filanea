@@ -23,11 +23,14 @@ type Contexte = { slug: string; nom: string; genre: 'commune' | 'agglo'; commune
   /** options de l'espace (agenda, balades, travaux et couches, salles) : retirée, sa rubrique disparaît */
   modules: Record<string, boolean>
   /** compte de l'équipe Filanea : règle les options (rubrique « Options ») */
-  filanea: boolean }
+  filanea: boolean
+  /** équipements proposés pour une salle à louer (identifiant → libellé) */
+  equipements_salle: Record<string, string> }
 type Evenement = { id?: string; doublon?: string; titre: string; texte: string; cat: string; debut: string; fin: string; heure_debut: string; heure_fin: string; lieu: string; adresse: string; lat: number; lon: number; prix: string; lien: string; publie: boolean; modifie?: string; photo?: string; photo_credit?: string }
 type Message = { id?: string; titre: string; texte: string; debut: string; fin: string; gravite: 'info' | 'perturbation' | 'alerte'; lignes: string[]; arrets: string[]; lien: string; modifie?: string; auteur?: string; notifie?: string; notifier?: boolean }
-type Lieu = { id?: string; doublon?: string; nom: string; cat: string; lat: number; lon: number; adresse: string; horaires: string; tel: string; web: string; description?: string; photo?: string; photo_credit?: string; nouveau_jusqu?: string; capacite?: number; tarifs?: string; reglement?: string; reservation?: string }
-type Correction = { nom?: string; cat?: string; lat?: number; lon?: number; horaires?: string; tel?: string; web?: string; description?: string; photo?: string; photo_credit?: string; nouveau_jusqu?: string; capacite?: number; tarifs?: string; reglement?: string; reservation?: string; modifie?: string }
+type ChampsSalle = { a_louer?: boolean; capacite?: number; tarifs?: string; reglement?: string; reservation?: string; equipements?: string[] }
+type Lieu = { id?: string; doublon?: string; nom: string; cat: string; lat: number; lon: number; adresse: string; horaires: string; tel: string; web: string; description?: string; photo?: string; photo_credit?: string; nouveau_jusqu?: string } & ChampsSalle
+type Correction = { nom?: string; cat?: string; lat?: number; lon?: number; horaires?: string; tel?: string; web?: string; description?: string; photo?: string; photo_credit?: string; nouveau_jusqu?: string; modifie?: string } & ChampsSalle
 type Osm = { cle: string; nom: string; cat: string; type: string; lat: number; lon: number; horaires: string; tel: string; web: string; details?: string[]; masque: boolean; correction?: Correction | null
   /** correction à proposer à OpenStreetMap : texte de la note ; dernière note envoyée (état OSM : open, closed, hidden) */
   note_texte?: string; note?: { note: number; envoye: string; statut: string; ferme: string; a_jour: boolean } }
@@ -1540,23 +1543,32 @@ function blocNouveau(jusqu = '') {
     <label class="m-field"><span>Jusqu’au <small>(un an au plus ; ensuite le badge disparaît seul)</small></span><input type="date" name="nouveau_jusqu" value="${actif ? jusqu : dans(91)}" min="${auj()}" max="${dans(366)}" ${actif ? '' : 'disabled'} /></label></fieldset>`
 }
 /** Salle louée par la commune : replié tant qu'il est vide (la plupart des lieux ne sont pas des salles). */
-function blocSalle(v: { capacite?: number; tarifs?: string; reglement?: string; reservation?: string } = {}) {
+function blocSalle(v: ChampsSalle = {}) {
+  const loue = !!(v.a_louer || v.capacite || v.tarifs || v.reglement || v.reservation || v.equipements?.length)
   // option « Salles à louer » retirée : rien à saisir, mais ce qui était saisi est gardé tel quel
   if (!option('salles')) return (['capacite', 'tarifs', 'reglement', 'reservation'] as const).map(k => `<input type="hidden" name="${k}" value="${esc(v[k] || '')}" />`).join('')
-  const rempli = !!(v.capacite || v.tarifs || v.reglement || v.reservation)
-  return `<details class="m-salle"${rempli ? ' open' : ''}><summary>Salle à louer <small>(facultatif)</small> : capacité, tarifs, réservation</summary>
-    <p class="m-small m-muted">Affiché sur la fiche, sous « Louer cette salle ». La réservation se fait sur votre site ou celui de votre prestataire.</p>
-    <div class="m-row">
-      <label class="m-field"><span>Capacité <small>(personnes)</small></span><input type="number" name="capacite" min="1" max="20000" inputmode="numeric" value="${v.capacite || ''}" /></label>
-      <label class="m-field"><span>Lien de réservation <small>(https://)</small></span><input type="url" name="reservation" placeholder="https://…" value="${esc(v.reservation ?? '')}" /></label>
+    + (loue ? '<input type="hidden" name="a_louer" value="on" />' : '') + (v.equipements ?? []).map(x => `<input type="hidden" name="equipements" value="${esc(x)}" />`).join('')
+  const eq = Object.entries(ctx.equipements_salle ?? {})
+  return `<div class="m-salle">
+    <label class="m-check-ligne"><input type="checkbox" name="a_louer"${loue ? ' checked' : ''} /> <span><strong>Cette salle se loue</strong>
+      <small class="m-muted">La fiche entre dans la liste « Salles à louer » de la carte. Les détails ci-dessous sont facultatifs.</small></span></label>
+    <div class="m-salle-detail">
+      <p class="m-small m-muted">Affiché sur la fiche, sous « Louer cette salle ». La réservation se fait sur votre site ou celui de votre prestataire.</p>
+      <div class="m-row">
+        <label class="m-field"><span>Capacité <small>(personnes)</small></span><input type="number" name="capacite" min="1" max="20000" inputmode="numeric" value="${v.capacite || ''}" /></label>
+        <label class="m-field"><span>Lien de réservation <small>(https://)</small></span><input type="url" name="reservation" placeholder="https://…" value="${esc(v.reservation ?? '')}" /></label>
+      </div>
+      <label class="m-field"><span>Tarifs <small>(300 caractères au plus)</small></span><textarea name="tarifs" maxlength="300" placeholder="Ex. : habitants 150 € le week-end, extérieurs 300 € ; gratuit pour les associations de la commune.">${esc(v.tarifs ?? '')}</textarea></label>
+      <label class="m-field"><span>Règlement de la salle <small>(lien https:// vers le document)</small></span><input type="url" name="reglement" placeholder="https://…/reglement.pdf" value="${esc(v.reglement ?? '')}" /></label>
+      ${eq.length ? `<fieldset><legend>Équipements <small class="m-muted">(facultatif)</small></legend><div class="m-pills">
+        ${eq.map(([id, nom]) => `<label class="m-check"><input type="checkbox" name="equipements" value="${esc(id)}"${v.equipements?.includes(id) ? ' checked' : ''} /> ${esc(nom)}</label>`).join('')}</div></fieldset>` : ''}
     </div>
-    <label class="m-field"><span>Tarifs <small>(300 caractères au plus)</small></span><textarea name="tarifs" maxlength="300" placeholder="Ex. : habitants 150 € le week-end, extérieurs 300 € ; gratuit pour les associations de la commune.">${esc(v.tarifs ?? '')}</textarea></label>
-    <label class="m-field"><span>Règlement de la salle <small>(lien https:// vers le document)</small></span><input type="url" name="reglement" placeholder="https://…/reglement.pdf" value="${esc(v.reglement ?? '')}" /></label>
-  </details>`
+  </div>`
 }
 const champsSalle = (fd: FormData) => {
   const t = (k: string) => String(fd.get(k) ?? '').trim()
-  return { capacite: t('capacite'), tarifs: t('tarifs'), reglement: t('reglement'), reservation: t('reservation') }
+  const aLouer = fd.get('a_louer') === 'on'
+  return { a_louer: aLouer, capacite: t('capacite'), tarifs: t('tarifs'), reglement: t('reglement'), reservation: t('reservation'), equipements: fd.getAll('equipements').map(String) }
 }
 
 function brancherNouveau(f: HTMLFormElement) {

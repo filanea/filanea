@@ -1,6 +1,6 @@
 // Fiche d'un lieu de la carte : infos pratiques, ce qui s'y passe, balades qui y passent, arrêts proches, « comment y aller ».
 import { useMemo } from 'preact/hooks'
-import { distance, estNouveau, parAuteur, lieuPrecis, etatOuverture, hoursLabel, POI_SOURCES, type Evenement, type Network, type Parcours, type Poi, type Pois } from '../net'
+import { distance, EQUIPEMENTS_SALLE, estNouveau, parAuteur, lieuPrecis, etatOuverture, hoursLabel, POI_SOURCES, type Evenement, type Network, type Parcours, type Poi, type Pois } from '../net'
 import { normalize } from '../search'
 import { PoiBadge } from '../poiIcons'
 import { DistanceVous, Header, Icon } from '../ui'
@@ -65,6 +65,11 @@ export function LieuView({ net, poi, pois, evenements, parcours, now, pos, onBac
           <h3 class="section-title" id="lieu-salle"><Icon name="home" size={16} /> Louer cette salle</h3>
           {poi.salle.capacite && <p><strong>Jusqu’à {poi.salle.capacite.toLocaleString('fr-FR')} personne{poi.salle.capacite > 1 ? 's' : ''}</strong></p>}
           {poi.salle.tarifs && <p class="lieu-tarifs">{poi.salle.tarifs}</p>}
+          {poi.salle.equipements && (
+            <ul class="lieu-equipements" aria-label="Équipements">
+              {poi.salle.equipements.map(x => <li key={x}><Icon name="check" size={16} /> {EQUIPEMENTS_SALLE[x]}</li>)}
+            </ul>
+          )}
           {(poi.salle.reservation || poi.salle.reglement) && (
             <div class="lieu-actions">
               {poi.salle.reservation && <a class="btn" href={poi.salle.reservation} target="_blank" rel="noopener noreferrer"><Icon name="calendar" size={18} /> Réserver<span class="sr-only"> la salle (nouvel onglet)</span></a>}

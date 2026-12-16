@@ -136,7 +136,28 @@ class LieuAjoute(unittest.TestCase):
             self.assertIn(morceau, str(r.exception))
         # fiche OpenStreetMap corrigée : seuls les champs de salle remplis sont gardés
         corr = S.valider_correction(dict(ORIGINE, nom=ORIGINE["nom"], capacite=80, tarifs="Gratuit pour les associations"), ORIGINE, PHOTOS)
-        self.assertEqual(corr, {"capacite": 80, "tarifs": "Gratuit pour les associations"})
+        self.assertEqual(corr, {"a_louer": True, "capacite": 80, "tarifs": "Gratuit pour les associations"})
+
+    def test_salle_case_et_equipements(self):
+        # la case seule suffit pour la liste des salles ; équipements d'une liste fermée, rangés dans son ordre
+        e = next(x for x in S.communes().values() if x["territoire"] == "paysdegex")
+        ctx = S.contexte(e["slug"])
+        d = {"nom": "Salle polyvalente", "cat": "loisirs", "lat": ctx["osm"][0]["lat"], "lon": ctx["osm"][0]["lon"]}
+        self.assertFalse(S.valider_lieu(d, ctx, PHOTOS)["a_louer"])
+        doc = S.valider_lieu(dict(d, a_louer=True), ctx, PHOTOS)
+        self.assertEqual((doc["a_louer"], doc["capacite"], doc["equipements"]), (True, 0, []))
+        doc = S.valider_lieu(dict(d, a_louer=True, equipements=["sono", "fauteuil", "cuisine"]), ctx, PHOTOS)
+        self.assertEqual(doc["equipements"], ["fauteuil", "cuisine", "sono"])
+        with self.assertRaises(S.Refus):
+            S.valider_lieu(dict(d, a_louer=True, equipements=["piscine"]), ctx, PHOTOS)
+        with self.assertRaises(S.Refus):
+            S.valider_lieu(dict(d, a_louer=True, equipements="sono"), ctx, PHOTOS)
+        # case décochée : ce qui reste dans les champs (cachés) n'est pas gardé
+        doc = S.valider_lieu(dict(d, a_louer=False, capacite="120", equipements=["sono"], tarifs="150 €"), ctx, PHOTOS)
+        self.assertEqual((doc["a_louer"], doc["capacite"], doc["tarifs"], doc["equipements"]), (False, 0, "", []))
+        # correction d'une fiche OpenStreetMap : la case et les équipements font partie des champs corrigés
+        corr = S.valider_correction(dict(ORIGINE, a_louer=True, equipements=["parking"]), ORIGINE, PHOTOS)
+        self.assertEqual(corr, {"a_louer": True, "equipements": ["parking"]})
 
     def test_couches_pratiques(self):
         # défibrillateur, toilettes, parking… : la mairie ajoute et corrige ces éléments comme les autres lieux

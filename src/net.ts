@@ -312,11 +312,19 @@ export interface Poi {
   /** salle louée par la commune (espace mairie) : capacité, tarifs, liens vers le règlement et la réservation */
   salle?: Salle
 }
-export interface Salle { capacite?: number; tarifs?: string; reglement?: string; reservation?: string }
-/** Champs « salle à louer » d'une fiche de la mairie, s'il y en a au moins un. */
-function salleDe(c: { capacite?: number; tarifs?: string; reglement?: string; reservation?: string }): Salle | undefined {
-  const s: Salle = { capacite: c.capacite || undefined, tarifs: c.tarifs || undefined, reglement: c.reglement || undefined, reservation: c.reservation || undefined }
-  return s.capacite || s.tarifs || s.reglement || s.reservation ? s : undefined
+export interface Salle { capacite?: number; tarifs?: string; reglement?: string; reservation?: string; equipements?: string[] }
+/** Équipements d'une salle à louer : mêmes identifiants et libellés que le serveur (EQUIPEMENTS_SALLE). */
+export const EQUIPEMENTS_SALLE: Record<string, string> = {
+  fauteuil: 'Accessible en fauteuil roulant', cuisine: 'Cuisine équipée', sono: 'Sonorisation', videoprojecteur: 'Vidéoprojecteur',
+  tables: 'Tables et chaises', exterieur: 'Espace extérieur', parking: 'Parking',
+}
+type ChampsSalle = { a_louer?: boolean; capacite?: number; tarifs?: string; reglement?: string; reservation?: string; equipements?: string[] }
+/** Salle à louer d'une fiche de la mairie : case cochée, ou (saisie plus ancienne) au moins un champ rempli. */
+function salleDe(c: ChampsSalle): Salle | undefined {
+  const equipements = (c.equipements ?? []).filter(x => x in EQUIPEMENTS_SALLE)
+  const s: Salle = { capacite: c.capacite || undefined, tarifs: c.tarifs || undefined, reglement: c.reglement || undefined, reservation: c.reservation || undefined,
+    equipements: equipements.length ? equipements : undefined }
+  return c.a_louer || s.capacite || s.tarifs || s.reglement || s.reservation || s.equipements ? s : undefined
 }
 /** Lieu encore « nouveau » ce jour-là. */
 export const estNouveau = (p: Poi, today: string) => !!p.nouveau && p.nouveau >= today

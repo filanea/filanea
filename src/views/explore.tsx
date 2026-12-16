@@ -168,7 +168,7 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
       {(plusSalles ? salles : salles.slice(0, 5)).map(({ x, d }) => (
         <button key={x.i} class="row-btn parcours-row" onClick={() => onPoi(x.i)}>
           <PoiBadge cat={x.cat} color={pois!.categories.find(c => c.id === x.cat)?.color} size={26} />
-          <span class="loc-body"><strong>{x.name}</strong><span class="muted small">{x.salle!.capacite ? `Jusqu’à ${x.salle!.capacite.toLocaleString('fr-FR')} pers. · ` : ''}{dist(d)}</span></span>
+          <span class="loc-body"><strong>{x.name}</strong><span class="muted small">{x.salle!.capacite ? `Jusqu’à ${x.salle!.capacite.toLocaleString('fr-FR')} pers. · ` : ''}{x.salle!.equipements?.includes('fauteuil') ? 'accessible en fauteuil · ' : ''}{dist(d)}</span></span>
         </button>
       ))}
       {salles.length > 5 && <button class="link evt-plus" onClick={() => setPlusSalles(v => !v)} aria-expanded={plusSalles}>{plusSalles ? 'Voir moins' : `Voir les ${salles.length} salles`}</button>}
