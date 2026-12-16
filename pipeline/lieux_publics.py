@@ -102,7 +102,7 @@ def telecharge(url):
         # Python installé depuis python.org sans certificats racine (macOS) : repli sur curl
         if "CERTIFICATE_VERIFY_FAILED" not in str(e) or not shutil.which("curl"):
             raise
-        out = subprocess.run(["curl", "-fsS", "--retry", "3", "-A", "filanea-pipeline/0.1", url], capture_output=True, check=True, timeout=180).stdout
+        out = subprocess.run(["curl", "-fsSL", "--retry", "3", "-A", "filanea-pipeline/0.1", url], capture_output=True, check=True, timeout=180).stdout
         return json.loads(out)
 
 
@@ -116,7 +116,7 @@ def telecharge_fichier(url, path):
     except Exception as e:
         if "CERTIFICATE_VERIFY_FAILED" not in str(e) or not shutil.which("curl"):
             raise
-        subprocess.run(["curl", "-fsS", "--retry", "3", "-A", "filanea-pipeline/0.1", "-o", path + ".part", url], check=True, timeout=900)
+        subprocess.run(["curl", "-fsSL", "--retry", "3", "-A", "filanea-pipeline/0.1", "-o", path + ".part", url], check=True, timeout=900)
     os.replace(path + ".part", path)
 
 

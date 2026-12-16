@@ -311,7 +311,30 @@ export interface Poi {
   pratique?: boolean; details?: string[]
   /** salle louée par la commune (espace mairie) : capacité, tarifs, liens vers le règlement et la réservation */
   salle?: Salle
+  /** accessibilité déclarée sur acceslibre (pipeline/acceslibre.py) : identifiant de la fiche et constats (codes de CONSTATS_ACCES) */
+  acces?: { id: string; constats: string[] }
 }
+/** Constats d'accessibilité repris d'acceslibre : libellé, et « attention » pour ce qui gêne (marches, porte étroite…). */
+const CONSTATS_ACCES: Record<string, [string, boolean?]> = {
+  'plain-pied': ['Entrée de plain-pied'], ascenseur: ['Ascenseur ou élévateur à l’entrée'], rampe: ['Rampe à l’entrée'],
+  'rampe-amovible': ['Rampe amovible à l’entrée'], marches: ['Marches à l’entrée', true],
+  'chemin-marches': ['Marches sur le chemin jusqu’à l’entrée', true], 'accueil-marches': ['Marches entre l’entrée et l’accueil', true],
+  'porte-etroite': ['Porte de moins de 80 cm de large', true], appel: ['Sonnette ou bouton d’appel à l’entrée'],
+  stationnement: ['Place de stationnement réservée sur place'], 'stationnement-proche': ['Place de stationnement réservée à proximité'],
+  toilettes: ['Toilettes adaptées'], 'toilettes-non': ['Toilettes non adaptées', true],
+  boucle: ['Boucle magnétique pour les personnes malentendantes'], malentendants: ['Accueil adapté aux personnes sourdes ou malentendantes'],
+  'personnel-forme': ['Personnel formé à l’accueil des personnes handicapées'],
+}
+/** Constats en phrases, dans l'ordre de la fiche ; les codes inconnus (données plus récentes que l'application) sont ignorés. */
+export function constatsAcces(codes: string[]): { texte: string; attention: boolean }[] {
+  return codes.flatMap(c => {
+    const m = /^marches:(\d+)$/.exec(c)
+    if (m) return [{ texte: `${m[1]} marche${+m[1] > 1 ? 's' : ''} à l’entrée`, attention: true }]
+    const x = CONSTATS_ACCES[c]
+    return x ? [{ texte: x[0], attention: !!x[1] }] : []
+  })
+}
+export const FICHE_ACCESLIBRE = (id: string) => `https://acceslibre.beta.gouv.fr/uuid/${encodeURIComponent(id)}/`
 export interface Salle { capacite?: number; tarifs?: string; reglement?: string; reservation?: string; equipements?: string[] }
 /** Équipements d'une salle à louer : mêmes identifiants et libellés que le serveur (EQUIPEMENTS_SALLE). */
 export const EQUIPEMENTS_SALLE: Record<string, string> = {
@@ -354,7 +377,8 @@ export async function loadPois(): Promise<Pois | null> {
     const corr = new Map(extra.corrections.map(c => [c.cle, c]))
     const pois: Poi[] = osm.map((p: any[], i: number) => {
       const [name, cat, type, commune, lat, lon, x] = p
-      const poi: Poi = { i, name, cat, type, commune, lat, lon, hours: x?.h, phone: x?.t, web: x?.w, access: x?.a, src: x?.s, details: Array.isArray(x?.d) ? x.d : undefined }
+      const poi: Poi = { i, name, cat, type, commune, lat, lon, hours: x?.h, phone: x?.t, web: x?.w, access: x?.a, src: x?.s, details: Array.isArray(x?.d) ? x.d : undefined,
+        acces: Array.isArray(x?.al) && typeof x.al[0] === 'string' && Array.isArray(x.al[1]) ? { id: x.al[0], constats: x.al[1] } : undefined }
       const c = corr.get(cle(p))
       return c ? appliquerCorrection(poi, c, cats) : poi
     })

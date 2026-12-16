@@ -1,6 +1,6 @@
 // Fiche d'un lieu de la carte : infos pratiques, ce qui s'y passe, balades qui y passent, arrêts proches, « comment y aller ».
 import { useMemo } from 'preact/hooks'
-import { distance, EQUIPEMENTS_SALLE, estNouveau, parAuteur, lieuPrecis, etatOuverture, hoursLabel, POI_SOURCES, type Evenement, type Network, type Parcours, type Poi, type Pois } from '../net'
+import { constatsAcces, distance, EQUIPEMENTS_SALLE, estNouveau, FICHE_ACCESLIBRE, parAuteur, lieuPrecis, etatOuverture, hoursLabel, POI_SOURCES, type Evenement, type Network, type Parcours, type Poi, type Pois } from '../net'
 import { normalize } from '../search'
 import { PoiBadge } from '../poiIcons'
 import { DistanceVous, Header, Icon } from '../ui'
@@ -31,6 +31,11 @@ export function LieuView({ net, poi, pois, evenements, parcours, now, pos, onBac
   const balades = useMemo(() => parcours.map(p => ({ p, d: auTrace(p, poi).d })).filter(x => x.d <= 150).sort((a, b) => a.d - b.d).slice(0, 3), [parcours, poi])
   const arrets = useMemo(() => net.places.map(p => ({ i: p.i, d: distance(p.lat, p.lon, poi.lat, poi.lon) })).filter(s => s.d <= 500).sort((a, b) => a.d - b.d).slice(0, 3), [net, poi])
   const heures = poi.hours ? hoursLabel(poi.hours) : []
+  // fauteuil (OpenStreetMap) d'abord, puis ce que déclare acceslibre
+  const constats = [
+    ...(poi.access ? [{ texte: { yes: 'Accessible en fauteuil roulant', limited: 'Accès en fauteuil limité', no: 'Non accessible en fauteuil roulant' }[poi.access], attention: poi.access !== 'yes' }] : []),
+    ...(poi.acces ? constatsAcces(poi.acces.constats) : []),
+  ]
   const etat = poi.hours ? etatOuverture(poi.hours, now.date, now.sec) : null
   return (
     <div class="sheet-body lieu">
@@ -50,14 +55,22 @@ export function LieuView({ net, poi, pois, evenements, parcours, now, pos, onBac
         {poi.phone && <a class="btn" href={`tel:${poi.phone.replace(/[^+\d]/g, '')}`}><Icon name="phone" size={18} /> Appeler</a>}
         {poi.web && <a class="btn" href={poi.web} target="_blank" rel="noopener noreferrer"><Icon name="external" size={18} /> Site<span class="sr-only"> (nouvel onglet)</span></a>}
       </div>
-      {(heures.length > 0 || poi.access || poi.details?.length) && (
+      {(heures.length > 0 || poi.details?.length) && (
         <section aria-labelledby="lieu-infos">
           <h3 class="section-title" id="lieu-infos"><Icon name="clock" size={16} /> Infos pratiques</h3>
           {heures.length > 0 && <ul class="lieu-heures">{heures.map((l, k) => <li key={k}>{l}</li>)}</ul>}
           {poi.details?.length ? <ul class="lieu-details">{poi.details.map((l, k) => <li key={k}>{l}</li>)}</ul> : null}
-          {poi.access === 'yes' && <p class="lieu-acces">Accessible en fauteuil roulant</p>}
-          {poi.access === 'limited' && <p class="lieu-acces">Accès en fauteuil limité</p>}
-          {poi.access === 'no' && <p class="lieu-acces">Non accessible en fauteuil roulant</p>}
+        </section>
+      )}
+      {constats.length > 0 && (
+        <section aria-labelledby="lieu-access">
+          <h3 class="section-title" id="lieu-access"><Icon name="acces" size={16} /> Accessibilité</h3>
+          {constats.length > 0 && (
+            <ul class="lieu-constats">
+              {constats.map(c => <li key={c.texte} class={c.attention ? 'attention' : undefined}><Icon name={c.attention ? 'alert' : 'check'} size={16} /> {c.texte}</li>)}
+            </ul>
+          )}
+          {poi.acces && <p class="muted small">Déclaré sur acceslibre. <a href={FICHE_ACCESLIBRE(poi.acces.id)} target="_blank" rel="noopener noreferrer">Voir le détail<span class="sr-only"> de l’accessibilité sur acceslibre (nouvel onglet)</span></a></p>}
         </section>
       )}
       {poi.salle && (
