@@ -135,16 +135,32 @@ export function Header({ title, onBack, right, sub, icon, couleur }: { title: Co
 }
 
 /** En-tête d'une rubrique (Près d'ici, Lieux, Agenda…) : grand pictogramme à sa couleur, nom, ligne de contexte. */
-export function RubriqueTete({ icon, titre, surtitre, sous }: { icon: string; titre: string; surtitre?: string; sous?: ComponentChildren }) {
+export function RubriqueTete({ icon, titre, surtitre, sous, beta }: { icon: string; titre: string; surtitre?: string; sous?: ComponentChildren; beta?: boolean }) {
+  const [info, setInfo] = useState(false)
   return (
     <div class="rubrique-tete">
       <span class="rubrique-ic" aria-hidden="true"><Icon name={icon} size={24} /></span>
       <div class="rubrique-txt">
         {surtitre && <p class="rubrique-sur">{surtitre}</p>}
-        <h2>{titre}</h2>
+        <div class="rubrique-titre">
+          <h2>{titre}</h2>
+          {beta && <button class="badge-beta" aria-expanded={info} aria-controls="beta-info" onClick={() => { setInfo(v => !v); document.querySelector<HTMLElement>('.sheet.replie .handle-bar')?.click() }}>
+            Bêta<span class="sr-only"> : en savoir plus</span></button>}
+        </div>
         {sous && <p class="rubrique-sous">{sous}</p>}
+        {beta && info && <BetaInfo />}
       </div>
     </div>
+  )
+}
+
+/** Version bêta : ce que cela veut dire, et où signaler un problème (e-mail à l'éditeur, sans formulaire ni traceur). */
+function BetaInfo() {
+  return (
+    <p id="beta-info" class="beta-info">
+      {BRAND.name} est en version bêta : une information peut manquer ou être imprécise, et l'information officielle du réseau
+      fait foi. <a href={`mailto:${BRAND.contact}?subject=${encodeURIComponent(`${BRAND.name} bêta : signaler un problème`)}`}>Signaler un problème</a>
+    </p>
   )
 }
 

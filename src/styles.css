@@ -761,6 +761,17 @@ button.card:active { transform: translateY(0) scale(.99); }
 .rubrique-txt h2 { font-size: clamp(23px, 2.2vw + 15px, 27px); font-weight: 800; letter-spacing: -0.025em; line-height: 1.1; color: var(--text); }
 .rubrique-sur { margin: 0 0 2px; font-size: 13px; font-weight: 700; color: var(--r, var(--brand)); }
 .rubrique-sous { margin: 3px 0 0; font-size: 14px; color: var(--muted); line-height: 1.35; }
+/* version bêta : étiquette discrète à côté du titre ; zone de clic portée à 44 px par ::before */
+.rubrique-titre { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.badge-beta { position: relative; flex: none; padding: 2px 9px; border: 1.5px solid var(--line-strong); border-radius: 999px; background: var(--surface);
+  color: var(--text); font: inherit; font-size: 12px; font-weight: 700; letter-spacing: .02em; line-height: 1.5; cursor: pointer; }
+.badge-beta::before { content: ''; position: absolute; inset: -10px -4px; }
+.badge-beta[aria-expanded="true"] { background: var(--text); border-color: var(--text); color: var(--surface); }
+.beta-info { margin: 8px 0 0; padding: 10px 12px; border-radius: 12px; background: var(--surface-2, rgba(127,127,127,.08)); font-size: 14px; line-height: 1.45; color: var(--text); }
+.beta-info a { font-weight: 600; }
+.rubrique-tete:has(.beta-info) { align-items: flex-start; }
+/* volet replié : l'étiquette reste visible ; l'appuyer déplie le volet pour montrer l'explication */
+.shell.ib .sheet.replie .beta-info { display: none; }
 /* volet replié (téléphone) : le titre de la rubrique sur une ligne, le reste au dépliage */
 .shell.ib .sheet.replie .rubrique-tete { gap: 10px; padding: 0; }
 .shell.ib .sheet.replie .rubrique-ic { width: 36px; height: 36px; border-radius: 12px; }
