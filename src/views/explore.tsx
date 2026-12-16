@@ -100,8 +100,10 @@ function VoirTout({ label, onClick }: { label: string; onClick: () => void }) {
   return <button class="link voir-tout" onClick={onClick}>{label} <span aria-hidden="true">›</span></button>
 }
 
-export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLocation, onManageLocations, parcours, onParcours, evenements, evtsTous, filtre, setFiltre, onEvenement, pois, poiHidden, onPoi, onCategories, theme, setTheme, usageBalade, setUsageBalade, travaux, onTravaux, identite, rechercheEnHaut = false, sousNav, onItineraire, onVoirCarte }: {
+export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLocation, onManageLocations, parcours, onParcours, evenements, evtsTous, filtre, setFiltre, onEvenement, pois, poiHidden, onPoi, onCategories, theme, setTheme, usageBalade, setUsageBalade, travaux, onTravaux, identite, rechercheEnHaut = false, sousNav, onItineraire, onVoirCarte, avisPosition = false }: {
   net: Network; now: Now; pos: Pos; fav: Favorites; onPlace: (i: number) => void; onRoute: (i: number) => void; onSearch: () => void
+  /** l'avis de position est déjà affiché sur la carte : pas de rappel dans le volet */
+  avisPosition?: boolean
   onGoLocation: (l: SavedLocation) => void; onManageLocations: () => void; parcours: Parcours[]; onParcours: (id: string) => void
   evenements: Evenement[]; evtsTous: Evenement[]; filtre: FiltreAgenda; setFiltre: (f: FiltreAgenda) => void; onEvenement: (id: string) => void
   pois: Pois | null; poiHidden: string[]; onPoi: (i: number) => void; onCategories: () => void
@@ -367,7 +369,7 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
       {!rechercheEnHaut && <button class="search-pill" onClick={onSearch} aria-label="Rechercher dans la commune : lieu, arrêt, événement, adresse">
         <Icon name="search" /> <span>Lieu, arrêt, événement, adresse…</span>
       </button>}
-      {pos.simulated && <p class="notice"><Icon name="locate" size={16} /> {pos.reason ?? 'Position simulée'} : départ affiché depuis {pos.at ?? 'le pôle principal du réseau'}.</p>}
+      {pos.simulated && !avisPosition && <p class="notice"><Icon name="locate" size={16} /> {pos.reason ?? 'Position simulée'} : départ affiché depuis {pos.at ?? 'le pôle principal du réseau'}.</p>}
       <MairieMessages messages={alertes} />
       {actif === 'accueil' && identite?.accueil?.texte && <MessageAccueil identite={identite} />}
       {outOfData && <p class="notice warn">Les données chargées ne couvrent pas la date du jour. Relancez le pipeline (<code>npm run data</code>).</p>}

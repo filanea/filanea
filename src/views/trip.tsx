@@ -145,7 +145,8 @@ export function TripView({ net, now, pos, state, setState, fares, saved = [], on
   state: TripState; setState: (u: (s: TripState) => TripState) => void
 }) {
   const [busy, setBusy] = useState(false)
-  const myPos: Point = { lat: pos.lat, lon: pos.lon, label: pos.simulated ? `Ma position (simulée : ${pos.at ?? 'pôle principal'})` : 'Ma position' }
+  // position non partagée : le champ montre le point de départ lui-même (la mairie), plus court et plus juste que « Ma position (simulée…) »
+  const myPos: Point = { lat: pos.lat, lon: pos.lon, label: pos.simulated ? pos.at ?? 'Pôle principal du réseau' : 'Ma position' }
 
   const run = (s: TripState) => {
     if (!s.to) return

@@ -565,6 +565,8 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
   const centre = commune ? { lat: commune.lat, lon: commune.lon } : { lat: net.tenant.center[1], lon: net.tenant.center[0] }
   const surLaCarte = useSurLaCarte({ net, now, pos, centre, messages, travaux, evenements, pois, parcours })
   const accueilCarte = INTERFACE_B && tab === 'explore' && !stack.length && recherche == null && section === 'accueil' && !(!desktop && snap === 'full')
+  // avis « Position non partagée » sur la carte : tant qu'il est affiché, le volet ne le répète pas
+  const avisPosition = accueilCarte && pos.simulated && pos.reason !== 'Localisation en attente' && !avisPosFerme
   const ouvrirListe = () => { push({ kind: 'liste' }); setSnap(desktop ? 'half' : 'full') }
   const fermerListe = () => { back(); if (!desktop) setSnap('peek') }
   const agirCarte = (a: ActionCarte) => {
@@ -608,7 +610,7 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
       ]
       content = <AccueilCompact nom={identite?.nom || commune?.nom || net.tenant.name} cartes={cartes} onCarte={() => setCarteCompacte(true)} />
     }
-    else content = <Explore net={net} now={now} pos={pos} fav={fav} onPlace={openPlace} onRoute={openRoute} onSearch={() => { setRecherche(''); setSnap('full') }} rechercheEnHaut={INTERFACE_B} onVoirCarte={INTERFACE_B ? () => (compact ? setCarteCompacte(true) : setSnap('peek')) : undefined}
+    else content = <Explore net={net} now={now} pos={pos} fav={fav} onPlace={openPlace} onRoute={openRoute} onSearch={() => { setRecherche(''); setSnap('full') }} rechercheEnHaut={INTERFACE_B} avisPosition={avisPosition} onVoirCarte={INTERFACE_B ? () => (compact ? setCarteCompacte(true) : setSnap('peek')) : undefined}
       sousNav={INTERFACE_B ? sousNav : undefined} onItineraire={() => { setTrip(s => ({ ...s, focusTo: s.focusTo + 1 })); ouvrir('trip') }}
       onGoLocation={goLocation} onManageLocations={manageLocations} parcours={parcours} onParcours={openParcours} evenements={evtsPeriode} evtsTous={evenements} filtre={filtreAgenda} setFiltre={setFiltreAgenda} onEvenement={openEvenement} pois={pois} poiHidden={poiMasquees} onPoi={openPoi}
       onCategories={() => { setMenu('lieux'); setBasemapOpen(false) }} theme={theme} setTheme={setTheme} usageBalade={usageBalade} setUsageBalade={setUsageBalade} travaux={travaux} onTravaux={openTravaux} identite={identite} />
@@ -682,13 +684,13 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
           {!INTERFACE_B && <button class="icon-btn floating" onClick={locate} aria-label="Me localiser"><Icon name="locate" /></button>}
         </span>
       </div>
-      {INTERFACE_B && (!enLigne || (accueilCarte && pos.simulated && pos.reason !== 'Localisation en attente' && !avisPosFerme)) && (
+      {INTERFACE_B && (!enLigne || avisPosition) && (
         <div class="etats">
           {!enLigne && (
             <p class="etat-carte hors-ligne" role="status"><Icon name="alert" size={20} />
               <span><strong>Hors connexion</strong> Les horaires déjà chargés restent affichés, sans temps réel ni mise à jour.</span></p>
           )}
-          {accueilCarte && pos.simulated && pos.reason !== 'Localisation en attente' && !avisPosFerme && (
+          {avisPosition && (
             <div class="etat-carte position">
               <Icon name="locate" size={20} />
               <span class="etat-txt">
