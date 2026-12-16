@@ -147,6 +147,13 @@ export function parisNow(d = new Date()): { date: string; sec: number } {
   return { date: `${parts.year}-${parts.month}-${parts.day}`, sec: +parts.hour * 3600 + +parts.minute * 60 + +parts.second }
 }
 
+/** Jours restants avant la fin d'un flux, comptés aujourd'hui (le nombre calculé à la construction des données vieillit
+ * si elles ne sont pas reconstruites). */
+export function joursRestants(f: { end: string | null; days_left: number | null }): number | null {
+  if (!f.end) return f.days_left
+  return Math.round((Date.parse(f.end + 'T12:00:00Z') - Date.parse(parisNow().date + 'T12:00:00Z')) / 86400000)
+}
+
 export function addDays(date: string, n: number): string {
   const d = new Date(date + 'T12:00:00Z')
   d.setUTCDate(d.getUTCDate() + n)

@@ -142,21 +142,26 @@ def en_cache(path, charger, jours=CACHE_DAYS):
 
 def communes_proches(places, cache, rayon_m=3000):
     """Communes françaises dont le centre est à moins de rayon_m d'un arrêt (API Géo, cache 30 jours).
-    Chaque commune : code INSEE, nom, codes postaux, population, centre (lat, lon) et nombre d'arrêts dans le rayon."""
-    toutes = en_cache(os.path.join(cache, "geo-communes-v2.json"),
-                      lambda: telecharge("https://geo.api.gouv.fr/communes?fields=code,nom,centre,codesPostaux,population&format=json"),
+    Chaque commune : code INSEE, nom, codes postaux, population, centre (lat, lon) et nombre d'arrêts dans le rayon.
+    Le centre est la mairie quand l'API la connaît : le centre géométrique d'une grande commune tombe souvent dans un
+    hameau, loin du bourg (l'application en fait le point de départ quand la position n'est pas partagée)."""
+    toutes = en_cache(os.path.join(cache, "geo-communes-v3.json"),
+                      lambda: telecharge("https://geo.api.gouv.fr/communes?fields=code,nom,centre,mairie,codesPostaux,population&format=json"),
                       jours=30)
     lat0, lat1 = min(p[1] for p in places) - 0.05, max(p[1] for p in places) + 0.05
     lon0, lon1 = min(p[2] for p in places) - 0.07, max(p[2] for p in places) + 0.07
     out = []
     for c in toutes:
-        lo, la = (c.get("centre") or {}).get("coordinates", (None, None))
-        if la is None or not (lat0 <= la <= lat1 and lon0 <= lo <= lon1):
+        pts = [tuple(x["coordinates"]) for x in (c.get("mairie"), c.get("centre")) if x]
+        pts = [(lo, la) for lo, la in pts if lat0 <= la <= lat1 and lon0 <= lo <= lon1]
+        if not pts:
             continue
-        n = sum(1 for p in places if haversine(la, lo, p[1], p[2]) <= rayon_m)
+        # desservie si un arrêt est près de la mairie ou du centre ; la position gardée est celle de la mairie
+        n = max(sum(1 for p in places if haversine(la_, lo_, p[1], p[2]) <= rayon_m) for lo_, la_ in pts)
+        lo, la = pts[0]
         if n:
             out.append({"code": c["code"], "nom": c["nom"], "cp": c.get("codesPostaux") or [], "population": c.get("population") or 0,
-                        "lat": round(la, 5), "lon": round(lo, 5), "arrets": n})
+                        "lat": round(la, 5), "lon": round(lo, 5), "arrets": n, "points": pts})
     return out
 
 

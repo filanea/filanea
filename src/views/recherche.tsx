@@ -33,7 +33,7 @@ export function Recherche({ net, pois, evenements, parcours, today, near, q, set
     const ctrl = new AbortController()
     setAttente(true)
     const t = setTimeout(async () => {
-      const a = await searchAddress(q, near, ctrl.signal)
+      const a = await searchAddress(q, near, ctrl.signal, net.tenant.bbox)
       if (a && !ctrl.signal.aborted) { setAdresses(a); setAttente(false) }
     }, 300)
     return () => { clearTimeout(t); ctrl.abort() }

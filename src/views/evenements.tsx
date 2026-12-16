@@ -28,11 +28,17 @@ const de = (nom: string) => `${/^[aeiouyhàâéèêëîïôöûü]/i.test(nom) ?
 const mairie = (nom?: string, agglo?: boolean) => parAuteur(nom, agglo)
 
 /** Ligne d'un événement : date en pastille, titre, quand et (si utile) où. */
+/** Lieu de l'événement suivi de sa commune quand le lieu ne la dit pas : l'agenda mêle les communes du territoire. */
+function lieuEtCommune(e: Evenement) {
+  const c = e.ville || e.commune_nom
+  return c && !normalize(e.lieu).includes(normalize(c)) ? `${e.lieu}, ${c}` : e.lieu
+}
+
 export function EvtRow({ e, today, onOpen, lieu = true }: { e: Evenement; today: string; onOpen: (id: string) => void; lieu?: boolean }) {
   return (
     <button class="row-btn evt-row" onClick={() => onOpen(e.id)}>
       <span class="evt-date" aria-hidden="true"><b>{new Date(e.debut + 'T12:00:00').getDate()}</b>{new Date(e.debut + 'T12:00:00').toLocaleDateString('fr-FR', { month: 'short' }).replace('.', '')}</span>
-      <span class="loc-body"><strong>{e.titre}</strong><span class="muted small">{quand(e, today)}{lieu ? ` · ${e.lieu}` : ''}</span></span>
+      <span class="loc-body"><strong>{e.titre}</strong><span class="muted small">{quand(e, today)}{lieu ? ` · ${lieuEtCommune(e)}` : ''}</span></span>
     </button>
   )
 }

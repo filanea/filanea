@@ -423,11 +423,16 @@ pre.m-code { background: var(--nuit); color: #e3e7fb; padding: var(--s-3); borde
 /* écran étroit : la barre tient sur une ligne (le titre répète la rubrique choisie juste au-dessus) */
 @container vue (max-width: 36rem) {
   .m-barre-titre { display: none; }
-  .m-barre .m-actions { flex: 1; flex-wrap: nowrap; }
+  /* une ligne quand elle tient ; sinon les boutons passent à la ligne plutôt que de déborder (4 boutons à 320 px) */
+  .m-barre .m-actions { flex: 1; flex-wrap: wrap; }
   .m-barre .m-btn { flex: 1 1 auto; justify-content: center; min-width: 0; padding-inline: .6rem; gap: .3rem; }
   .m-barre .m-actions { gap: var(--s-1, .35rem); }
   .m-barre .m-lib-long:has(+ .m-lib-court) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .m-barre .m-lib-court { display: inline; }
+}
+/* très étroit : les « + » des boutons d'ajout sautent, le libellé suffit */
+@container vue (max-width: 24rem) {
+  .m-barre .m-btn:not(.m-lien-aide) .ic { display: none; }
 }
 .m-volet-liste > :first-child { margin-top: 0; }
 /* une liste ou un message « vide » ne touche ni son titre ni la section suivante */

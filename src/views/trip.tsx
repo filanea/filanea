@@ -58,7 +58,7 @@ export function PlaceInput({ net, label, value, placeholder, onPick, near, autoF
     // une requête par champ, annulée si l'usager continue de taper ; une annulation ne vide pas la liste
     const ctrl = new AbortController()
     const t = setTimeout(async () => {
-      const addr = await searchAddress(q, near, ctrl.signal)
+      const addr = await searchAddress(q, near, ctrl.signal, net.tenant.bbox)
       if (addr && !ctrl.signal.aborted) setSugg([...local, ...addr.slice(0, 4)])
     }, 250)
     return () => { clearTimeout(t); ctrl.abort() }
@@ -281,7 +281,7 @@ function Results({ net, now, res, at, fares, onOpen }: { net: Network; now: Now;
                 <div class="j-meta">
                   {day > 0 && <span class="badge">{fmtDay(addDays(at.date, day), now.date)}</span>}
                   {isToday && day === 0 && inMin >= 0 && inMin <= 60 && <span class="leave">{inMin <= 1 ? 'Partez maintenant' : `Partez dans ${inMin} min`}</span>}
-                  <span class="muted">{j.transfers ? `${j.transfers} corresp.` : 'Direct'} · {j.walkMeters} m à pied</span>
+                  <span class="muted">{j.transfers ? `${j.transfers} corresp.` : 'Direct'} · {j.walkMeters < 1000 ? `${Math.max(10, Math.round(j.walkMeters / 10) * 10)} m` : `${(j.walkMeters / 1000).toFixed(1).replace('.', ',')} km`} à pied</span>
                   {j.hasBooking && <span class="badge-tad">Réservation requise</span>}
                   {(() => { const p = fareEstimate(net, fares, j); return p && !p.region ? <span class="muted">· {p.text.split('= ')[1]}</span> : null })()}
                 </div>

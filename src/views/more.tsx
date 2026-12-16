@@ -1,7 +1,7 @@
 // Onglets Info trafic et Mes trajets (favoris, services, sources des données).
 import { BRAND } from '../brand'
 import { choisirHref } from '../tenant'
-import { Fares, Network, fmtEur, routeKey, useMessages } from '../net'
+import { Fares, Network, fmtEur, joursRestants, routeKey, useMessages } from '../net'
 import { useEffect, useState } from 'preact/hooks'
 import { Empty, Header, Icon, MairieMessages, Pill } from '../ui'
 import { LOCATION_META, type LocationKind, type SavedLocation } from '../store'
@@ -55,7 +55,7 @@ export function LiensReseau({ net }: { net: Network }) {
 
 /** Horaires publiés par le réseau qui arrivent à leur terme (moins de 60 jours). */
 export function AlertesDonnees({ net }: { net: Network }) {
-  const expiring = net.feeds.filter(f => f.days_left != null && f.days_left < 60)
+  const expiring = net.feeds.map(f => ({ ...f, days_left: joursRestants(f) })).filter(f => f.days_left != null && f.days_left < 60)
   if (!expiring.length) return null
   return (
     <section>
@@ -63,7 +63,7 @@ export function AlertesDonnees({ net }: { net: Network }) {
       {expiring.map(f => (
         <div class="card static alert-card" key={f.id}>
           <Icon name="data" />
-          <div><strong>{f.name}</strong><div class="small">Les horaires publiés par le réseau s'arrêtent le {fmtDate(f.end)}, dans {f.days_left} jours. Ils seront prolongés dès que le réseau publiera les suivants.</div></div>
+          <div><strong>{f.name}</strong><div class="small">Les horaires publiés par le réseau {f.days_left! < 0 ? 's’arrêtaient' : 's’arrêtent'} le {fmtDate(f.end)}{f.days_left! > 1 ? `, dans ${f.days_left} jours` : f.days_left === 1 ? ', demain' : f.days_left === 0 ? ', aujourd’hui' : ''}. Ils seront prolongés dès que le réseau publiera les suivants.</div></div>
         </div>
       ))}
     </section>
@@ -208,7 +208,7 @@ export function SourcesView({ net, onBack }: { net: Network; onBack: () => void 
         <p class="small"><strong>Horaires des trains</strong> en correspondance (TER, TGV, OUIGO, Intercités ; cars TER exclus) :{' '}
           <a href={net.trainsSource.page} target="_blank" rel="noopener">{net.trainsSource.name}</a> ({net.trainsSource.licence}).</p>
       )}
-      {net.feeds.map(f => (
+      {net.feeds.map(f => ({ ...f, days_left: joursRestants(f) })).map(f => (
         <div class="card static feed" key={f.id}>
           <div class="card-head"><strong>{f.name}</strong><span class={`badge${f.days_left != null && f.days_left < 60 ? ' warn' : ''}`}>{f.days_left != null ? (f.days_left < 0 ? 'expiré' : `${f.days_left} j restants`) : '—'}</span></div>
           <div class="small">Valide du {fmtDate(f.start)} au {fmtDate(f.end)} · {f.licence}</div>

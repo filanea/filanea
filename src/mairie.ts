@@ -492,7 +492,7 @@ const IMPORTS: Record<TypeImporte, { cle: 'evenements' | 'balades' | 'travaux'; 
   },
   balade: {
     cle: 'balades', h2: 'Balades reprises des offices de tourisme et d’OpenStreetMap', avant: true,
-    intro: nom => `Ces balades, qui partent de ${nom}, viennent des offices de tourisme (DATAtourisme) et des itinéraires balisés d’OpenStreetMap. Masquez celles qui ne doivent pas apparaître. « Mettre en avant » les place avec vos parcours, présentées comme conseillées par la mairie.`,
+    intro: nom => `Ces balades, qui partent ${deNom(nom)}, viennent des offices de tourisme (DATAtourisme) et des itinéraires balisés d’OpenStreetMap. Masquez celles qui ne doivent pas apparaître. « Mettre en avant » les place avec vos parcours, présentées comme conseillées par la mairie.`,
     vide: ['trace', 'Aucune balade reprise des offices de tourisme ou d’OpenStreetMap ne part de la commune.'],
     exemple: 'Ex. : le chemin est fermé, le départ est ailleurs, le balisage a changé.',
     detail: x => `${x.usage === 'velo' ? 'À vélo' : 'À pied'}${x.trace && x.metres ? ' · ' + kmImp(x.metres) : ' · point de départ seul, sans tracé'}`,
