@@ -115,6 +115,7 @@ export function Recherche({ net, pois, evenements, parcours, today, near, q, set
 
   return (
     <div class="sheet-body recherche">
+      <h2 class="sr-only">Recherche</h2>
       <form class="recherche-barre" role="search" onSubmit={e => { e.preventDefault(); tous[0]?.items[0]?.select() }}>
         <label class="recherche-champ">
           <Icon name="search" size={20} />

@@ -500,6 +500,19 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
       : detail?.kind === 'liste' ? 'Autour de vous' : detail?.kind === 'sources' ? 'Sources et qualité des données' : detail?.kind === 'fares' ? 'Tarifs' : detail?.kind === 'parcours' ? parcours.find(p => p.id === detail.id)?.nom ?? 'Parcours' : detail?.kind === 'evenement' ? evenements.find(e => e.id === detail.id)?.titre ?? 'Événement' : detail?.kind === 'poi' ? pois?.pois[detail.id]?.name ?? 'Lieu' : detail?.kind === 'salle' ? toutesSalles.find(x => x.cle === detail.cle)?.nom ?? 'Lieu' : detail?.kind === 'travaux' ? travaux.find(x => x.id === detail.id)?.titre ?? 'Travaux' : recherche != null ? 'Recherche' : INTERFACE_B && section === 'transports' ? 'Bus et trajets' : THEMES.find(([t]) => t === section)?.[1] ?? 'Explorer'
     : tab === 'trip' ? (trip.to?.label ? `Itinéraire vers ${trip.to.label}` : 'Itinéraire') : tab === 'alerts' ? (INTERFACE_B ? 'Trafic' : 'Info trafic') : 'Mes trajets'
   useEffect(() => { document.title = `${viewTitle} · ${identite?.nom || commune?.nom || net.tenant.name} · ${BRAND.name}` }, [viewTitle, identite?.nom])
+  // changement d'écran : si l'élément qui avait le focus a disparu (fiche ouverte, retour), le focus va au titre du
+  // nouvel écran, pour que le clavier et le lecteur d'écran ne repartent pas du haut de la page (RGAA 12.8)
+  const premierEcran = useRef(true)
+  useEffect(() => {
+    if (premierEcran.current) { premierEcran.current = false; return }
+    requestAnimationFrame(() => {
+      if (document.activeElement && document.activeElement !== document.body) return
+      const h = document.querySelector<HTMLElement>('#contenu h2')
+      if (!h) return
+      h.tabIndex = -1
+      h.focus({ preventScroll: true })
+    })
+  }, [viewTitle])
 
   // lieu d'événements mis en évidence : celui de l'événement, du lieu ou de la salle ouverts
   const salleSel = tab !== 'explore' ? null

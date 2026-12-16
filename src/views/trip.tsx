@@ -47,6 +47,9 @@ export function PlaceInput({ net, label, value, placeholder, onPick, near, autoF
   const [sugg, setSugg] = useState<Suggestion[]>([])
   const [active, setActive] = useState(-1)
   const input = useRef<HTMLInputElement>(null)
+  // choix fait au clavier (Entrée) : le focus reste dans le champ ; au doigt ou à la souris, le champ le rend pour fermer le clavier
+  const parClavier = useRef(false)
+  const rendre = () => { if (!parClavier.current) input.current?.blur() }
   const pois = usePois()
   useEffect(() => setQ(value?.label ?? ''), [value?.label])
   useEffect(() => { if (autoFocusKey) input.current?.focus() }, [autoFocusKey])
@@ -67,14 +70,14 @@ export function PlaceInput({ net, label, value, placeholder, onPick, near, autoF
   const pick = (s: Suggestion) => {
     onPick({ lat: s.lat!, lon: s.lon!, label: s.kind === 'address' ? `${s.label}, ${s.detail}` : s.kind === 'poi' ? poiLabel(s) : s.label })
     close()
-    input.current?.blur()
+    rendre()
   }
   // toutes les options de la liste, dans l'ordre affiché : la navigation au clavier les parcourt
   const options: { key: string; select: () => void; body: ComponentChildren }[] = []
   if (open) {
     if (allowMyPos) options.push({ key: 'me', select: () => { onPick(null); setQ(''); close() }, body: <><Icon name="locate" size={16} /> Ma position</> })
     for (const l of saved.filter(l => !q || q === value?.label || normalizeQ(`${l.name} ${l.label}`).includes(normalizeQ(q)))) {
-      options.push({ key: `s${l.id}`, select: () => { onPick(locationPoint(l)); close(); input.current?.blur() },
+      options.push({ key: `s${l.id}`, select: () => { onPick(locationPoint(l)); close(); rendre() },
         body: <><Icon name={LOCATION_META[l.kind].icon} size={16} /><span><strong>{l.name}</strong><small>{l.label}</small></span></> })
     }
     sugg.forEach((s, k) => options.push({ key: `g${k}`, select: () => pick(s), body: <>
@@ -97,7 +100,9 @@ export function PlaceInput({ net, label, value, placeholder, onPick, near, autoF
       setActive(a => (a < 0 ? (d > 0 ? 0 : options.length - 1) : (a + d + options.length) % options.length))
     } else if (e.key === 'Enter' && open && options.length) {
       e.preventDefault()
+      parClavier.current = true
       options[active >= 0 ? active : 0].select()
+      parClavier.current = false
     } else if (e.key === 'Escape' && open) {
       e.preventDefault()
       close()
@@ -178,6 +183,7 @@ export function TripView({ net, now, pos, state, setState, fares, saved = [], on
   const whenValue = state.when ? `${state.when.date}T${fmtHM(state.when.sec)}` : ''
   return (
     <div class="sheet-body">
+      <h2 class="sr-only">Itinéraire</h2>
       <div class="trip-form">
         <PlaceInput net={net} label="Départ" value={state.from ?? { ...myPos }} placeholder="Ma position" near={pos} allowMyPos saved={saved}
           onPick={p => setState(s => ({ ...s, from: p }))} />

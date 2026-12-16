@@ -58,7 +58,7 @@ export function TravauxView({ net, t, now, pos, onBack, onPlace, onGo }: {
       <DistanceVous pos={pos} lat={t.lat} lon={t.lon} />
       {t.texte && <p class="evt-texte">{t.texte}</p>}
       <button class="btn primary evt-go" onClick={() => onGo({ lat: t.lat, lon: t.lon, name: lieu })}><Icon name="route" size={18} /> Comment y aller</button>
-      {t.lien && <p><a href={t.lien} target="_blank" rel="noopener" class="link">{t.source === 'DiaLog' ? 'Voir l’arrêté' : 'Plus d’informations'} <Icon name="external" size={14} /><span class="sr-only"> (nouvel onglet)</span></a></p>}
+      {t.lien && <p><a href={t.lien} target="_blank" rel="noopener" class="link lien-seul">{t.source === 'DiaLog' ? 'Voir l’arrêté' : 'Plus d’informations'} <Icon name="external" size={14} /><span class="sr-only"> (nouvel onglet)</span></a></p>}
       {stops.length > 0 && (
         <section>
           <h3 class="section-title"><Icon name="bus" size={16} /> Arrêts près des travaux</h3>

@@ -765,7 +765,7 @@ function LineSchemeView({ net, s, color, onPlace }: { net: Network; s: Scheme; c
       </div>
       {s.variants.length > 0 && (
         <>
-          <h4 class="sch-h">Variantes</h4>
+          <h3 class="sch-h">Variantes</h3>
           <ul class="sch-var">
             {s.variants.map((v, k) => <li key={k}><span class="sch-tag">{v.dir < 0 ? 'les deux sens' : v.dir === 0 ? `↓ ${down}` : `↑ ${up}`}</span> {cap(variantText(v, name))} <small>({shareLabel(v.share)})</small></li>)}
           </ul>

@@ -37,6 +37,8 @@ a { color: var(--brand); }
 .skip-link { position: absolute; left: 12px; top: -200px; z-index: 30; background: var(--brand); color: var(--brand-ink); padding: 12px 16px; border-radius: 12px; font-weight: 600; text-decoration: none; }
 .skip-link:focus { top: max(12px, env(safe-area-inset-top)); }
 .sheet-scroll:focus { outline: none; }
+/* titre qui reçoit le focus à l'ouverture d'un écran : repère pour le lecteur d'écran, pas une commande */
+.sheet-scroll h2[tabindex="-1"]:focus { outline: none; box-shadow: none; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; box-shadow: 0 0 0 2px #fff; border-radius: 6px; }
 h2, h3 { margin: 0; }
 code { font-size: 0.9em; }
@@ -310,6 +312,8 @@ input:focus, select:focus { border-color: var(--brand); outline: none; backgroun
 .lieu-urgence > svg { flex: none; margin-top: 1px; }
 .lieu-urgence a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 .evt-lieu-lien { font: inherit; text-align: left; }
+/* lien seul sur sa ligne : cible tactile de 44 px */
+.lien-seul { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; }
 .couche .swatch-tad { border-radius: 2px; }
 .shell.desktop .map-credits { top: auto; bottom: 8px; }
 
@@ -571,7 +575,7 @@ table.quality td { padding: 5px 4px; border-bottom: 1px solid var(--line); }
 .sch-stops li { position: relative; display: flex; align-items: center; gap: 8px; min-height: 30px; padding-left: 4px; font-size: 14px; }
 .sch-stops li::before { content: ''; position: absolute; left: 9px; top: 0; bottom: 0; width: 4px; background: var(--route, var(--line)); }
 .sch-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--surface); border: 3px solid var(--route, var(--line)); z-index: 1; margin-left: 2px; }
-.sch-stops .link { text-align: left; color: var(--text); text-decoration: none; padding: 4px 0; }
+.sch-stops .link { flex: 1; min-height: 30px; text-align: left; color: var(--text); text-decoration: none; padding: 4px 0; }
 .sch-direct { color: var(--muted); font-style: italic; }
 .sch-direct::before { background: repeating-linear-gradient(var(--route, var(--line)) 0 4px, transparent 4px 8px) !important; }
 .sch-split { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; border-left: 2px dashed var(--line); border-right: 2px dashed var(--line); border-radius: 10px; padding: 2px 4px; margin: 4px 0; background: var(--surface-2); }
@@ -650,7 +654,7 @@ table.quality td { padding: 5px 4px; border-bottom: 1px solid var(--line); }
 .evt-date { flex: none; width: 44px; display: flex; flex-direction: column; align-items: center; line-height: 1.1; padding: 4px 0;
   border-radius: 10px; background: #be185d; color: #fff; font-size: 0.72rem; text-transform: uppercase; letter-spacing: .02em; }
 .evt-date b { font-size: 1.15rem; letter-spacing: 0; }
-.evt-plus { margin: 4px 0 0 4px; }
+.evt-plus { margin: 4px 0 0 4px; min-height: 44px; }
 .evt-quand, .evt-lieu { display: flex; align-items: flex-start; gap: 8px; margin: 8px 0; }
 .evt-quand > svg, .evt-lieu > svg { flex: none; margin-top: 2px; color: #be185d; }
 .evt-go { margin: 8px 0 4px; }
@@ -904,7 +908,7 @@ button.card:active { transform: translateY(0) scale(.99); }
 .shell.ib .sheet-header.fiche .fiche-ic { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 50%; background: #fff; color: var(--fond); }
 .shell.ib .sheet-header.fiche .sheet-title { padding-top: 0; }
 .shell.ib .sheet-header.fiche h2 { color: var(--texte); }
-.shell.ib .sheet-header.fiche .sheet-title .sub { color: var(--texte); opacity: .92; font-weight: 600; }
+.shell.ib .sheet-header.fiche .sheet-title .sub { color: var(--texte); font-weight: 600; }
 .shell.ib .sheet-header.fiche .icon-btn { color: var(--texte); background: color-mix(in srgb, var(--texte) 16%, transparent); border-radius: 50%; }
 .shell.ib .sheet-header.fiche .icon-btn:hover { background: color-mix(in srgb, var(--texte) 26%, transparent); }
 .shell.ib .sheet-header.fiche .icon-btn:focus-visible { outline: 3px solid var(--texte); outline-offset: 2px; }
