@@ -132,6 +132,8 @@ def init_db():
           CREATE TABLE IF NOT EXISTS envois (jour TEXT, espace TEXT, message TEXT, abonnes INTEGER, ts TEXT);
           CREATE TABLE IF NOT EXISTS notes_osm (note INTEGER PRIMARY KEY, commune TEXT, cle TEXT, texte TEXT, envoye TEXT, auteur TEXT,
                                                 statut TEXT, ferme TEXT, verifie TEXT);
+          CREATE TABLE IF NOT EXISTS consultations (mois TEXT, territoire TEXT, commune TEXT, type TEXT, cle TEXT, libelle TEXT,
+                                                    n INTEGER, PRIMARY KEY (mois, territoire, commune, type, cle));
         """)
 
 
@@ -1628,6 +1630,79 @@ def stats(slug, mois):
             "formats": formats.most_common(), "sites": sites.most_common(10), "appareils": appareils.most_common()}
 
 
+# ------------------------------------------------------------------ consultations (bilan d'usage, sans traceur)
+# L'application envoie, par lots, ce qui a été ouvert : fiche d'un lieu, d'un événement, d'une balade, « Comment y aller »,
+# recherche restée sans résultat. Rien n'est lu ni écrit sur l'appareil, aucune adresse IP ni heure n'est gardée :
+# seulement un compteur par mois, territoire, commune de la carte ouverte, type et élément (docs/decisions-techniques.md).
+TYPES_MESURE = ("lieu", "evenement", "balade", "itineraire", "recherche")
+SEUIL_RECHERCHE = 3  # une recherche n'est montrée à la mairie qu'une fois faite 3 fois dans le mois (jamais une recherche isolée)
+_purge = {"mois": ""}
+
+
+def recherche_normalisee(q):
+    """Recherche sans résultat, réduite à des mots : minuscules, sans accent, sans chiffres (numéro de rue, téléphone),
+    3 à 40 caractères ; vide si elle ressemble à une adresse e-mail."""
+    if not isinstance(q, str) or "@" in q:
+        return ""
+    q = re.sub(r"\s+", " ", re.sub(r"[^a-z' -]+", " ", sans_accent(q).lower())).strip(" '-")
+    return q if 3 <= len(q) <= 40 else ""
+
+
+def valider_mesure(d):
+    t = d.get("territoire")
+    if not isinstance(t, str) or not re.fullmatch(r"[a-z0-9-]{1,40}", t) or not os.path.isdir(os.path.join(DONNEES_DIR, t)):
+        raise Refus(400, "territoire inconnu")
+    commune = d.get("commune") or ""
+    if not isinstance(commune, str) or (commune and not re.fullmatch(r"\d[\dAB]\d{3}", commune)):
+        raise Refus(400, "commune inconnue")
+    evts = d.get("evts")
+    if not isinstance(evts, list) or len(evts) > 30:
+        raise Refus(400, "liste attendue (30 au plus)")
+    propre = lambda v: re.sub(r"[\x00-\x1f\x7f]+", " ", v).strip()[:80] if isinstance(v, str) else ""
+    out = []
+    for e in evts:
+        if not isinstance(e, dict) or e.get("type") not in TYPES_MESURE:
+            continue
+        if e["type"] == "recherche":
+            cle = libelle = recherche_normalisee(e.get("cle"))
+        else:
+            cle = propre(e.get("cle"))
+            libelle = propre(e.get("libelle")) or cle
+        if cle:
+            out.append((e["type"], cle, libelle))
+    return t, commune, out
+
+
+def compter(territoire, commune, evts):
+    mois = f"{today():%Y-%m}"
+    with LOCK, db() as c:
+        for typ, cle, libelle in evts:
+            c.execute("INSERT INTO consultations VALUES (?,?,?,?,?,?,1) ON CONFLICT(mois, territoire, commune, type, cle) "
+                      "DO UPDATE SET n = n + 1, libelle = excluded.libelle", (mois, territoire, commune, typ, cle, libelle))
+        if _purge["mois"] != mois:  # 25 mois gardés, comme les statistiques de l'encart
+            _purge["mois"] = mois
+            y, m = today().year, today().month - 25
+            c.execute("DELETE FROM consultations WHERE mois < ?", (f"{y + (m - 1) // 12}-{(m - 1) % 12 + 1:02d}",))
+
+
+def consultations(slug, mois):
+    """Ce qu'ont ouvert les habitants sur la carte de la commune ce mois-là : 10 premiers éléments par type, totaux ;
+    recherches sans résultat seulement à partir de SEUIL_RECHERCHE."""
+    e, insee = communes().get(slug), insee_des_communes().get(slug)
+    if not e or not insee:
+        return {}
+    with db() as c:
+        rows = c.execute("SELECT type, libelle, n FROM consultations WHERE mois=? AND territoire=? AND commune=? ORDER BY n DESC, libelle",
+                         (mois, e["territoire"], insee)).fetchall()
+    top = {t: [] for t in TYPES_MESURE}
+    totaux = collections.Counter()
+    for r in rows:
+        totaux[r["type"]] += r["n"]
+        if (r["type"] != "recherche" or r["n"] >= SEUIL_RECHERCHE) and len(top[r["type"]]) < 10:
+            top[r["type"]].append([r["libelle"], r["n"]])
+    return {"top": top, "totaux": {t: totaux[t] for t in TYPES_MESURE}, "seuil_recherche": SEUIL_RECHERCHE}
+
+
 def affichages_du_mois(mois):
     """Affichages des encarts du mois, par commune (rubrique « Communes » de l'intercommunalité)."""
     n = collections.Counter()
@@ -2024,6 +2099,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.envoyer(200, {"ok": True}, [("Set-Cookie", f"{COOKIE}=; Path=/api/mairie; Max-Age=0; HttpOnly; Secure; SameSite=Strict")])
             if path.startswith("/api/mairie/notif/"):
                 return self.notif_public(methode, path)
+            if path == "/api/mairie/mesure" and methode == "POST":
+                limiter("mesure", 20000, 3600)
+                compter(*valider_mesure(self.corps(16 * 1024)))
+                return self.envoyer(200, {"ok": True})
             a = self.compte()
             mes = communes_du_compte(a)
             if path == "/api/mairie/moi" and methode == "GET":
@@ -2210,7 +2289,7 @@ class Handler(BaseHTTPRequestHandler):
                                             "equipements_salle": EQUIPEMENTS_SALLE})
         if quoi == "stats" and methode == "GET":
             mois = (query.get("mois") or [f"{today():%Y-%m}"])[0]
-            return self.envoyer(200, stats(slug, mois))
+            return self.envoyer(200, stats(slug, mois) | {"consultations": consultations(slug, mois)})
         if quoi == "messages":
             if methode == "GET":
                 with db() as c:

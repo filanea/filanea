@@ -24,6 +24,7 @@ import { TENANT, COMMUNE, CHOISIR, contenusUrl, storageKey, communeMemorisee, co
 import { CommunePicker } from './views/communes'
 import { PoiBadge, definirStyleIcones } from './poiIcons'
 import { couleurLisible, couleurValide, type Ambiance } from './couleurCommune'
+import { compter } from './mesure'
 
 type Tab = 'explore' | 'trip' | 'alerts' | 'me'
 type Detail = { kind: 'place'; id: number } | { kind: 'route'; id: number; from?: number; dir?: number } | { kind: 'sources' } | { kind: 'fares' } | { kind: 'parcours'; id: string } | { kind: 'evenement'; id: string } | { kind: 'poi'; id: number } | { kind: 'salle'; cle: string } | { kind: 'travaux'; id: string } | { kind: 'liste' }
@@ -346,15 +347,20 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
     setSnap('half')
   }
   const openRoute = (i: number, from?: number, dir?: number) => { push({ kind: 'route', id: i, from, dir }); setSnap('half') }
-  const openParcours = (id: string) => { push({ kind: 'parcours', id }); setSnap('half') }
+  const openParcours = (id: string) => {
+    const p = parcours.find(x => x.id === id)
+    if (p) compter({ type: 'balade', cle: p.id, libelle: p.nom })
+    push({ kind: 'parcours', id }); setSnap('half')
+  }
   const openPoi = (i: number) => {
     const p = pois?.pois[i]
     if (!p) return
+    if (!p.pratique) compter({ type: 'lieu', cle: p.name, libelle: p.name })
     push({ kind: 'poi', id: i })
     setFocus({ lat: p.lat, lon: p.lon, zoom: 16.5, key: Date.now() })
     setSnap('half')
   }
-  const goPoi = (p: Poi) => goLocation({ lat: p.lat, lon: p.lon, name: p.name.toLowerCase().includes(p.commune.toLowerCase()) ? p.name : `${p.name}, ${p.commune}` })
+  const goPoi = (p: Poi) => (compter({ type: 'itineraire', cle: `lieu|${p.name}`, libelle: p.name }), goLocation({ lat: p.lat, lon: p.lon, name: p.name.toLowerCase().includes(p.commune.toLowerCase()) ? p.name : `${p.name}, ${p.commune}` }))
   const openSalle = (cle: string) => {
     const x = sallesPeriode.find(y => y.cle === cle) ?? toutesSalles.find(y => y.cle === cle)
     if (!x) return
@@ -366,6 +372,7 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
   }
   const openEvenement = (id: string) => {
     const e = evenements.find(x => x.id === id)
+    if (e) compter({ type: 'evenement', cle: e.id, libelle: e.titre })
     push({ kind: 'evenement', id })
     if (e) setFocus({ lat: e.lat, lon: e.lon, zoom: lieuPrecis(e) ? 16 : 13, key: Date.now() })
     setSnap('half')
@@ -388,6 +395,7 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
   }
   /** « Comment y aller » : arriver pour le début de l'événement s'il a une heure et des horaires ce jour-là, sinon partir maintenant. */
   const goEvenement = (e: Evenement) => {
+    compter({ type: 'itineraire', cle: `evenement|${e.id}`, libelle: e.titre })
     const jour = e.debut > now.date ? e.debut : now.date
     const sec = e.heure_debut ? Number(e.heure_debut.slice(0, 2)) * 3600 + Number(e.heure_debut.slice(3)) * 60 : null
     if (sec == null || !inWindow(net, jour) || (jour === now.date && sec <= now.sec)) return goLocation({ lat: e.lat, lon: e.lon, name: e.lieu })
@@ -563,7 +571,7 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
     if (detail?.kind === 'place') content = <PlaceView key={detail.id} net={net} id={detail.id} now={now} pos={pos} fav={fav} toggleFav={toggle} onBack={back} onRoute={openRoute} onGo={goTo} onFrom={goFrom} />
     else if (detail?.kind === 'route') content = <RouteView key={`${detail.id}-${detail.from ?? ''}-${detail.dir ?? ''}`} net={net} id={detail.id} fromPlace={detail.from} fromDir={detail.dir} now={now} fav={fav} toggleFav={toggle} onBack={back} onPlace={openPlace} onTrip={setRouteTrip}
       onCarte={INTERFACE_B ? () => setSnap('peek') : undefined} />
-    else if (detail?.kind === 'parcours' && parcours.some(p => p.id === detail.id)) content = <ParcoursView key={detail.id} net={net} p={parcours.find(p => p.id === detail.id)!} now={now} pos={pos} pois={pois} onPoi={p => openPoi(p.i)} onBack={back} onPlace={openPlace} evenements={evenements} onEvenement={openEvenement} onGo={goLocation} onFrom={goFromLocation} />
+    else if (detail?.kind === 'parcours' && parcours.some(p => p.id === detail.id)) content = <ParcoursView key={detail.id} net={net} p={parcours.find(p => p.id === detail.id)!} now={now} pos={pos} pois={pois} onPoi={p => openPoi(p.i)} onBack={back} onPlace={openPlace} evenements={evenements} onEvenement={openEvenement} onGo={l => (compter({ type: 'itineraire', cle: `balade|${detail.id}`, libelle: parcours.find(p => p.id === detail.id)?.nom }), goLocation(l))} onFrom={goFromLocation} />
     else if (detail?.kind === 'evenement' && evenements.some(e => e.id === detail.id)) content = <EvenementView key={detail.id} net={net} e={evenements.find(e => e.id === detail.id)!} now={now} pos={pos} onBack={back} onPlace={openPlace} onGo={goEvenement} onRetour={goRetour} pois={pois} onPoi={openPoi} />
     else if (detail?.kind === 'salle' && toutesSalles.some(x => x.cle === detail.cle)) content = <SalleView key={detail.cle} net={net} salle={toutesSalles.find(x => x.cle === detail.cle)!} now={now} pos={pos} onBack={back} onPlace={openPlace} onEvenement={openEvenement} onGo={goLocation} />
     else if (detail?.kind === 'poi' && pois?.pois[detail.id]) content = <LieuView key={detail.id} net={net} poi={pois.pois[detail.id]} pois={pois} evenements={evenements} parcours={parcours} now={now} pos={pos} onBack={back} onGo={goPoi} onPlace={openPlace} onEvenement={openEvenement} onParcours={openParcours} />

@@ -41,7 +41,10 @@ type Marche = { id?: string; doublon?: string; nom: string; jours: number[]; heu
 type Importe = { id: string; origine?: 'site' | 'datatourisme'; position?: string; titre?: string; nom?: string; debut?: string; fin?: string; lieu?: string; cat_label?: string; usage?: string; metres?: number; trace?: boolean; gene_label?: string; adresse?: string; source: string; lien: string; choix: '' | 'masque' | 'avant' }
 /** commune membre de l'intercommunalité (rubrique « Communes ») ; slug vide tant qu'elle n'est pas active */
 type Membre = { insee: string; nom: string; slug: string; par_agglo: boolean; comptes: number; affichages: number; encart: boolean; agenda?: EtatAgendaSite }
-type Stats = { mois: string; jours: { jour: string; affichages: number }[]; historique: { mois: string; affichages: number; clics: number }[]; formats: [string, number][]; sites: [string, number][]; appareils: [string, number][] }
+type TypeConsultation = 'lieu' | 'evenement' | 'balade' | 'itineraire' | 'recherche'
+type Stats = { mois: string; jours: { jour: string; affichages: number }[]; historique: { mois: string; affichages: number; clics: number }[]; formats: [string, number][]; sites: [string, number][]; appareils: [string, number][]
+  /** bilan d'usage : ce qu'ont ouvert les habitants sur la carte de la commune (vide si la commune n'a pas de code INSEE) */
+  consultations?: { top: Record<TypeConsultation, [string, number][]>; totaux: Record<TypeConsultation, number>; seuil_recherche: number } | Record<string, never> }
 
 const app = document.getElementById('m-app')!
 const compteEl = document.getElementById('m-compte')!
@@ -403,7 +406,7 @@ const AIDE: [string, string, [string, string][]][] = [
   ]],
   ['encart', 'Encart et site de la commune', [
     ['Installer l’encart', 'Rubrique Encart : choisissez ce qu’il montre et copiez le code dans une page de votre site. Pour un site WordPress, demandez-nous l’extension Filanea : aucun code à copier.'],
-    ['Suivre sa consultation', 'La rubrique Statistiques compte les affichages de l’encart et les clics vers la carte, sans suivre les habitants.'],
+    ['Suivre sa consultation', 'La rubrique Statistiques compte les affichages de l’encart, les clics vers la carte, les fiches ouvertes et les recherches sans résultat, sans suivre les habitants.'],
   ]],
   ['identite', 'Identité', [
     ['Logo et couleur', 'Envoyez votre logo et choisissez la couleur de la commune : ils habillent la carte et l’encart. Vous pouvez aussi écrire un message d’accueil et choisir la carte affichée par défaut.'],
@@ -1762,25 +1765,57 @@ async function vueStats(vue: HTMLElement, mois = auj().slice(0, 7)) {
   const next = (() => { const [y, m] = mois.split('-').map(Number); return iso(new Date(y, m, 1)).slice(0, 7) })()
   vue.innerHTML = `
     <div class="m-monthnav" style="margin-top:14px"><button class="m-btn small" id="b-prev">← <span class="m-sr">Mois précédent : </span>${fmtMois(prev)}</button><strong>${fmtMois(mois)}</strong>${next <= auj().slice(0, 7) ? `<button class="m-btn small" id="b-next"><span class="m-sr">Mois suivant : </span>${fmtMois(next)} →</button>` : ''}</div>
+    ${blocConsultations(s, mois)}
+    <h2>L’encart sur votre site</h2>
     <div class="m-kpis">
       <div class="m-kpi">${ic('eye')}<strong>${total}</strong><span>affichages de l'encart</span></div>
       <div class="m-kpi">${ic('click')}<strong>${h?.clics ?? 0}</strong><span>ouvertures de la carte depuis l'encart</span></div>
       <div class="m-kpi">${ic('percent')}<strong>${total ? (((h?.clics ?? 0) * 100) / total).toFixed(1).replace('.', ',') : '0'} %</strong><span>des affichages suivis d'un clic</span></div>
     </div>
     ${total ? '' : `<div style="margin-top:12px">${vide('chart', 'Pas encore d’affichage ce mois-ci : les chiffres apparaissent dès que l’encart est en place sur votre site.')}</div>`}
-    <h2>Par jour</h2>
+    <h3>Par jour</h3>
     <div class="m-bars" role="img" aria-label="Affichages par jour en ${fmtMois(mois)}, de 0 à ${max}">${s.jours.map(j => `<div class="${j.affichages ? '' : 'zero'}" style="height:${(j.affichages / max) * 100}%" title="${fmtDate(j.jour)} : ${j.affichages}"></div>`).join('')}</div>
     <div class="m-axis"><span>1er</span><span>${s.jours.length}</span></div>
-    <h2>Six derniers mois</h2>
+    <h3>Six derniers mois</h3>
     <div class="m-card m-table" tabindex="0" role="region" aria-label="Six derniers mois"><table><thead><tr><th>Mois</th><th class="n">Affichages</th><th class="n">Clics vers la carte</th></tr></thead>
       <tbody>${s.historique.slice().reverse().map(x => `<tr><td>${fmtMois(x.mois)}</td><td class="n">${x.affichages}</td><td class="n">${x.clics}</td></tr>`).join('')}</tbody></table></div>
-    ${s.formats.length ? `<h2>Où l'encart est vu</h2><div class="m-card m-table" tabindex="0" role="region" aria-label="Où l'encart est vu"><table><tbody>
+    ${s.formats.length ? `<h3>Où l'encart est vu</h3><div class="m-card m-table" tabindex="0" role="region" aria-label="Où l'encart est vu"><table><tbody>
       ${s.sites.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${v}</td></tr>`).join('')}
       <tr><th colspan="2">Formats</th></tr>${s.formats.map(([k, v]) => `<tr><td>${esc({ complet: 'Complet', compact: 'Compact', venir: 'Comment venir', agenda: 'Agenda', grille: 'Agenda en grille' }[k] ?? k)}</td><td class="n">${v}</td></tr>`).join('')}
       <tr><th colspan="2">Appareils</th></tr>${s.appareils.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${v}</td></tr>`).join('')}</tbody></table></div>` : ''}
     <p class="m-small m-muted">Ce sont des affichages, pas des personnes : le service ne collecte ni adresse IP ni cookie. Les robots sont exclus.</p>`
   $('#b-prev', vue).onclick = () => vueStats(vue, prev)
   const n = $('#b-next', vue); if (n) n.onclick = () => vueStats(vue, next)
+}
+
+/** Bilan d'usage : fiches ouvertes, « Comment y aller », recherches sans résultat, sur la carte ouverte sur la commune. */
+function blocConsultations(s: Stats, mois: string): string {
+  const c = s.consultations
+  if (!c || !('top' in c)) return ''
+  const t = c.totaux
+  const ouvertures = t.lieu + t.evenement + t.balade
+  const table = (titre: string, lignes: [string, number][], unite: string, videTxt: string) => `
+    <h3>${titre}</h3>
+    ${lignes.length ? `<div class="m-card m-table" tabindex="0" role="region" aria-label="${esc(titre)}"><table><thead><tr><th>${titre.startsWith('Recherches') ? 'Recherche' : 'Nom'}</th><th class="n">${unite}</th></tr></thead>
+      <tbody>${lignes.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${v}</td></tr>`).join('')}</tbody></table></div>` : `<p class="m-muted m-small">${videTxt}</p>`}`
+  return `
+    <h2>Ce que consultent les habitants</h2>
+    <p class="m-intro">Sur la carte ouverte sur ${esc(ctx.nom)} (lien de votre site, encart, application installée), en ${fmtMois(mois)}.</p>
+    <div class="m-kpis">
+      <div class="m-kpi">${ic('pin')}<strong>${t.lieu}</strong><span>${t.lieu > 1 ? 'fiches de lieux ouvertes' : 'fiche de lieu ouverte'}</span></div>
+      <div class="m-kpi">${ic('agenda')}<strong>${t.evenement}</strong><span>${t.evenement > 1 ? 'événements consultés' : 'événement consulté'}</span></div>
+      <div class="m-kpi">${ic('trace')}<strong>${t.balade}</strong><span>${t.balade > 1 ? 'balades consultées' : 'balade consultée'}</span></div>
+      <div class="m-kpi">${ic('bus')}<strong>${t.itineraire}</strong><span>« Comment y aller » ${t.itineraire > 1 ? 'demandés' : 'demandé'}</span></div>
+    </div>
+    ${ouvertures || t.itineraire || t.recherche ? `
+      ${table('Lieux les plus consultés', c.top.lieu, 'Ouvertures', 'Aucune fiche de lieu ouverte ce mois-ci.')}
+      ${table('Événements les plus consultés', c.top.evenement, 'Ouvertures', 'Aucun événement consulté ce mois-ci.')}
+      ${c.top.balade.length ? table('Balades les plus consultées', c.top.balade, 'Ouvertures', '') : ''}
+      ${table('Destinations de « Comment y aller »', c.top.itineraire, 'Demandes', 'Aucun itinéraire demandé depuis une fiche ce mois-ci.')}
+      ${table('Recherches sans résultat', c.top.recherche, 'Fois', t.recherche ? `Aucune recherche sans résultat faite au moins ${c.seuil_recherche} fois.` : 'Aucune recherche sans résultat ce mois-ci.')}
+      <p class="m-small m-muted">Une recherche sans résultat revient souvent ? C’est peut-être un lieu à ajouter dans l’onglet Lieux, ou un nom que les habitants emploient autrement.</p>`
+    : `<div style="margin-top:12px">${vide('chart', 'Pas encore de consultation comptée ce mois-ci.')}</div>`}
+    <p class="m-small m-muted">Des ouvertures, pas des personnes : l’application n’envoie aucun identifiant, rien n’est enregistré sur le téléphone des habitants, et chaque élément n’est compté qu’une fois par visite. Les recherches sont réduites à des mots (sans chiffres) et ne s’affichent qu’à partir de ${c.seuil_recherche} fois.</p>`
 }
 
 // ------------------------------------------------------------------ code de l'encart

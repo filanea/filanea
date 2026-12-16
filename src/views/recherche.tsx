@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { distance, type Evenement, type Network, type Parcours, type Pois } from '../net'
 import { normalize, searchAddress, searchEvenements, searchLocal, searchParcours, searchPois, type Suggestion } from '../search'
 import { Icon, Pill } from '../ui'
+import { compter } from '../mesure'
 import { PoiBadge } from '../poiIcons'
 import { quand } from './evenements'
 import { resume } from './parcours'
@@ -101,6 +102,14 @@ export function Recherche({ net, pois, evenements, parcours, today, near, q, set
   } : null
   const tous = adr ? [...groupes, adr] : groupes
   const n = tous.reduce((s, g) => s + g.items.length, 0)
+
+  // recherche restée sans résultat 2 s (pas une frappe en cours) : comptée pour le bilan de la mairie, réduite à des mots par le serveur
+  const vide = !n && !attente && nq.length >= 3
+  useEffect(() => {
+    if (!vide) return
+    const t = setTimeout(() => compter({ type: 'recherche', cle: q.trim() }), 2000)
+    return () => clearTimeout(t)
+  }, [vide, q])
 
   const etat = n ? `${n} résultat${n > 1 ? 's' : ''}${attente ? ', recherche des adresses…' : ''}` : nq.length < 2 ? '' : attente ? 'Recherche…' : 'Aucun résultat'
 
