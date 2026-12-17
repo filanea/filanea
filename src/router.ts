@@ -282,6 +282,11 @@ function finalize(legs: Leg[]): Journey {
 /** Marche maximale en dernier recours, quand aucun arrêt desservi n'est à moins de 1,2 km du départ ou de
  * l'arrivée : adresse hors du territoire, dans une ville dont les bus urbains ne sont pas dans les données. */
 export const REACH_M = 3000
+/** Au plus 2 correspondances : une option qui en demande davantage n'est montrée que faute de mieux. */
+const MAX_CORRESP = 2
+function auPlusDeux(js: Journey[]): Journey[] {
+  return js.some(j => j.transfers <= MAX_CORRESP) ? js.filter(j => j.transfers <= MAX_CORRESP) : js
+}
 const LONGUE_MARCHE = "Aucun arrêt desservi à moins de 1,2 km : cette option commence ou finit par une longue marche. Les bus et métros des villes hors du territoire ne sont pas couverts."
 
 /** Plusieurs options : on relance le scan juste après le premier embarquement de l'option précédente. */
@@ -362,7 +367,7 @@ function planWalk(net: Network, origin: Point, dest: Point, date: string, t0: nu
   // (on tolère un retard égal à la durée de la marche, au moins 15 min : attendre assis vaut mieux que marcher)
   const useful = (j: Journey) => !directWalk || (j.walkMeters < directWalk.walkMeters &&
     j.arr <= directWalk.arr + Math.max(15 * 60, directWalk.arr - directWalk.dep))
-  const kept = journeys.filter(j => useful(j) && !journeys.some(o => o !== j && (dominates(o, j) || walkier(o, j))))
+  const kept = auPlusDeux(journeys.filter(j => useful(j) && !journeys.some(o => o !== j && (dominates(o, j) || walkier(o, j)))))
   return { journeys: kept.sort((a, b) => a.arr - b.arr || b.dep - a.dep).slice(0, 6), directWalk, notes }
 }
 
@@ -406,7 +411,7 @@ export function planArriveBy(net: Network, origin: Point, dest: Point, date: str
       const PER_TRANSFER = 20 * 60
       // à arrivée garantie, on préfère partir tard et avec peu de correspondances
       // une option qui part avant la marche directe (elle aussi à l'heure) ne sert à rien
-      const kept = found.filter(j => !(walk && walk.dep >= j.dep))
+      const kept = auPlusDeux(found).filter(j => !(walk && walk.dep >= j.dep))
         .filter((j, _, all) => !all.some(o => o !== j && o.dep >= j.dep && o.transfers <= j.transfers && (o.dep > j.dep || o.transfers < j.transfers)))
         .sort((a, b) => (b.dep - PER_TRANSFER * b.transfers) - (a.dep - PER_TRANSFER * a.transfers))
         .slice(0, 4)
