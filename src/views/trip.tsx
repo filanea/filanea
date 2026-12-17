@@ -182,6 +182,9 @@ export function TripView({ net, now, pos, state, setState, fares, saved = [], on
   }
 
   const whenValue = state.when ? `${state.when.date}T${fmtHM(state.when.sec)}` : ''
+  // options proposées selon ce que le réseau contient vraiment
+  const a = (k: Kind) => net.routes.some(r => r.kind === k)
+  const aTad = a('tad'), aTrain = a('train'), aScolaire = a('scolaire')
   return (
     <div class="sheet-body">
       <h2 class="sr-only">Itinéraire</h2>
@@ -223,14 +226,14 @@ export function TripView({ net, now, pos, state, setState, fares, saved = [], on
               }} />
           )}
         </div>
-        <details class="options">
-          <summary>Options <small>({[state.tad && net.routes.some(r => r.kind === 'tad') && 'TAD', state.train && 'trains', state.scolaire && net.routes.some(r => r.kind === 'scolaire') && 'scolaires'].filter(Boolean).join(', ') || 'aucune'})</small></summary>
+        {(aTad || aTrain || aScolaire) && <details class="options">
+          <summary>Options <small>({[state.tad && aTad && 'TAD', state.train && aTrain && 'trains', state.scolaire && aScolaire && 'scolaires'].filter(Boolean).join(', ') || 'aucune'})</small></summary>
         <div class="toggles">
-          {net.routes.some(r => r.kind === 'tad') && <label class="toggle"><input type="checkbox" checked={state.tad} onChange={e => setState(s => ({ ...s, tad: (e.target as HTMLInputElement).checked }))} /> Transport à la demande</label>}
-          <label class="toggle"><input type="checkbox" checked={state.train} onChange={e => setState(s => ({ ...s, train: (e.target as HTMLInputElement).checked }))} /> Trains</label>
-          {net.routes.some(r => r.kind === 'scolaire') && <label class="toggle"><input type="checkbox" checked={state.scolaire} onChange={e => setState(s => ({ ...s, scolaire: (e.target as HTMLInputElement).checked }))} /> Lignes scolaires <small>(jours d'école)</small></label>}
+          {aTad && <label class="toggle"><input type="checkbox" checked={state.tad} onChange={e => setState(s => ({ ...s, tad: (e.target as HTMLInputElement).checked }))} /> Transport à la demande</label>}
+          {aTrain && <label class="toggle"><input type="checkbox" checked={state.train} onChange={e => setState(s => ({ ...s, train: (e.target as HTMLInputElement).checked }))} /> Trains</label>}
+          {aScolaire && <label class="toggle"><input type="checkbox" checked={state.scolaire} onChange={e => setState(s => ({ ...s, scolaire: (e.target as HTMLInputElement).checked }))} /> Lignes scolaires <small>(jours d'école)</small></label>}
         </div>
-        </details>
+        </details>}
       </div>
 
       {!state.to && <Empty icon="route" title="Où voulez-vous aller ?">Saisissez une adresse, un arrêt ou un lieu. Le calcul combine {[...new Set(net.routes.map(r => KIND_PHRASE[r.kind]))].join(', ').replace(/, ([^,]*)$/, ' et $1')}.</Empty>}
