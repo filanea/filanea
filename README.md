@@ -4,7 +4,7 @@
 
 # Filanea
 
-La carte d'une commune, reliée à tous ses transports.
+La carte d'une commune, tenue par sa mairie, et comment y aller.
 
 <img src=".github/images/apercu.png" alt="Quatre écrans de Filanea sur téléphone : prochains départs autour de soi sur la carte, fiche d'une ligne avec ses horaires, recherche d'itinéraire porte à porte, encart des prochains départs pour le site d'une mairie" width="100%">
 
