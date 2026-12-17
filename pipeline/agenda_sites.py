@@ -66,7 +66,7 @@ MOTS_CATEGORIES = [
     (r"march[ée]|brocante|vide[- ]grenier|bourse aux|braderie", "marche", "Marché et brocante"),
     (r"\bsport|course|tournoi|match|trail|marathon|judo|football|tennis|p[ée]tanque|cyclo", "sport", "Sport"),
     (r"randonn[ée]e|balade|nature|jardin|botani|sortie nature", "nature", "Nature et balade"),
-    (r"concert|spectacle|th[ée][aâ]tre|cin[ée]|exposition|conf[ée]rence|festival|lecture|danse|musique|culture|m[ée]diath[èe]que|biblioth[èe]que|conte", "culture", "Culture et spectacle"),
+    (r"concert|spectacle|th[ée][aâ]tre|cin[ée]|exposition|conf[ée]rence|festival|lecture|danse|musique|\bcultur|\batelier|m[ée]diath[èe]que|biblioth[èe]que|conte", "culture", "Culture et spectacle"),
     (r"f[êe]te|no[ëe]l|\bbal\b|carnaval|animation|repas|soir[ée]e|loto|kermesse|t[ée]l[ée]thon", "fete", "Fête et animation"),
 ]
 ENFANTS = re.compile(r"\b(enfants?|jeune public|famille|bébés?|tout-petits|parent-enfant|kids?)\b", re.I)

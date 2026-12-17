@@ -162,10 +162,16 @@ def categorie(classes, titre):
     noms = {c.rsplit("#", 1)[-1].rsplit("/", 1)[-1] for c in classes.split("|")}
     if ENFANTS.search(titre):
         return "enfants", "Enfants et familles"
-    for ens, cat, label in CATEGORIES:
-        if noms & ens:
-            return cat, label
-    return "autre", "Autre"
+    cat, label = next(((c, l) for ens, c, l in CATEGORIES if noms & ens), ("autre", "Autre"))
+    # « Sport » démenti par le titre (« Les échappées culturelles » publiées en SportsEvent), ou pas de classe
+    # reconnue : le titre l'emporte s'il désigne une autre catégorie. Les autres classes restent (une « Visite
+    # thématique : l'art de cultiver son jardin » est bien culturelle).
+    if cat in ("sport", "autre"):
+        mot, mot_label = agenda_sites.categorie(titre, "")
+        sport = next(m for m, c, _ in agenda_sites.MOTS_CATEGORIES if c == "sport")
+        if mot not in ("autre", cat) and not re.search(sport, titre, re.I):
+            return mot, mot_label
+    return cat, label
 
 
 def main():
