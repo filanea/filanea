@@ -94,17 +94,22 @@ def simplify(points, tol_m=8.0):
         i, j = stack.pop()
         (x1, y1), (x2, y2) = xy[i], xy[j]
         dx, dy = x2 - x1, y2 - y1
-        L = math.hypot(dx, dy) or 1e-9
+        L = math.hypot(dx, dy)
         best, idx = 0.0, -1
         for k in range(i + 1, j):
             x0, y0 = xy[k]
-            d = abs(dy * x0 - dx * y0 + x2 * y1 - y2 * x1) / L
+            # boucle (extrémités confondues) : distance au point de départ, sinon la boucle disparaît
+            d = abs(dy * x0 - dx * y0 + x2 * y1 - y2 * x1) / L if L > 1e-6 else math.hypot(x0 - x1, y0 - y1)
             if d > best:
                 best, idx = d, k
         if best > tol_m and idx > 0:
             keep[idx] = True
             stack += [(i, idx), (idx, j)]
     return [p for p, k in zip(points, keep) if k]
+
+# tracés recalés sur la chaussée : tolérance de simplification. Au-delà de ~1 m, l'anneau d'un petit rond-point
+# (rayon 15 m : un sommet est à 3,5 m de la corde) disparaît et le tracé traverse l'îlot.
+TOL_CHAUSSEE = 1.0
 
 # ---------------------------------------------------------------- lecture GTFS
 
@@ -459,7 +464,7 @@ def match_to_roads(feats, osrm_url, kinds, cache_path, step_m=35.0, chunk=200, r
             if drop_spurs:
                 new = drop_short_spurs(new, f.get("_stops", ()))
             st["dev"] += deviations(resample(orig, 30.0), new)
-            f["geometry"]["coordinates"] = simplify([(round(x, 5), round(y, 5)) for x, y in new], 3.5)
+            f["geometry"]["coordinates"] = simplify([(round(x, 5), round(y, 5)) for x, y in new], TOL_CHAUSSEE)
             f["properties"]["matched"] = 1
         done += 1
         if done % 25 == 0:
@@ -636,7 +641,7 @@ def check_against_stops(feats, osrm_url, kinds, cache_path, max_off=120, ratio=1
         if fixed or spurs:
             report["fixed_features"] += 1
             report["fixed_portions"] += fixed
-            f["geometry"]["coordinates"] = simplify([(round(x, 5), round(y, 5)) for x, y in new], 3.5)
+            f["geometry"]["coordinates"] = simplify([(round(x, 5), round(y, 5)) for x, y in new], TOL_CHAUSSEE)
     json.dump(cache, open(cache_path, "w"))
     log(f"contrôle des tracés : {report['checked']} tracés, {report['fixed_portions']} portions refaites sur {report['fixed_features']} tracés, "
         f"{report.get('spurs_removed', 0)} éperons supprimés")
@@ -873,19 +878,20 @@ def apply_corrections(feats, corrections, key_of, near_m=60.0):
 
 # ---------------------------------------------------------------- tracé d'affichage : un seul trait par rue
 
-def display_lines(feats, tol_m=25.0, same_m=6.0, min_cos=0.85, step_m=8.0, min_run_m=15.0):
+def display_lines(feats, tol_m=15.0, same_m=6.0, min_cos=0.85, step_m=8.0, min_piece_m=40.0, join_m=2.0, max_join_m=60.0):
     """
     Tracé dessiné sur la carte : pour chaque ligne, chaque rue n'est tracée qu'une fois, quel que soit le
     nombre de sens et de variantes qui l'empruntent. Un point d'un tracé est « déjà dessiné » s'il est à moins
     de same_m d'un trait retenu, ou à moins de tol_m d'un trait retenu ALLANT DANS LA MÊME DIRECTION (dans un
     sens ou dans l'autre, |cos| ≥ min_cos) : deux chaussées d'une même route fusionnent, mais pas les côtés
-    d'un rond-point, une bretelle ou une rue voisine perpendiculaire. Tracés pris du plus long au plus court ;
-    d'un tracé, on garde les portions non dessinées (plus longues que min_run_m), raccordées à leurs voisins.
+    d'un rond-point, une bretelle ou une rue voisine perpendiculaire. tol_m reste sous le diamètre d'un petit
+    rond-point (~25 m), dont les côtés opposés vont eux aussi « dans la même direction ». Tracés pris du plus long au plus court.
+    Pour un dessin sans coupure ni bout errant :
+    - chaque portion nouvelle suit son propre chemin jusqu'à rejoindre le trait déjà dessiné (à join_m près,
+      au plus max_join_m plus loin), puis s'y accroche exactement : ni saut, ni raccourci à travers un îlot ;
+    - une portion de moins de min_piece_m est abandonnée (petit écart d'une variante, déjà lisible).
     lines.geojson reste inchangé : il sert aux info-bulles et au découpage des itinéraires.
     """
-    def xy(lon, lat, lat0):
-        return (lon * 111320 * math.cos(math.radians(lat0)), lat * 110540)
-
     def length(c):
         return sum(haversine(a[1], a[0], b[1], b[0]) for a, b in zip(c, c[1:]))
 
@@ -896,45 +902,56 @@ def display_lines(feats, tol_m=25.0, same_m=6.0, min_cos=0.85, step_m=8.0, min_r
     cell = 40.0
     for route, fs in by_route.items():
         lat0 = fs[0]["geometry"]["coordinates"][0][1]
+        kx = 111320 * math.cos(math.radians(lat0))
+        xy = lambda p: (p[0] * kx, p[1] * 110540)
+        ll = lambda x, y: (round(x / kx, 6), round(y / 110540, 6))
         segs, grid = [], defaultdict(list)
 
         def add(coords):
-            c = [xy(x, y, lat0) for x, y in coords]
+            c = [xy(p) for p in coords]
             for (x1, y1), (x2, y2) in zip(c, c[1:]):
                 L = math.hypot(x2 - x1, y2 - y1)
                 if L < 1e-6:
                     continue
                 k = len(segs)
-                segs.append((x1, y1, x2, y2, (x2 - x1) / L, (y2 - y1) / L))
+                segs.append((x1, y1, x2, y2, (x2 - x1) / L, (y2 - y1) / L, L))
                 for gx in range(int(min(x1, x2) // cell) - 1, int(max(x1, x2) // cell) + 2):
                     for gy in range(int(min(y1, y2) // cell) - 1, int(max(y1, y2) // cell) + 2):
                         grid[(gx, gy)].append(k)
 
-        def covered(px, py, ux, uy):
+        def nearest(px, py, ux=None, uy=None):
+            """(distance, point projeté) sur le trait dessiné le plus proche ; avec une direction, le trait
+            doit être à moins de same_m, ou à moins de tol_m et de même direction (sinon None)."""
+            best = None
             for k in grid.get((int(px // cell), int(py // cell)), ()):
-                ax, ay, bx, by, vx, vy = segs[k]
-                L = math.hypot(bx - ax, by - ay)
+                ax, ay, bx, by, vx, vy, L = segs[k]
                 t = max(0.0, min(L, (px - ax) * vx + (py - ay) * vy))
-                d = math.hypot(px - ax - t * vx, py - ay - t * vy)
-                if d <= same_m or (d <= tol_m and abs(ux * vx + uy * vy) >= min_cos):
-                    return True
-            return False
+                qx, qy = ax + t * vx, ay + t * vy
+                d = math.hypot(px - qx, py - qy)
+                if ux is not None and not (d <= same_m or (d <= tol_m and abs(ux * vx + uy * vy) >= min_cos)):
+                    continue
+                if best is None or d < best[0]:
+                    best = (d, (qx, qy))
+            return best
 
         props = fs[0]["properties"]
-        for f in sorted(fs, key=lambda f: -length(f["geometry"]["coordinates"])):
-            coords = f["geometry"]["coordinates"]
-            # polyligne densifiée, chaque point avec la direction de son segment
+        for coords in sorted((f["geometry"]["coordinates"] for f in fs), key=lambda c: -length(c)):
+            # polyligne densifiée (en mètres), chaque point avec la direction de son segment
             dense, dirs = [], []
             for a, b in zip(coords, coords[1:]):
-                n = max(1, int(haversine(a[1], a[0], b[1], b[0]) // step_m))
-                (ax, ay), (bx, by) = xy(a[0], a[1], lat0), xy(b[0], b[1], lat0)
-                L = math.hypot(bx - ax, by - ay) or 1e-9
+                (ax, ay), (bx, by) = xy(a), xy(b)
+                L = math.hypot(bx - ax, by - ay)
+                if L < 1e-6:
+                    continue
+                n = max(1, int(L // step_m))
                 for j in range(n):
-                    dense.append((a[0] + (b[0] - a[0]) * j / n, a[1] + (b[1] - a[1]) * j / n))
+                    dense.append((ax + (bx - ax) * j / n, ay + (by - ay) * j / n))
                     dirs.append(((bx - ax) / L, (by - ay) / L))
-            dense.append(tuple(coords[-1]))
-            dirs.append(dirs[-1] if dirs else (1.0, 0.0))
-            flags = [covered(*xy(x, y, lat0), *u) for (x, y), u in zip(dense, dirs)]
+            if not dense:
+                continue
+            dense.append(xy(coords[-1]))
+            dirs.append(dirs[-1])
+            flags = [nearest(px, py, ux, uy) is not None for (px, py), (ux, uy) in zip(dense, dirs)]
             pieces, i = [], 0
             while i < len(dense):
                 if flags[i]:
@@ -943,14 +960,37 @@ def display_lines(feats, tol_m=25.0, same_m=6.0, min_cos=0.85, step_m=8.0, min_r
                 j = i
                 while j + 1 < len(dense) and not flags[j + 1]:
                     j += 1
-                piece = dense[max(0, i - 1): j + 2]  # raccord avec la portion déjà tracée
-                if len(piece) >= 2 and length(piece) >= min_run_m:
-                    pieces.append(simplify([(round(x, 5), round(y, 5)) for x, y in piece], 1.5))
+                run = dense[i: j + 1]
+                # accroche : la portion suit son propre chemin jusqu'au point où elle rejoint vraiment le trait
+                # déjà dessiné (≤ join_m), puis s'y colle par projection. Jamais de raccord au trait « le plus
+                # proche » : dans un petit rond-point, ce serait l'autre côté de l'îlot.
+                for k, step in ((i - 1, -1), (j + 1, 1)):
+                    if not 0 <= k < len(dense):
+                        continue
+                    ext, walked = [], 0.0
+                    while 0 <= k < len(dense):
+                        near = nearest(*dense[k])
+                        if near and near[0] <= join_m:
+                            ext.append(near[1])
+                            break
+                        if walked > max_join_m:  # rejoint seulement en parallèle : projection sur le trait de même direction
+                            near = nearest(*dense[k], *dirs[k])
+                            if near:
+                                ext.append(near[1])
+                            break
+                        ext.append(dense[k])
+                        if 0 <= k + step < len(dense):
+                            walked += math.hypot(dense[k + step][0] - dense[k][0], dense[k + step][1] - dense[k][1])
+                        k += step
+                    run = (ext[::-1] + run) if step < 0 else (run + ext)
+                L = sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(run, run[1:]))
+                if len(run) >= 2 and L >= min_piece_m:
+                    pieces.append(simplify([ll(x, y) for x, y in run], 1.5))  # extrémités (accroches) conservées
                 i = j + 1
             for p in pieces:  # ajoutées après coup : un tracé ne se couvre pas lui-même en cours de route
                 add(p)
                 out.append({"type": "Feature", "properties": {"route": route, "color": props.get("color"), "kind": props.get("kind")},
-                            "geometry": {"type": "LineString", "coordinates": p}})
+                            "geometry": {"type": "LineString", "coordinates": [list(x) for x in p]}})
     return out
 
 
