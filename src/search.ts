@@ -30,15 +30,21 @@ export function searchLocal(net: Network, q: string, near?: { lat: number; lon: 
   const words = all.some(w => !STOP.has(w)) ? all.filter(w => !STOP.has(w)) : all
   const out: (Suggestion & { score: number })[] = []
   for (const p of net.places) {
-    const n = normalize(p.name)
-    if (!words.every(w => n.includes(w))) continue
+    // un pôle regroupe des arrêts de noms différents (« Gare Routière » et « Gare Routière Faya ») :
+    // on cherche aussi dans leurs noms, et on affiche celui qui correspond
+    let label = p.name, n = normalize(p.name)
+    if (!words.every(w => n.includes(w))) {
+      const autre = p.stops.map(i => net.stops[i].name).find(nom => words.every(w => normalize(nom).includes(w)))
+      if (!autre) continue
+      label = autre; n = normalize(autre)
+    }
     const d = near ? distance(near.lat, near.lon, p.lat, p.lon) : 0
     // l'éloignement compte, mais plafonné : une grande gare lointaine (« Lyon ») reste proposée ;
     // à nom égal, le pôle le plus desservi passe devant (« Genève » : Cornavin avant l'aéroport)
     const score = (n.startsWith(nq) ? 0 : 1) + Math.min(d / 20000, 1) + (p.routes.length ? 0 : 2) - Math.min(p.routes.length, 30) / 60 - (/\bgare\b/.test(n) ? 0.3 : 0)
     const lines = [...new Set(distinctRoutes(net, p.routes).map(r => net.routes[r].short))].slice(0, 5).join(' · ')
     const rail = p.feeds.length > 0 && p.feeds.every(f => f.startsWith('train'))
-    out.push({ kind: 'place', label: p.name, detail: `${p.feeds.some(f => f.startsWith('train')) ? 'Gare' : 'Arrêt'} · ${lines}${d > 15000 ? ` · ${Math.round(d / 1000)} km` : ''}`, lat: p.lat, lon: p.lon, id: p.i, score, rail })
+    out.push({ kind: 'place', label, detail: `${p.feeds.some(f => f.startsWith('train')) ? 'Gare' : 'Arrêt'} · ${lines}${d > 15000 ? ` · ${Math.round(d / 1000)} km` : ''}`, lat: p.lat, lon: p.lon, id: p.i, score, rail })
   }
   for (const st of net.stations) {
     const n = normalize(`gare ${st.name}`)
