@@ -56,7 +56,7 @@ export function PlaceInput({ net, label, value, placeholder, onPick, near, autoF
   useEffect(() => {
     if (!open) return
     // arrêts et gares d'abord, puis lieux utiles (mairie, école…), puis adresses
-    const local = [...searchLocal(net, q, near).filter(s => s.kind === 'place' || s.kind === 'station').slice(0, 3), ...searchPois(pois, q, near)]
+    const local = [...searchLocal(net, q, near, 40).filter(s => s.kind === 'place' || s.kind === 'station').slice(0, 3), ...searchPois(pois, q, near)]
     setSugg(local)
     // une requête par champ, annulée si l'usager continue de taper ; une annulation ne vide pas la liste
     const ctrl = new AbortController()
