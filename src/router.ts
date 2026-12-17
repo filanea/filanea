@@ -279,6 +279,11 @@ function finalize(legs: Leg[]): Journey {
   }
 }
 
+/** Marche maximale en dernier recours, quand aucun arrêt desservi n'est à moins de 1,2 km du départ ou de
+ * l'arrivée : adresse hors du territoire, dans une ville dont les bus urbains ne sont pas dans les données. */
+export const REACH_M = 3000
+const LONGUE_MARCHE = "Aucun arrêt desservi à moins de 1,2 km : cette option commence ou finit par une longue marche. Les bus et métros des villes hors du territoire ne sont pas couverts."
+
 /** Plusieurs options : on relance le scan juste après le premier embarquement de l'option précédente. */
 export function plan(net: Network, origin: Point, dest: Point, date: string, t0: number, opt: RouterOptions): PlanResult {
   if (opt.maxWalk != null) return planWalk(net, origin, dest, date, t0, opt, opt.maxWalk)
@@ -287,6 +292,10 @@ export function plan(net: Network, origin: Point, dest: Point, date: string, t0:
   const SHORT = 500, LONG = 1200, GAIN = 15 * 60
   const a = planWalk(net, origin, dest, date, t0, opt, SHORT)
   const b = planWalk(net, origin, dest, date, t0, opt, LONG)
+  if (!b.journeys.length && !b.directWalk) {
+    const c = planWalk(net, origin, dest, date, t0, opt, REACH_M)
+    if (c.journeys.length) return { ...c, notes: [...c.notes, LONGUE_MARCHE] }
+  }
   const keys = new Set(a.journeys.map(j => j.key))
   const extra = b.journeys.filter(j => !keys.has(j.key) && a.journeys.every(o => o.arr > j.arr + GAIN))
   return {
@@ -405,6 +414,10 @@ export function planArriveBy(net: Network, origin: Point, dest: Point, date: str
     }
     // la marche suffit : chercher des bus encore plus tôt ne donnerait que des options inutiles (bus de nuit…)
     if (aPied) break
+  }
+  if (!walk && opt.maxWalk == null) {
+    const r = planArriveBy(net, origin, dest, date, deadline, { ...opt, maxWalk: REACH_M })
+    if (r.journeys.length) return { ...r, notes: [LONGUE_MARCHE] }
   }
   return { journeys: [], directWalk: walk, notes: walk ? [] : ["Aucun trajet n'arrive à l'heure demandée ce jour-là."] }
 }

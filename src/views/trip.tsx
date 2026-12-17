@@ -61,7 +61,7 @@ export function PlaceInput({ net, label, value, placeholder, onPick, near, autoF
     // une requête par champ, annulée si l'usager continue de taper ; une annulation ne vide pas la liste
     const ctrl = new AbortController()
     const t = setTimeout(async () => {
-      const addr = await searchAddress(q, near, ctrl.signal, net.tenant.bbox)
+      const addr = await searchAddress(q, near, ctrl.signal, net)
       if (addr && !ctrl.signal.aborted) setSugg([...local, ...addr.slice(0, 4)])
     }, 250)
     return () => { clearTimeout(t); ctrl.abort() }

@@ -1,6 +1,7 @@
 // Recherche : arrêts, lignes et lieux utiles (OpenStreetMap) en local, adresses via la Base Adresse Nationale (BAN).
 import { COMMUNE } from './tenant'
 import { Network, Pois, distance, distinctRoutes, stationLabel, type Evenement, type Parcours } from './net'
+import { REACH_M } from './router'
 
 export interface Suggestion {
   kind: 'place' | 'route' | 'address' | 'station' | 'poi'
@@ -111,11 +112,16 @@ export function searchParcours(ps: Parcours[], q: string, limit = 3): (Parcours 
     .sort((a, b) => a.score - b.score).slice(0, limit)
 }
 
-const ADDRESS_RADIUS_M = 60_000
+/** Adresse atteignable : dans le cadre du territoire (marge d'environ 5 km), ou à distance de marche
+ * d'un arrêt desservi (cars et trains vont au-delà du territoire : grande ville, gare). */
+function atteignable(net: Network, lat: number, lon: number): boolean {
+  const b = net.tenant.bbox
+  if (b?.length === 4 && lon >= b[0] - 0.07 && lat >= b[1] - 0.05 && lon <= b[2] + 0.07 && lat <= b[3] + 0.05) return true
+  return net.stops.some(s => net.tripsAt[s.i].length > 0 && Math.abs(s.lat - lat) < 0.03 && distance(lat, lon, s.lat, s.lon) <= REACH_M)
+}
 
-/** Recherche d'adresses (BAN). Renvoie null si la requête a été annulée (frappe suivante).
- * `bbox` [ouest, sud, est, nord] : cadre du territoire, au-delà duquel une adresse n'est pas proposée (marge d'environ 5 km). */
-export async function searchAddress(q: string, near: { lat: number; lon: number }, signal?: AbortSignal, bbox?: number[]): Promise<Suggestion[] | null> {
+/** Recherche d'adresses (BAN). Renvoie null si la requête a été annulée (frappe suivante). */
+export async function searchAddress(q: string, near: { lat: number; lon: number }, signal: AbortSignal | undefined, net: Network): Promise<Suggestion[] | null> {
   if (q.trim().length < 3) return []
   const base = `https://data.geopf.fr/geocodage/search?q=${encodeURIComponent(q)}&autocomplete=1`
   const lire = async (url: string): Promise<any[]> => {
@@ -131,11 +137,7 @@ export async function searchAddress(q: string, near: { lat: number; lon: number 
     ])
     const vus = new Set<string>()
     return [...ici, ...autour]
-      .filter((f: any) => {
-        const [lon, lat] = f.geometry.coordinates
-        return bbox?.length === 4 ? lon >= bbox[0] - 0.07 && lat >= bbox[1] - 0.05 && lon <= bbox[2] + 0.07 && lat <= bbox[3] + 0.05
-          : distance(near.lat, near.lon, lat, lon) <= ADDRESS_RADIUS_M
-      })
+      .filter((f: any) => atteignable(net, f.geometry.coordinates[1], f.geometry.coordinates[0]))
       .filter((f: any) => (vus.has(f.properties.id) ? false : (vus.add(f.properties.id), true)))
       .slice(0, 5).map((f: any) => ({
         kind: 'address' as const,
