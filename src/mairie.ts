@@ -441,7 +441,17 @@ async function vueAide(vue: HTMLElement) {
     </section>
     <p class="m-small m-muted">Une question sans réponse ? Écrivez à <a href="mailto:${esc(BRAND.contact)}?subject=${encodeURIComponent('Espace mairie : question')}">${esc(BRAND.contact)}</a>.</p>
   </div>`
-  $$<HTMLButtonElement>('[data-aller]', vue).forEach(b => (b.onclick = () => { onglet = b.dataset.aller as typeof onglet; rendre(); $<HTMLButtonElement>(`#tab-${onglet}`).focus() }))
+  $$<HTMLButtonElement>('[data-aller]', vue).forEach(b => (b.onclick = async () => {
+    const k = b.dataset.aller!, aFaire = !etapes().find(x => x.k === k)?.fait
+    onglet = k as typeof onglet; rendre(); $<HTMLButtonElement>(`#tab-${onglet}`).focus()
+    // « Rédiger un message », « Publier un premier événement » : le formulaire s'ouvre aussitôt, la rubrique une fois chargée
+    if (!aFaire || (k !== 'messages' && k !== 'evenements')) return
+    for (let i = 0; i < 30; i++) {
+      const nouveau = document.querySelector<HTMLButtonElement>('#m-vue [data-nouveau]')
+      if (nouveau) return nouveau.click()
+      await new Promise(r => setTimeout(r, 100))
+    }
+  }))
   const non = $<HTMLInputElement>('#m-demarrer-non', vue)
   if (non) non.onchange = () => (non.checked ? localStorage.setItem(cle, 'non') : localStorage.removeItem(cle))
   // ouverte depuis le lien « Aide » d'une rubrique : ses questions, dépliées
@@ -650,6 +660,10 @@ function etatMessage(m: Message) {
 
 async function vueMessages(vue: HTMLElement, edition?: Message, ouvert = !!edition) {
   const { messages } = await api<{ messages: Message[] }>(`/communes/${commune.slug}/messages`)
+  // un message publié, terminé ou supprimé : le compteur de la rubrique suit sans redessiner la page
+  enCours = messages.filter(m => m.debut <= auj() && m.fin >= auj()).length
+  const compteur = document.querySelector<HTMLElement>('#tab-messages small')
+  if (compteur?.lastChild) { compteur.lastChild.textContent = enCours ? `${enCours} en cours` : 'aucun en cours'; compteur.classList.toggle('chaud', enCours > 0) }
   const actifs = messages.filter(m => m.fin >= auj()), passes = messages.filter(m => m.fin < auj()).slice(0, 10)
   const item = (m: Message) => {
     const [cls, lab] = etatMessage(m)
@@ -665,7 +679,7 @@ async function vueMessages(vue: HTMLElement, edition?: Message, ouvert = !!editi
       <h2 id="t-form">${edition?.id ? 'Modifier le message' : 'Nouveau message'}</h2>
       <p class="m-small m-muted">${estAgglo() ? 'Affiché dans l’encart de chacune de vos communes actives' : 'Affiché dans l\'encart de votre site'}, dans la rubrique Transports › Info trafic de la carte et sur les fiches des lignes et arrêts choisis, du premier au dernier jour inclus.</p>
       <div class="m-compose"><form id="f-msg">
-        <label class="m-field"><span>Titre <small>(90 caractères au plus)</small></span><input type="text" name="titre" maxlength="90" required placeholder="${estAgglo() ? 'Ex. : Grève sur le réseau jeudi' : 'Ex. : Arrêt Fruitière déplacé pendant les travaux'}" /></label>
+        <label class="m-field"><span>Titre <small>(90 caractères au plus)</small></span><input type="text" name="titre" maxlength="90" required placeholder="${estAgglo() ? 'Ex. : Grève sur le réseau jeudi' : 'Ex. : Arrêt de la Poste déplacé pendant les travaux'}" /></label>
         <label class="m-field"><span>Détail <small>(facultatif, 600 caractères au plus)</small></span><textarea name="texte" maxlength="600" placeholder="Ex. : l'arrêt provisoire se trouve 50 m plus loin, devant la pharmacie."></textarea></label>
         <fieldset><legend>Type</legend><div class="m-radio">
           <label><input type="radio" name="gravite" value="perturbation" checked /> Perturbation (travaux, déviation, arrêt déplacé)</label>
@@ -901,7 +915,7 @@ async function vueEvenements(vue: HTMLElement, edition?: Evenement, ouvert = !!e
           <label class="m-field"><span>Choisir un lieu de la commune <small>(facultatif)</small></span><select id="lieu-choix"><option value="">— Autre lieu : saisir le nom et l'adresse —</option>${choix.map((c, i) => `<option value="${i}">${esc(c.nom)}</option>`).join('')}</select></label>
           <label class="m-field"><span>Nom du lieu</span><input type="text" name="lieu" maxlength="90" required placeholder="Ex. : Salle René Lavergne" /></label>
           <div class="m-field m-adr"><label for="adresse">Adresse <small>(à ${esc(ctx.nom)} : choisissez une suggestion)</small></label>
-            <input type="text" id="adresse" name="adresse" maxlength="160" placeholder="Ex. : 12 rue de Genève" autocomplete="off"
+            <input type="text" id="adresse" name="adresse" maxlength="160" placeholder="Ex. : 12 rue de la Mairie" autocomplete="off"
               role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="adr-liste" aria-describedby="geo" />
             <ul id="adr-liste" class="m-sugg" role="listbox" aria-label="Adresses suggérées" hidden></ul>
             <span id="adr-nb" class="m-sr" aria-live="polite"></span></div>
@@ -1128,7 +1142,7 @@ async function formCouche(vue: HTMLElement, panneau: HTMLElement, fermer: () => 
 const blocPosition = (titre: string) => `<fieldset><legend>${titre}</legend>
           <p class="m-small m-muted" id="pos-aide">Indiquez une adresse puis « Placer sur la carte », ou cliquez directement sur la carte ; le point bleu se déplace aussi à la souris.</p>
           <div class="m-row">
-            <label class="m-field"><span>Adresse ou lieu <small>(affichée aux habitants)</small></span><input type="text" name="adresse" maxlength="160" placeholder="Ex. : rue de Genève, entre la mairie et l’école" /></label>
+            <label class="m-field"><span>Adresse ou lieu <small>(affichée aux habitants)</small></span><input type="text" name="adresse" maxlength="160" placeholder="Ex. : rue de la Mairie, entre la mairie et l’école" /></label>
             <div class="m-actions c-pos-actions"><button class="m-btn small" type="button" id="c-placer">Placer sur la carte</button></div>
           </div>
           <div id="c-carte" class="c-carte" role="application" aria-label="Carte : emplacement" aria-describedby="pos-aide"></div>
@@ -1186,8 +1200,8 @@ async function formTravaux(vue: HTMLElement, panneau: HTMLElement, fermer: () =>
           <div class="m-actions"><button class="m-btn small" type="button" id="b-t-carte" aria-describedby="t-aide">${ic('trace')}Pointer le début et la fin sur la carte</button><button class="m-btn small" type="button" id="b-t-effacer" hidden>Effacer le tronçon</button></div>
           <details><summary>Ou tracer à partir de deux adresses</summary>
             <div class="m-row">
-              <label class="m-field"><span>Début</span><input type="text" name="t_debut" maxlength="160" placeholder="Ex. : 2 rue de Genève" /></label>
-              <label class="m-field"><span>Fin</span><input type="text" name="t_fin" maxlength="160" placeholder="Ex. : 40 rue de Genève" /></label>
+              <label class="m-field"><span>Début</span><input type="text" name="t_debut" maxlength="160" placeholder="Ex. : 2 rue de la Mairie" /></label>
+              <label class="m-field"><span>Fin</span><input type="text" name="t_fin" maxlength="160" placeholder="Ex. : 40 rue de la Mairie" /></label>
             </div>
             <div class="m-actions"><button class="m-btn small" type="button" id="b-t-adresses">Tracer</button></div>
           </details>
@@ -1338,6 +1352,9 @@ async function vueLieux(vue: HTMLElement, edition?: Lieu, ouvert = !!edition, co
   fermerCarteLieu()
   const { ajouts, osm, orphelines } = await api<{ ajouts: Lieu[]; osm: Osm[]; orphelines: (Correction & { cle: string })[] }>(`/communes/${commune.slug}/lieux`)
   const catLabel = (c: string) => [...ctx.categories, ...ctx.couches].find(x => x.id === c)?.label ?? c
+  // dans l'ordre des catégories (mairie et services publics d'abord), puis par nom
+  const rang = (c: string) => { const i = ctx.categories.findIndex(x => x.id === c); return i < 0 ? ctx.categories.length : i }
+  osm.sort((a, b) => rang(a.correction?.cat ?? a.cat) - rang(b.correction?.cat ?? b.cat) || (a.correction?.nom ?? a.nom).localeCompare(b.correction?.nom ?? b.nom, 'fr'))
   const { liste, panneau } = volets(vue, ouvert, 'Lieux utiles', `<button class="m-btn primary" type="button" data-nouveau>${ic('plus')}Ajouter un lieu</button>`)
   liste.innerHTML = `
     <p class="m-intro">Les lieux utiles apparaissent sur la carte, dans sa recherche et dans l'encart « Comment venir ». Ils viennent d'OpenStreetMap et des annuaires publics (Service-Public.fr, éducation, santé), mis à jour chaque semaine ; ajoutez ici ceux qui manquent et masquez ceux qui ne doivent pas apparaître.</p>
@@ -1425,7 +1442,7 @@ async function formLieu(vue: HTMLElement, panneau: HTMLElement, fermer: () => vo
           <label class="m-field"><span>Catégorie</span><select name="cat" required>${ctx.categories.map(c => `<option value="${esc(c.id)}">${esc(c.label)}</option>`).join('')}${ctx.couches.length ? `<optgroup label="Vos couches">${ctx.couches.map(c => `<option value="${esc(c.id)}">${esc(c.label)}</option>`).join('')}</optgroup>` : ''}</select></label>
         </div>
         <div class="m-field m-adr"><label for="adresse">Adresse <small>(à ${esc(ctx.nom)} : choisissez une suggestion)</small></label>
-          <input type="text" id="adresse" name="adresse" maxlength="160" placeholder="Ex. : 12 rue de Genève" autocomplete="off"
+          <input type="text" id="adresse" name="adresse" maxlength="160" placeholder="Ex. : 12 rue de la Mairie" autocomplete="off"
             role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="adr-liste" aria-describedby="geo" />
           <ul id="adr-liste" class="m-sugg" role="listbox" aria-label="Adresses suggérées" hidden></ul>
           <span id="adr-nb" class="m-sr" aria-live="polite"></span></div>
@@ -1598,7 +1615,7 @@ async function formCorrection(vue: HTMLElement, panneau: HTMLElement, p: Osm, fe
           <p class="m-small m-muted" id="pos-aide">Faites glisser le point bleu, cliquez sur la carte ou indiquez une adresse. Le petit rond gris marque la position d’origine.</p>
           <div id="c-carte" class="c-carte" role="application" aria-label="Carte : position du lieu" aria-describedby="pos-aide"></div>
           <div class="m-row">
-            <label class="m-field"><span>Placer à une adresse <small>(facultatif)</small></span><input type="text" id="c-adr" maxlength="160" placeholder="Ex. : 12 rue de Genève" /></label>
+            <label class="m-field"><span>Placer à une adresse <small>(facultatif)</small></span><input type="text" id="c-adr" maxlength="160" placeholder="Ex. : 12 rue de la Mairie" /></label>
             <div class="m-actions c-pos-actions"><button class="m-btn small" type="button" id="c-placer">Placer à cette adresse</button><button class="m-btn small" type="button" id="c-origine">Position d’origine</button></div>
           </div>
           <p id="c-pos" class="m-geo" aria-live="polite"></p>
