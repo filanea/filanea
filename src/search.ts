@@ -44,6 +44,12 @@ export function searchLocal(net: Network, q: string, near?: { lat: number; lon: 
     const lines = distinctRoutes(net, [...new Set(st.links.flatMap(([pl]) => net.places[pl].routes))]).slice(0, 5).map(r => net.routes[r].short).join(' · ')
     out.push({ kind: 'station', label: stationLabel(st.name), detail: `Gare SNCF · correspondance ${lines}`, lat: st.lat, lon: st.lon, id: st.i, score: -0.5 })
   }
+  // une gare trouvée remplace les quais du même nom (« Gare de Saint-Étienne Bellevue » et « Saint-Étienne Bellevue »)
+  const gares = out.filter(s => s.kind === 'station')
+  for (let k = out.length - 1; k >= 0; k--) {
+    const s = out[k]
+    if (s.kind === 'place' && s.rail && gares.some(g => distance(g.lat!, g.lon!, s.lat!, s.lon!) <= 400)) out.splice(k, 1)
+  }
   // plusieurs réseaux de bus sur le territoire : le nom du réseau distingue deux lignes de même numéro
   const multi = new Set(net.routes.filter(r => r.kind !== 'train').map(r => r.agency)).size > 1
   for (const r of net.routes) {
