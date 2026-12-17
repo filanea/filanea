@@ -107,3 +107,20 @@ d'horaires précalculée et la publication d'une nouvelle version sur data.gouv.
 Le VPS le lance chaque matin sur les données en ligne (`maillage-donnees.timer`, 5 h) : une nouvelle version
 déclenche la mise à jour, une échéance sans nouvelle version envoie un e-mail.
 Après l'expiration, l'encart affiche « horaires en cours de mise à jour » au lieu de « aucun départ ».
+
+## Sonde de disponibilité
+
+`vps/sonde.sh`, lancée toutes les 5 minutes par `maillage-sonde.timer`, vérifie depuis le VPS :
+la vitrine et la carte (réponse 200 et texte « Filanea » ; sans identifiant, la carte répond par sa page d'attente),
+l'espace mairie (`/api/mairie/notif/cle`), le relais temps réel (interrogé dans son conteneur), l'état des conteneurs,
+l'échéance des certificats (alerte à moins de 14 jours) et le disque (alerte à 90 %).
+Un échec est refait 30 s plus tard avant de compter. Un e-mail à l'apparition ou au changement d'une panne,
+un à la reprise, rien entre les deux (état dans `/var/lib/maillage-sonde`). Destinataire : celui des autres alertes.
+Elle ne voit pas une panne du VPS lui-même : un service externe (UptimeRobot) surveille les deux adresses publiques.
+
+Installation ou mise à jour (après `deploy-vps.sh`, qui envoie le script) :
+`sudo cp …/deploy/vps/maillage-sonde.* /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now maillage-sonde.timer`
+(chemin complet : `/srv/sites/maillage/depot/demonstrateur/deploy/vps/`).
+Essai sans toucher l'état réel, panne simulée par une page absente :
+`sudo SONDE_ETAT=/tmp/sonde-essai SONDE_URLS='https://www.filanea.fr/sonde-essai Filanea' ./sonde.sh`
+(un e-mail de panne ; relancer avec le seul `SONDE_ETAT` envoie l'e-mail de reprise).

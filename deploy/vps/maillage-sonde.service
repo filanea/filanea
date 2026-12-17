@@ -1,0 +1,11 @@
+[Unit]
+Description=Filanea : sonde de disponibilité (sites, espace mairie, temps réel, conteneurs, certificats, disque)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+# en root (docker, /etc/msmtprc) ; pannes déjà signalées : /var/lib/maillage-sonde
+StateDirectory=maillage-sonde
+ExecStart=/srv/sites/maillage/depot/demonstrateur/deploy/vps/sonde.sh
+TimeoutStartSec=280

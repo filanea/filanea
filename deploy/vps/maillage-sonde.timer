@@ -1,0 +1,9 @@
+[Unit]
+Description=Filanea : sonde de disponibilité, toutes les 5 minutes
+
+[Timer]
+OnCalendar=*:0/5
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target
