@@ -19,7 +19,7 @@
     "test:pipeline": "python3 -I pipeline/test_agenda_sites.py && python3 -I pipeline/test_nouvelle_commune.py && python3 -I pipeline/test_lieux_publics.py && python3 -I pipeline/test_acceslibre.py",
     "commune": "python3 -I pipeline/nouvelle_commune.py",
     "agglo": "python3 -I pipeline/nouvelle_agglo.py",
-    "test:mairie": "python3 -I mairie/test_agglo.py && python3 -I mairie/test_parcours.py && python3 -I mairie/test_evenements.py && python3 -I mairie/test_imports.py && python3 -I mairie/test_lieux.py && python3 -I mairie/test_couches.py && python3 -I mairie/test_doublons.py && python3 -I mairie/test_osm.py && python3 -I mairie/test_messages.py && python3 -I mairie/test_index.py && python3 -I mairie/test_modules.py && python3 -I mairie/test_notif.py && python3 -I mairie/test_mesure.py",
+    "test:mairie": "python3 -I mairie/test_agglo.py && python3 -I mairie/test_parcours.py && python3 -I mairie/test_evenements.py && python3 -I mairie/test_imports.py && python3 -I mairie/test_lieux.py && python3 -I mairie/test_couches.py && python3 -I mairie/test_doublons.py && python3 -I mairie/test_osm.py && python3 -I mairie/test_messages.py && python3 -I mairie/test_index.py && python3 -I mairie/test_modules.py && python3 -I mairie/test_notif.py && python3 -I mairie/test_mesure.py && python3 -I mairie/test_export.py",
     "check:data": "python3 -I pipeline/check_data.py public/data",
     "check:public": "python3 -I pipeline/check_public.py dist deploy/nginx.conf",
     "data:pois": "python3 -I pipeline/build_pois.py --cache .cache",

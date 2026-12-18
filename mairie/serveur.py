@@ -28,6 +28,7 @@ import base64
 import collections
 import datetime as dt
 import hashlib
+import io
 import html
 import ipaddress
 import json
@@ -43,6 +44,7 @@ import sys
 import threading
 import time
 import unicodedata
+import zipfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -223,6 +225,71 @@ def ical(evts, nom_cal, origin, territoire, slug):
         l.append("END:VEVENT")
     l.append("END:VCALENDAR")
     return "\r\n".join(ical_plier(x) for x in l) + "\r\n"
+
+
+# ------------------------------------------------------------------ export des contenus d'une commune (réversibilité)
+TABLES_EXPORT = ("messages", "evenements", "lieux", "parcours", "travaux", "marches", "couches")
+LISEZMOI_EXPORT = """Contenus de {nom} dans Filanea, exportés le {quand}.
+
+Formats ouverts, lisibles sans Filanea :
+- messages.json, evenements.json, lieux.json, balades.json, travaux.json, marches.json, couches.json :
+  tout ce que la mairie a saisi, avec dates de création et de modification et adresse de l'agent auteur ;
+- evenements.ics : les événements, à importer dans un agenda (iCalendar) ;
+- lieux.geojson, balades.geojson : lieux ajoutés et tracés des balades, à ouvrir dans un SIG (QGIS, uMap…) ;
+- corrections.json, masques.json, choix-imports.json : corrections et masquages des lieux et contenus repris ;
+- identite.json, agenda-du-site.json : couleurs, logo, carte d'accueil, outil de mesure, adresse de l'agenda du site ;
+- photos/, logos/ : les images envoyées par la mairie, nommées comme dans les fichiers JSON.
+
+Les coordonnées sont en degrés (WGS 84), longitude puis latitude dans les fichiers GeoJSON.
+Les lieux repris d'OpenStreetMap et des annuaires publics n'y sont pas : seules les données de la mairie le sont.
+"""
+
+
+def export_commune(slug, territoire):
+    """Archive ZIP de tout ce que la commune a saisi (restitution en fin de contrat, ou à tout moment)."""
+    with db() as c:
+        lignes = {t_: [dict(json.loads(r["data"]), id=r["id"], cree=r["cree"], modifie=r["modifie"], auteur=r["auteur"])
+                       for r in c.execute(f"SELECT * FROM {t_} WHERE commune=? ORDER BY cree", (slug,))] for t_ in TABLES_EXPORT}
+        corrections = [dict(json.loads(r["data"]), cle=r["cle"], modifie=r["modifie"], auteur=r["auteur"])
+                       for r in c.execute("SELECT * FROM corrections WHERE commune=?", (slug,))]
+        masques = [r["cle"] for r in c.execute("SELECT cle FROM masques WHERE commune=?", (slug,))]
+        choix = [dict(r) for r in c.execute("SELECT type, id, choix, modifie, auteur FROM choix_imports WHERE commune=?", (slug,))]
+        r = c.execute("SELECT data FROM identites WHERE commune=?", (slug,)).fetchone()
+        identite = json.loads(r["data"]) if r else {}
+        r = c.execute("SELECT url, modifie FROM sources_agenda WHERE commune=?", (slug,)).fetchone()
+        agenda = dict(r) if r else {}
+    nom = communes().get(slug, {}).get("nom", slug)
+    def geo(objets, geometrie):
+        return {"type": "FeatureCollection", "features": [
+            {"type": "Feature", "id": o["id"], "geometry": g, "properties": {k: v for k, v in o.items() if k not in ("coords", "troncons", "profil")}}
+            for o in objets if (g := geometrie(o))]}
+    point = lambda o: {"type": "Point", "coordinates": [o["lon"], o["lat"]]} if isinstance(o.get("lat"), (int, float)) and isinstance(o.get("lon"), (int, float)) else None
+    ligne = lambda o: {"type": "LineString", "coordinates": o["coords"]} if isinstance(o.get("coords"), list) and len(o["coords"]) > 1 else None
+    images = set(re.findall(r"[0-9a-f]{16}\.(?:jpg|png)", json.dumps([lignes, corrections, identite])))
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        ecrit = lambda nom_, doc: z.writestr(nom_, json.dumps(doc, ensure_ascii=False, indent=1))
+        z.writestr("LISEZMOI.txt", LISEZMOI_EXPORT.format(nom=nom, quand=dt.datetime.now(PARIS).strftime("%d/%m/%Y à %H h %M")))
+        for t_ in TABLES_EXPORT:
+            ecrit(("balades" if t_ == "parcours" else t_) + ".json", lignes[t_])
+        ecrit("corrections.json", corrections)
+        ecrit("masques.json", masques)
+        ecrit("choix-imports.json", choix)
+        ecrit("identite.json", identite)
+        ecrit("agenda-du-site.json", agenda)
+        ecrit("lieux.geojson", geo(lignes["lieux"], point))
+        ecrit("balades.geojson", geo(lignes["parcours"], ligne))
+        try:
+            evts = [dict(e, commune_nom=nom) for e in lignes["evenements"] if e.get("debut") and e.get("fin") and "lat" in e]
+            z.writestr("evenements.ics", ical(evts, f"Agenda de {nom}", ORIGIN, territoire, slug))
+        except (KeyError, ValueError, TypeError) as e:  # un événement incomplet ne prive pas du reste de l'export
+            log("export", slug, "agenda iCal non produit", repr(e))
+        for dossier in ("photos", "logos"):
+            for f in sorted(images):
+                chemin = os.path.join(CONTENUS_DIR, territoire, dossier, f)
+                if os.path.isfile(chemin):
+                    z.write(chemin, f"{dossier}/{f}")
+    return buf.getvalue()
 
 
 def ecrire_texte(path, texte):
@@ -2124,7 +2191,7 @@ def limiter(cle, n, secondes):
 
 # ------------------------------------------------------------------ HTTP
 
-ROUTES = re.compile(r"^/api/mairie/communes/([a-z0-9-]+)/(contexte|messages|lieux|masques|corrections|photos|stats|parcours|trace|evenements|imports|signalements|identite|mesure-audience|logo|travaux|marches|couches|agenda-site|agenda-membre|osm|membres|modules|notif)(?:/([A-Za-z0-9_-]{6,40}))?$")
+ROUTES = re.compile(r"^/api/mairie/communes/([a-z0-9-]+)/(contexte|messages|lieux|masques|corrections|photos|stats|parcours|trace|evenements|imports|signalements|identite|mesure-audience|export|logo|travaux|marches|couches|agenda-site|agenda-membre|osm|membres|modules|notif)(?:/([A-Za-z0-9_-]{6,40}))?$")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -2384,6 +2451,18 @@ class Handler(BaseHTTPRequestHandler):
             return self.envoyer(200, out | {"progres": progres(slug), "osm_envoi": bool(OSM_API) and ctx["genre"] != "agglo",
                                             "modules": modules(slug), "filanea": est_filanea(a),
                                             "equipements_salle": EQUIPEMENTS_SALLE})
+        if quoi == "export" and methode == "GET":
+            limiter("export:" + a["email"], 30, 3600)
+            donnees = export_commune(slug, t)
+            with LOCK, db() as c:
+                journal(c, a["email"], "export des contenus", slug)
+            nom_ = f"filanea-{slug}-{today().isoformat()}.zip"
+            self.send_response(200)
+            for k, v in (("Content-Type", "application/zip"), ("Content-Disposition", f'attachment; filename="{nom_}"'),
+                         ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"), ("Content-Length", str(len(donnees)))):
+                self.send_header(k, v)
+            self.end_headers()
+            return self.wfile.write(donnees)
         if quoi == "stats" and methode == "GET":
             mois = (query.get("mois") or [f"{today():%Y-%m}"])[0]
             return self.envoyer(200, stats(slug, mois) | {"consultations": consultations(slug, mois)})

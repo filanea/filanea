@@ -139,6 +139,7 @@ async function api<T = any>(path: string, opts: { method?: string; body?: unknow
 
 function connexion(info?: string) {
   compteEl.innerHTML = ''
+  lienExport()
   app.innerHTML = `
     <div class="m-login-wrap">
       <div class="m-login-aside">
@@ -237,6 +238,18 @@ async function charger() {
   rendre()
 }
 
+/** Pied de page : télécharger tous les contenus de l'espace ouvert (réversibilité : formats ouverts, à tout moment).
+ *  Sans espace ouvert (page de connexion), le lien disparaît. */
+function lienExport(slug?: string, nom?: string) {
+  const foot = document.querySelector('.m-foot')
+  foot?.querySelector('#m-export')?.remove()
+  if (!foot || !slug) return
+  const span = document.createElement('span')
+  span.id = 'm-export'
+  span.innerHTML = ` · <a href="/api/mairie/communes/${encodeURIComponent(slug)}/export" download>Télécharger tous les contenus ${esc(deNom(nom ?? ''))} (ZIP, formats ouverts)</a>`
+  foot.append(span)
+}
+
 function rendre() {
   // chaque rubrique est un arrêt de la ligne ; l'état utile (messages en cours, affichages du mois) est porté par son arrêt
   let tabs: [typeof onglet, string, string, string][] = estAgglo() ? [
@@ -256,6 +269,7 @@ function rendre() {
   if (ctx.filanea) tabs.push(['options', 'Options', 'reglages', 'réglées par Filanea'])
   if (!tabs.some(([k]) => k === onglet)) onglet = tabs[0][0]
   const n = ctx.lignes.length
+  lienExport(commune.slug, identite.nom || ctx.nom)
   const vertical = matchMedia('(min-width: 60rem)').matches
   app.innerHTML = `
     <aside class="m-rail" aria-label="Commune et rubriques">

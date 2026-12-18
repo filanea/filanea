@@ -76,6 +76,7 @@ h3 { font-size: var(--t-m); margin: var(--s-4) 0 var(--s-1); font-weight: 700; }
 /* ---------------------------------------------------------------- page : connexion centrée, espace en deux colonnes */
 .m-main { container: appli / inline-size; max-width: 62rem; margin: 0 auto; padding: var(--s-5) max(var(--s-4), env(safe-area-inset-left, 0px)) var(--s-2); }
 .m-foot { max-width: 62rem; margin: var(--s-6) auto var(--s-5); padding: 0 var(--s-4); font-size: var(--t-xs); color: var(--muted); }
+.m-foot a { display: inline-flex; align-items: center; min-height: 44px; }  /* cibles au doigt */
 
 .m-main:has(> .m-rail) { max-width: none; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; }
 .m-vue { container: vue / inline-size; min-width: 0; width: 100%; padding: var(--s-4) max(var(--s-4), env(safe-area-inset-right, 0px)) var(--s-2); }
