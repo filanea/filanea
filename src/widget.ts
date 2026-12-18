@@ -234,8 +234,8 @@ function bannerHtml(data: WData) {
   const active = messages.filter(m => m.debut <= today && m.fin >= today && (m.commune === commune || m.communes?.includes(commune) || m.arrets.some(a => names.has(a))))
     .sort((a, b) => (RANG[a.gravite] ?? 2) - (RANG[b.gravite] ?? 2))
   if (!active.length) return ''
-  return `<div class="w-msgs" role="status">${active.map(m => `<div class="w-msg${m.gravite === 'alerte' ? ' danger' : m.gravite === 'perturbation' ? ' warn' : ''}">
-    <strong>${m.gravite === 'alerte' ? 'Alerte · ' : ''}${esc(m.titre)}</strong>${format !== 'compact' && m.texte ? `<span>${esc(m.texte)}</span>` : ''}${m.lien && format !== 'compact' ? ` <a class="w-link" href="${esc(m.lien)}" target="_blank" rel="noopener">En savoir plus ↗</a>` : ''}</div>`).join('')}</div>`
+  return `<section class="w-msgs" aria-label="Messages de la mairie">${active.map(m => `<div class="w-msg${m.gravite === 'alerte' ? ' danger' : m.gravite === 'perturbation' ? ' warn' : ''}">
+    <strong>${m.gravite === 'alerte' ? 'Alerte · ' : ''}${esc(m.titre)}</strong>${format !== 'compact' && m.texte ? `<span>${esc(m.texte)}</span>` : ''}${m.lien && format !== 'compact' ? ` <a class="w-link" href="${esc(m.lien)}" target="_blank" rel="noopener">En savoir plus ↗</a>` : ''}</div>`).join('')}</section>`
 }
 
 function draw(data: WData) {
