@@ -380,7 +380,11 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
       {pos.simulated && !avisPosition && <p class="notice"><Icon name="locate" size={16} /> {pos.reason ?? 'Position simulée'} : départ affiché depuis {pos.at ?? 'le pôle principal du réseau'}.</p>}
       <MairieMessages messages={alertes} />
       {actif === 'accueil' && identite?.accueil?.texte && <MessageAccueil identite={identite} />}
-      {outOfData && <p class="notice warn">Les données chargées ne couvrent pas la date du jour. Relancez le pipeline (<code>npm run data</code>).</p>}
+      {/* horaires gardés par l'appareil (page restée ouverte, mise à jour du serveur en retard) : dire quoi faire, sans jargon */}
+      {outOfData && <div class="notice warn" role="status">
+        <p>Les horaires chargés ne couvrent pas aujourd’hui : les prochains départs ne peuvent pas s’afficher. Rechargez la page pour récupérer les derniers horaires ; si ce message reste, ils seront remis à jour très bientôt.</p>
+        <button class="btn" onClick={() => location.reload()}><Icon name="clock" size={18} /> Recharger les horaires</button>
+      </div>}
       <div id="theme-panel">
         {panneau}
       </div>
