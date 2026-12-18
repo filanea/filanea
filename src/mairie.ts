@@ -475,12 +475,19 @@ const AIDE: [string, string, [string, string][]][] = [
     ['Installer l’encart', 'Rubrique Encart : choisissez ce qu’il montre et copiez le code dans une page de votre site. Pour un site WordPress, demandez-nous l’extension Filanea : aucun code à copier.'],
     ['Suivre sa consultation', 'La rubrique Statistiques compte les affichages de l’encart, les clics vers la carte, les fiches ouvertes et les recherches sans résultat, sans suivre les habitants.'],
   ]],
+  ['stats', 'Statistiques et mesure d’audience', [
+    ['Recevoir la fréquentation dans le Matomo de la commune', 'Rubrique Statistiques, « Votre outil de mesure d’audience » : choisissez Matomo. Adresse : celle de votre Matomo, sans ce qui suit le nom du site (par exemple https://stats.ma-commune.fr, pas …/index.php?module=…). Numéro du site : dans Matomo, Administration, Sites web, Gérer, colonne ID. Les visites partent de notre serveur, sans adresse IP ni cookie : rien à changer à votre bandeau de cookies.'],
+    ['Utiliser Google Analytics', 'Choisissez Google Analytics et collez l’identifiant de mesure, qui commence par G- : dans Google Analytics, Administration, Flux de données, puis votre flux Web. Il n’est chargé qu’après l’accord de l’habitant (un bandeau le lui demande sur la carte), jamais dans l’encart de votre site.'],
+    ['Que dire dans la politique de confidentialité de la commune ?', 'Avec Matomo : « La carte de la commune (Filanea) mesure sa fréquentation avec l’outil Matomo de la mairie, sans cookie et sans adresse IP. » Avec Google Analytics : « Si vous l’acceptez, la carte de la commune (Filanea) utilise Google Analytics, service de Google, pour mesurer sa fréquentation ; des données peuvent être traitées hors de l’Union européenne. Vous pouvez changer d’avis à tout moment depuis la mention « bêta » en haut de la carte. » Le détail est sur la page « À propos » de la carte.'],
+  ]],
   ['identite', 'Identité', [
     ['Logo et couleur', 'Envoyez votre logo et choisissez la couleur de la commune : ils habillent la carte et l’encart. Vous pouvez aussi écrire un message d’accueil et choisir la carte affichée par défaut.'],
   ]],
   ['compte', 'Compte et connexion', [
     ['Se connecter', 'Pas de mot de passe : saisissez votre adresse, un lien valable 15 minutes vous est envoyé. La connexion dure ensuite 30 jours sur cet appareil.'],
-    ['Donner l’accès à un collègue', `Écrivez-nous à ${BRAND.contact} avec son adresse e-mail : nous ouvrons son accès.`],
+    ['Donner l’accès à un collègue', 'Rubrique Agents, « Donner accès à un agent » : son adresse e-mail professionnelle et, si vous voulez, un nom affiché. Il reçoit un e-mail qui lui dit où se connecter. 20 agents au plus par espace.'],
+    ['Un agent quitte la mairie', 'Rubrique Agents, « Retirer l’accès » : il ne peut plus se connecter, même sur un appareil où il l’était déjà. Ce qu’il a publié reste en ligne.'],
+    ['Retirer son propre accès', 'Ce n’est pas possible depuis votre compte, pour que la mairie ne se retrouve jamais sans accès : demandez-le à un collègue, ou écrivez-nous.'],
     ['Photos et droits', 'N’envoyez que des photos dont la commune a les droits. Si une personne est reconnaissable, il faut son accord : la case à cocher au moment de l’envoi le rappelle.'],
   ]],
 ]
