@@ -41,7 +41,8 @@ def parse_date(s):
 SMALL = {"de", "du", "des", "la", "le", "les", "lès", "les", "et", "sur", "en", "d", "l", "à", "au", "aux"}
 
 def nice_case(segment):
-    """Met en casse lisible un segment entièrement en majuscules."""
+    """Met en casse lisible un segment entièrement en majuscules (un mot en majuscules au milieu d'un nom
+    en casse normale est laissé : souvent un sigle, comme CERN ou SNCF)."""
     letters = [c for c in segment if c.isalpha()]
     if not letters or not all(c.isupper() for c in letters):
         return segment
@@ -56,7 +57,8 @@ def nice_case(segment):
 def nice_name(name):
     name = re.sub(r"\s+", " ", name.replace("–", "-")).strip()
     name = re.sub(r"\s*-\s+|\s+-\s*", " - ", name)
-    return " - ".join(nice_case(p) for p in name.split(" - "))
+    # « Départ > ARRIVÉE » (courses scolaires) : chaque côté est traité à part
+    return " > ".join(" - ".join(nice_case(p) for p in cote.split(" - ")) for cote in re.split(r"\s*>\s*", name))
 
 def norm_key(name):
     s = name.lower()
