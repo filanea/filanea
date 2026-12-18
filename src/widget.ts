@@ -265,7 +265,9 @@ function draw(data: WData) {
 // ------------------------------------------------------------------ agenda de la commune (événements de l'espace mairie)
 
 interface WEvt { id: string; commune: string; commune_nom?: string; aussi?: { commune: string }[]; titre: string; texte: string; cat_label: string; debut: string; fin: string
-  heure_debut: string; heure_fin: string; lieu: string; adresse: string; lat: number; lon: number; prix: string; lien: string }
+  heure_debut: string; heure_fin: string; lieu: string; adresse: string; lat: number; lon: number; prix: string; lien: string
+  /** événements repris des agendas publics (data/<territoire>/agenda.json) : auteur, licence, commune où il a lieu, origine */
+  source?: string; licence?: string; ville?: string; origine?: string; position?: string }
 const MOIS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.']
 const heureFr = (h: string) => h.replace(/^0(?=\d)/, '').replace(':', ' h ').replace(/ h 00$/, ' h')
 const jourFr = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })
@@ -276,16 +278,29 @@ function quandEvt(e: WEvt, today: string) {
 
 async function renderAgenda(grille: boolean) {
   const max = Math.min(20, Math.max(1, Number(params.get('n')) || 6))
-  const [evts, w] = await Promise.all([contenu('evenements.json'), fetch(`./data/${reseau}/widget-${commune}.json`, { cache: 'no-cache' }).then(r => (r.ok ? r.json() : null)).catch(() => null)])
+  const json = (u: string) => fetch(u, { cache: 'no-cache' }).then(r => (r.ok ? r.json() : null)).catch(() => null)
+  const [evts, w, agenda, imports] = await Promise.all([contenu('evenements.json'), json(`./data/${reseau}/widget-${commune}.json`), json(`./data/${reseau}/agenda.json`), contenu('imports.json')])
   const today = parisNow().date
-  const liste: WEvt[] = (Array.isArray(evts?.evenements) ? evts.evenements : []).filter((e: WEvt) => (e.commune === commune || e.aussi?.some(a => a.commune === commune)) && e.fin >= today)
-  const nom = liste[0]?.commune_nom || w?.name || commune
+  const mairie: WEvt[] = (Array.isArray(evts?.evenements) ? evts.evenements : []).filter((e: WEvt) => (e.commune === commune || e.aussi?.some(a => a.commune === commune)) && e.fin >= today)
+  // événements repris des agendas publics (office de tourisme, site de la mairie) qui ont lieu dans la commune, ou que le site de la
+  // mairie relaie ; ni ceux que la mairie a masqués, ni ceux qu'elle a déjà publiés (même jour, et même lieu ou même titre)
+  const cle = (s?: string) => norm(s || '')
+  const mots = (s: string) => new Set(cle(s).split(' ').filter(m => m.length >= 5))
+  const ici = cle(w?.name)
+  const masques = new Set((Array.isArray(imports?.masques) ? imports.masques : []).map((m: { type: string; id: string }) => `${m.type}:${m.id}`))
+  const proche = (a: WEvt, b: WEvt) => Math.hypot((a.lat - b.lat) * 111000, (a.lon - b.lon) * 111000 * Math.cos(a.lat * Math.PI / 180)) < 300
+  const doublon = (t: WEvt) => mairie.some(m => m.id === t.id || (m.debut === t.debut && ((t.position !== 'commune' && proche(m, t)) || [...mots(t.titre)].some(x => mots(m.titre).has(x)))))
+  const repris: WEvt[] = !ici ? [] : (Array.isArray(agenda?.evenements) ? agenda.evenements : []).filter((e: WEvt) => e.fin >= today && !masques.has(`evenement:${e.id}`)
+    && (cle(e.ville || e.commune_nom) === ici || (e.origine === 'site' && cle(e.commune_nom) === ici)) && !doublon(e))
+  const liste = [...mairie, ...repris].sort((a, b) => a.debut.localeCompare(b.debut) || (a.heure_debut || '99').localeCompare(b.heure_debut || '99'))
+  const nom = mairie[0]?.commune_nom || w?.name || commune
   document.title = `Agenda · ${nom}`
   const items = liste.slice(0, max).map(e => {
     const d = new Date((e.debut < today ? today : e.debut) + 'T12:00:00')
     const aller = lienFourni ? lien : new URL(`./?reseau=${reseau}&src=encart-agenda&commune=${commune}&evenement=${encodeURIComponent(e.id)}`, location.href).toString()
     const desc = e.texte ? esc(e.texte.length > 160 ? e.texte.slice(0, 157).trimEnd() + '…' : e.texte) : ''
     const liens = `${appli(aller, `Comment y aller<span class="sr"> : ${esc(e.titre)}</span>`, 'w-link w-small')}${e.lien ? ` ${linkHtml(e.lien, `En savoir plus<span class="sr"> sur ${esc(e.titre)}</span>`, 'w-link w-small')}` : ''}`
+    const source = e.source ? `<p class="w-muted w-source">Source : ${esc(e.source)}${e.licence ? `, ${esc(e.licence)}` : ''}</p>` : ''
     if (grille) {
       // carte « billet » : talon daté (décoratif, la date complète est dans le texte), puis le détail
       const f = new Date(e.fin + 'T12:00:00')
@@ -301,6 +316,7 @@ async function renderAgenda(grille: boolean) {
         <p class="w-quand">${esc(quandEvt(e, today))}</p>
         <p class="w-ou">${esc(e.lieu)}${e.prix ? ` · <span class="w-prix">${esc(e.prix)}</span>` : ''}</p>
         ${desc ? `<p class="w-evt-desc">${desc}</p>` : ''}
+        ${source}
         <p class="w-evt-liens">${liens}</p>
       </div>
     </li>`
@@ -311,6 +327,7 @@ async function renderAgenda(grille: boolean) {
         <h2>${esc(e.titre)}</h2>
         <p class="w-muted">${esc(quandEvt(e, today))} · ${esc(e.lieu)}${e.prix ? ` · ${esc(e.prix)}` : ''}</p>
         ${desc ? `<p class="w-evt-desc">${desc}</p>` : ''}
+        ${source}
         <p class="w-evt-liens">${liens}</p>
       </div>
     </li>`
@@ -321,7 +338,7 @@ async function renderAgenda(grille: boolean) {
     ${items ? `<ul class="${grille ? 'w-grille' : 'w-evts'}">${items}</ul>` : '<p class="w-muted w-vide">Aucun événement à venir pour le moment.</p>'}
     <footer class="w-foot">
       ${appli(lien, 'Voir sur la carte', 'w-link')}
-      <p class="w-muted w-credit">Événements publiés par la mairie · <a href="${esc(ics)}" rel="noopener">s’abonner (calendrier iCal)</a> · <a href="./a-propos.html" target="_blank" rel="noopener">${BRAND.name}, service indépendant</a>.</p>
+      <p class="w-muted w-credit">${repris.length ? 'Événements publiés par la mairie et repris des agendas publics' : 'Événements publiés par la mairie'} · <a href="${esc(ics)}" rel="noopener">${repris.length ? 's’abonner aux événements de la mairie' : 's’abonner'} (calendrier iCal)</a> · <a href="./a-propos.html" target="_blank" rel="noopener">${BRAND.name}, service indépendant</a>.</p>
     </footer>`
   root.removeAttribute('aria-busy')
 }
