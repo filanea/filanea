@@ -776,6 +776,17 @@ button.card:active { transform: translateY(0) scale(.99); }
 .badge-beta[aria-expanded="true"] { background: var(--text); border-color: var(--text); color: var(--surface); }
 .beta-info { margin: 8px 0 0; padding: 10px 12px; border-radius: 12px; background: var(--surface-2, rgba(127,127,127,.08)); font-size: 14px; line-height: 1.45; color: var(--text); }
 .beta-info a { font-weight: 600; }
+.beta-info p { margin: 0; }
+.beta-info p + p { margin-top: 6px; }
+/* accord Google Analytics (mairie) : au-dessus de la barre des rubriques, sans bloquer la carte ; boutons de même poids */
+.bandeau-mesure { position: fixed; z-index: 30; left: 8px; right: 8px; bottom: calc(96px + env(safe-area-inset-bottom)); max-width: 440px; margin-inline: auto;
+  padding: 14px 16px; border-radius: var(--radius); background: var(--surface); color: var(--text); box-shadow: var(--shadow), 0 0 0 1px var(--line);
+  font-size: 14px; line-height: 1.45; }
+.bandeau-mesure p { margin: 0 0 10px; }
+.bm-titre { margin: 0 0 4px; font-size: 15px; }
+.bm-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.bm-actions .btn { min-height: 44px; justify-content: center; }
+.desktop .bandeau-mesure { left: auto; right: 24px; bottom: 104px; }  /* au-dessus de la barre des rubriques */
 .rubrique-tete:has(.beta-info) { align-items: flex-start; }
 /* volet replié : l'étiquette reste visible ; l'appuyer déplie le volet pour montrer l'explication */
 .shell.ib .sheet.replie .beta-info { display: none; }

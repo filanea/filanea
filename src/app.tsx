@@ -6,7 +6,8 @@ import { Fares, Kind, Network, Pois, type Poi, type PoiCategory, Trip, loadFares
 import type { Journey } from './router'
 import { MapView, type Basemap } from './map'
 import type { Map as MLMap } from 'maplibre-gl'
-import { Icon, RoutePreview } from './ui'
+import { BandeauMesure, Icon, RoutePreview } from './ui'
+import { regler as reglerAudience } from './audience'
 import { RoutePreviewCard } from './preview'
 import { LOCATION_META, useFavorites } from './store'
 import { Explore, PlaceView, RouteView, THEMES, type Theme, type UsageBalade } from './views/explore'
@@ -243,6 +244,8 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
   // identité de la commune (espace mairie) : nom, couleur, logo, carte proposée à la première ouverture
   const identite = useIdentite(commune?.nom)
   const couleur = couleurValide(identite?.couleur) ? identite.couleur : undefined
+  // mesure d'audience de la mairie : Google Analytics seulement après accord (bandeau), Matomo par le serveur
+  useEffect(() => { reglerAudience(identite?.commune ?? '', identite?.commune_nom ?? '', identite?.mesure?.outil === 'ga' ? identite.mesure.id : undefined) }, [identite])
   useEffect(() => {
     const r = document.documentElement.style, meta = document.querySelector('meta[name=theme-color]')
     if (couleur) { const c = couleurLisible(couleur); r.setProperty('--brand', c); meta?.setAttribute('content', c) }
@@ -726,6 +729,7 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
         {!(INTERFACE_B && tab === 'explore') && sousNav}
         {content}
       </Sheet>
+      <BandeauMesure />
       {INTERFACE_B && <>
         {/* bouton de position au-dessus du panneau (téléphone), en bas à droite de la carte (ordinateur) */}
         <button class="icon-btn floating localiser" onClick={locate} aria-label="Me localiser" style={desktop ? undefined : { bottom: `calc(${sheetH + (INTERFACE_B ? 30 : 12)}px + env(safe-area-inset-bottom))` }}><Icon name="locate" /></button>

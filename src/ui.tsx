@@ -5,6 +5,7 @@ import { useContext, useState } from 'preact/hooks'
 import { Network, Route, fmtHM, fmtDay, addDays, parisNow, RANG_GRAVITE, distance, parAuteur, walkSeconds, type IdentiteCommune, type MairieMessage } from './net'
 import { storageKey } from './tenant'
 import type { BusStatus } from './busRealtime'
+import { choisir, redemander, useAudience } from './audience'
 
 const PATHS: Record<string, string> = {
   map: 'M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2Zm0 0v14m6-12v14',
@@ -156,11 +157,35 @@ export function RubriqueTete({ icon, titre, surtitre, sous, beta }: { icon: stri
 
 /** Version bêta : ce que cela veut dire, et où signaler un problème (e-mail à l'éditeur, sans formulaire ni traceur). */
 function BetaInfo() {
+  const a = useAudience()
   return (
-    <p id="beta-info" class="beta-info">
-      {BRAND.name} est en version bêta : une information peut manquer ou être imprécise, et l'information officielle du réseau
-      fait foi. <a href={`mailto:${BRAND.contact}?subject=${encodeURIComponent(`${BRAND.name} bêta : signaler un problème`)}`}>Signaler un problème</a>
-    </p>
+    <div id="beta-info" class="beta-info">
+      <p>{BRAND.name} est en version bêta : une information peut manquer ou être imprécise, et l'information officielle du réseau
+        fait foi. <a href={`mailto:${BRAND.contact}?subject=${encodeURIComponent(`${BRAND.name} bêta : signaler un problème`)}`}>Signaler un problème</a></p>
+      {a.gaId && a.choix && (
+        <p>Mesure d'audience de {parAuteur(a.nom)} (Google Analytics) : {a.choix === 'oui' ? 'acceptée' : 'refusée'}.{' '}
+          <button type="button" class="link" onClick={redemander}>Changer mon choix</button></p>
+      )}
+    </div>
+  )
+}
+
+/** Accord pour la mesure d'audience Google Analytics choisie par la mairie : refuser aussi simple qu'accepter,
+ *  rien n'est chargé avant l'accord, la carte marche pareil dans les deux cas. Jamais affiché sans Google Analytics. */
+export function BandeauMesure() {
+  const a = useAudience()
+  if (!a.gaId || a.choix) return null
+  return (
+    <section class="bandeau-mesure" aria-labelledby="bm-titre">
+      <h2 id="bm-titre" class="bm-titre">Mesure d'audience</h2>
+      <p>{parAuteur(a.nom, false, true)} souhaite mesurer la fréquentation de cette carte avec Google Analytics, qui dépose des
+        cookies et transmet ces données à Google. Vous pouvez refuser : la carte marche de la même façon.{' '}
+        <a href="./a-propos.html#mesure">En savoir plus</a></p>
+      <div class="bm-actions">
+        <button type="button" class="btn" onClick={() => choisir('non')}>Refuser</button>
+        <button type="button" class="btn" onClick={() => choisir('oui')}>Accepter</button>
+      </div>
+    </section>
   )
 }
 

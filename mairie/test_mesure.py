@@ -78,5 +78,53 @@ class Mesure(unittest.TestCase):
         self.assertEqual(cols, ["mois", "territoire", "commune", "type", "cle", "libelle", "n"])
 
 
+class OutilDeLaMairie(unittest.TestCase):
+    def test_google_analytics(self):
+        self.assertEqual(S.valider_mesure_audience({"outil": "ga", "id": " g-ab12cd34ef "}), {"outil": "ga", "id": "G-AB12CD34EF"})
+        for mauvais in ("UA-1234-1", "G-", "G-<script>", ""):
+            with self.assertRaises(S.Refus):
+                S.valider_mesure_audience({"outil": "ga", "id": mauvais})
+
+    def test_matomo(self):
+        self.assertEqual(S.valider_mesure_audience({"outil": "matomo", "url": "https://stats.ma-commune.fr/matomo.php", "site": "3"}),
+                         {"outil": "matomo", "url": "https://stats.ma-commune.fr", "site": 3})
+        for url in ("http://stats.ma-commune.fr", "https://localhost", "https://192.168.1.10", "https://10.0.0.1/matomo",
+                    "https://stats.local", "https://u:p@stats.fr", "https://stats.fr:8443", "https://stats.fr/?a=1"):
+            with self.assertRaises(S.Refus, msg=url):
+                S.valider_mesure_audience({"outil": "matomo", "url": url, "site": 3})
+        with self.assertRaises(S.Refus):
+            S.valider_mesure_audience({"outil": "matomo", "url": "https://stats.fr", "site": 0})
+
+    def test_aucun(self):
+        self.assertEqual(S.valider_mesure_audience({}), {})
+        self.assertEqual(S.valider_mesure_audience({"outil": ""}), {})
+        with self.assertRaises(S.Refus):
+            S.valider_mesure_audience({"outil": "autre"})
+
+    def test_relais_vers_matomo_de_la_commune(self):
+        envoyes = []
+        avant = S.envoyer_matomo
+        S.envoyer_matomo = lambda cfg, vues: envoyes.append((cfg, vues))
+        try:
+            codes = S.insee_des_communes()
+            slug, insee = next((s, codes[s]) for s in S.communes() if codes.get(s))
+            t = S.communes()[slug]["territoire"]
+            cfg = {"outil": "matomo", "url": "https://stats.exemple.org", "site": 4}
+            with S.db() as c:
+                c.execute("INSERT INTO identites VALUES (?,?,?,?) ON CONFLICT(commune) DO UPDATE SET data=excluded.data",
+                          (slug, '{"mesure": %s}' % S.json.dumps(cfg), "2026-12-18", "test"))
+            S.relayer_matomo(t, insee, [("lieu", "osm:1", "Piscine"), ("recherche", "piscine", "piscine")])
+            self.assertEqual(len(envoyes), 1)
+            self.assertEqual(envoyes[0][0], cfg)
+            self.assertEqual(envoyes[0][1][0]["titre"], "Lieu / Piscine")
+            self.assertEqual(envoyes[0][1][1]["recherche"], "piscine")
+            with S.db() as c:
+                c.execute("UPDATE identites SET data='{}' WHERE commune=?", (slug,))
+            S.relayer_matomo(t, insee, [("lieu", "osm:1", "Piscine")])
+            self.assertEqual(len(envoyes), 1)  # plus d'outil : rien n'est transmis
+        finally:
+            S.envoyer_matomo = avant
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

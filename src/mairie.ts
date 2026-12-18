@@ -1800,9 +1800,65 @@ async function vueStats(vue: HTMLElement, mois = auj().slice(0, 7)) {
       ${s.sites.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${v}</td></tr>`).join('')}
       <tr><th colspan="2">Formats</th></tr>${s.formats.map(([k, v]) => `<tr><td>${esc({ complet: 'Complet', compact: 'Compact', venir: 'Comment venir', agenda: 'Agenda', grille: 'Agenda en grille' }[k] ?? k)}</td><td class="n">${v}</td></tr>`).join('')}
       <tr><th colspan="2">Appareils</th></tr>${s.appareils.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${v}</td></tr>`).join('')}</tbody></table></div>` : ''}
-    <p class="m-small m-muted">Ce sont des affichages, pas des personnes : le service ne collecte ni adresse IP ni cookie. Les robots sont exclus.</p>`
+    <p class="m-small m-muted">Ce sont des affichages, pas des personnes : le service ne collecte ni adresse IP ni cookie. Les robots sont exclus.</p>
+    <section class="m-card" id="m-mesure" aria-labelledby="t-mesure"></section>`
+  sectionMesureAudience($('#m-mesure', vue))
   $('#b-prev', vue).onclick = () => vueStats(vue, prev)
   const n = $('#b-next', vue); if (n) n.onclick = () => vueStats(vue, next)
+}
+
+type MesureAudience = { outil?: 'matomo' | 'ga'; url?: string; site?: number; id?: string }
+/** Outil de mesure d'audience de la mairie (ADR-038) : Matomo, transmis par le serveur sans cookie ; Google Analytics,
+ *  chargé seulement après l'accord de l'habitant (bandeau sur la carte), jamais dans les encarts. */
+async function sectionMesureAudience(el: HTMLElement) {
+  let m: MesureAudience
+  try { m = (await api<{ mesure: MesureAudience }>(`/communes/${commune.slug}/mesure-audience`)).mesure ?? {} } catch { return }
+  if (!el.isConnected) return
+  const outil = m.outil ?? ''
+  el.innerHTML = `
+    <h2 id="t-mesure">${ic('chart')}Votre outil de mesure d’audience</h2>
+    <p class="m-intro">Facultatif : recevez la fréquentation de la carte de la commune dans l’outil que vous utilisez déjà pour votre site.</p>
+    <form id="f-mesure" novalidate>
+      <fieldset><legend>Outil</legend><div class="m-radio">
+        <label><input type="radio" name="outil" value=""${outil ? '' : ' checked'} /> Aucun <small class="m-muted">(le bilan ci-dessus suffit)</small></label>
+        <label><input type="radio" name="outil" value="matomo"${outil === 'matomo' ? ' checked' : ''} /> Matomo <small class="m-muted">(sans cookie, sans bandeau pour les habitants)</small></label>
+        <label><input type="radio" name="outil" value="ga"${outil === 'ga' ? ' checked' : ''} /> Google Analytics <small class="m-muted">(avec l’accord de chaque habitant)</small></label>
+      </div></fieldset>
+      <div class="m-mesure-matomo"${outil === 'matomo' ? '' : ' hidden'}>
+        <div class="m-row">
+          <label class="m-field"><span>Adresse de votre Matomo <small>(https://)</small></span><input type="url" name="url" inputmode="url" spellcheck="false" maxlength="200" placeholder="https://stats.ma-commune.fr" value="${esc(m.url ?? '')}" /></label>
+          <label class="m-field"><span>Numéro du site <small>(idSite)</small></span><input type="number" name="site" min="1" max="99999" inputmode="numeric" placeholder="3" value="${m.site ?? ''}" /></label>
+        </div>
+        <p class="m-small m-muted">Matomo reçoit les ouvertures de la carte, les affichages de vos encarts et les fiches consultées (lieux, événements, balades, « Comment y aller », recherches sans résultat). C’est notre serveur qui les transmet : rien n’est installé chez l’habitant, ni cookie, ni adresse IP, ni identifiant. Chaque page vue compte comme une visite. Si votre Matomo n’accepte que certaines adresses, ajoutez <code>carte.filanea.fr</code> aux adresses du site.</p>
+      </div>
+      <div class="m-mesure-ga"${outil === 'ga' ? '' : ' hidden'}>
+        <label class="m-field"><span>Identifiant de mesure <small>(commence par G-)</small></span><input type="text" name="id" spellcheck="false" autocomplete="off" maxlength="14" placeholder="G-AB12CD34EF" value="${esc(m.id ?? '')}" /></label>
+        <p class="m-small m-muted">Google Analytics dépose des cookies et transmet les données à Google : la carte de la commune affiche donc un bandeau, et rien n’est mesuré chez un habitant qui refuse ou qui a activé « Ne pas pister » dans son navigateur. Il mesure les écrans de la carte, pas les encarts : il y faudrait un second bandeau sur votre site. Pensez à le mentionner dans la politique de confidentialité de votre site.</p>
+      </div>
+      <p id="mesure-etat" class="m-small" role="status"></p>
+      <div class="m-actions"><button class="m-btn primary" type="submit">${ic('check')}Enregistrer</button></div>
+    </form>`
+  const f = $<HTMLFormElement>('#f-mesure', el)
+  const montrer = () => {
+    const v = (f.elements.namedItem('outil') as RadioNodeList).value
+    $('.m-mesure-matomo', f).hidden = v !== 'matomo'
+    $('.m-mesure-ga', f).hidden = v !== 'ga'
+  }
+  f.onchange = montrer
+  f.onsubmit = async ev => {
+    ev.preventDefault()
+    const v = (f.elements.namedItem('outil') as RadioNodeList).value
+    const champ = (n: string) => (f.elements.namedItem(n) as HTMLInputElement).value.trim()
+    const corps = v === 'matomo' ? { outil: v, url: champ('url'), site: Number(champ('site')) } : v === 'ga' ? { outil: v, id: champ('id') } : {}
+    try {
+      await api(`/communes/${commune.slug}/mesure-audience`, { method: 'PUT', body: corps })
+      $('#mesure-etat', el).textContent = ''
+      statut(v === 'matomo' ? 'Matomo enregistré : la fréquentation y arrive dans les minutes qui suivent.' : v === 'ga' ? 'Google Analytics enregistré : la carte demandera l’accord des habitants.' : 'Plus aucun outil de mesure n’est branché.')
+    } catch (err) {
+      $('#mesure-etat', el).innerHTML = `<span class="m-badge danger">Refusé</span> ${esc((err as Error).message)}`
+      statut((err as Error).message)
+    }
+  }
 }
 
 /** Bilan d'usage : fiches ouvertes, « Comment y aller », recherches sans résultat, sur la carte ouverte sur la commune. */

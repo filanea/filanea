@@ -460,7 +460,10 @@ async function loadLieuxMairie(): Promise<LieuxMairie> {
 export interface IdentiteCommune { commune: string; commune_nom: string; nom?: string; couleur?: string; logo?: string; carte?: Partial<CarteCommune>
   icones?: { forme?: 'rond' | 'carre'; cats?: Record<string, { couleur?: string; picto?: string }> }
   /** message d'accueil : texte simple (200 caractères au plus), lien https facultatif avec son intitulé */
-  accueil?: { texte?: string; lien?: string; intitule?: string } }
+  accueil?: { texte?: string; lien?: string; intitule?: string }
+  /** mesure d'audience choisie par la mairie : Matomo (transmis par le serveur), Google Analytics (après accord) */
+  mesure?: { outil?: 'matomo' | 'ga'; id?: string }
+  insee?: string }
 const normeNom = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
 let identitesOnce: Promise<IdentiteCommune[]> | null = null
 /** Identité de la commune ouverte (null : aucune, ou pas de commune). */

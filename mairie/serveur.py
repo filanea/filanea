@@ -35,6 +35,7 @@ import math
 import os
 import re
 import secrets
+import socket
 import smtplib
 import sqlite3
 import subprocess
@@ -475,8 +476,10 @@ def publier(territoire):
         {"commune": s_, "membre": m["insee"], "commune_nom": m["nom"], "commune_ban": m["nom"], "url": par_agglo[s_][m["insee"]]}
         for s_ in ag for m in membres(ag[s_]) if not m["slug"] and par_agglo[s_].get(m["insee"]) and "evenements" not in retirees[s_]]})
     # identité des communes (logo, couleur) : l'application la reconnaît au nom de la commune, l'encart à son identifiant
+    codes = insee_des_communes()
     ecrire_json(os.path.join(CONTENUS_DIR, territoire, "identites.json"), {"version": 1, "generated_at": gen, "communes": [
-        {"commune": s_, "commune_nom": noms[s_], **{k: v for k, v in identites[s_].items() if v}} for s_ in slugs if s_ in identites]})
+        {"commune": s_, "commune_nom": noms[s_], **({"insee": codes[s_]} if codes.get(s_) else {}), **{k: v for k, v in identites[s_].items() if v}}
+        for s_ in slugs if s_ in identites]})
     dossier = os.path.join(CONTENUS_DIR, territoire, "logos")
     if os.path.isdir(dossier):
         gardes = {x.get("logo") for x in identites.values()}
@@ -858,6 +861,78 @@ def valider_identite(d, logos_dir):
 
 
 ACCUEIL_MAX = 200
+
+
+# ------------------------------------------------------------------ mesure d'audience choisie par la mairie
+# Matomo : aucun script chez l'habitant ; le serveur transmet les pages vues à l'outil de la mairie, sans cookie, sans
+# identifiant ni adresse IP de l'habitant (dispensé de consentement). Google Analytics : chargé dans le navigateur, et
+# seulement après l'accord de l'habitant (bandeau de l'application) ; jamais dans les encarts (ADR-038).
+GA_ID = re.compile(r"G-[A-Z0-9]{4,12}")
+
+
+def hote_public(hote):
+    """Nom d'hôte qui désigne un serveur public (ni local, ni réseau privé) : vérifié au moment de l'envoi aussi."""
+    if not hote or "." not in hote or hote == "localhost" or hote.endswith((".localhost", ".local", ".internal", ".lan", ".home", ".arpa")):
+        return False
+    try:
+        return ipaddress.ip_address(hote.strip("[]")).is_global
+    except ValueError:
+        return True
+
+
+def valider_mesure_audience(d):
+    """{} (aucune), {"outil": "matomo", "url": "https://stats.ma-commune.fr", "site": 3} ou {"outil": "ga", "id": "G-…"}."""
+    if not d or not isinstance(d, dict) or not d.get("outil"):
+        return {}
+    if d["outil"] == "ga":
+        id_ = d.get("id").strip().upper() if isinstance(d.get("id"), str) else ""
+        if not GA_ID.fullmatch(id_):
+            raise Refus(400, "identifiant Google Analytics invalide : il commence par G-, par exemple G-AB12CD34EF")
+        return {"outil": "ga", "id": id_}
+    if d["outil"] != "matomo":
+        raise Refus(400, "outil de mesure inconnu")
+    url = d.get("url").strip() if isinstance(d.get("url"), str) else ""
+    url = re.sub(r"/(matomo|piwik)\.(php|js)$", "", url).rstrip("/")
+    u = urllib.parse.urlsplit(url)
+    try:
+        hote, port = (u.hostname or "").rstrip(".").lower(), u.port
+    except ValueError:
+        raise Refus(400, "adresse Matomo invalide") from None
+    if u.scheme != "https" or u.username or u.password or u.query or len(url) > 200 or re.search(r"[\s<>\"']", url):
+        raise Refus(400, "adresse Matomo invalide : indiquez l’adresse https:// de votre Matomo, par exemple https://stats.ma-commune.fr")
+    if port not in (None, 443) or not hote_public(hote):
+        raise Refus(400, "adresse Matomo refusée : seul un serveur public est accepté")
+    site = d.get("site")
+    try:
+        site = int(site)
+    except (TypeError, ValueError):
+        site = 0
+    if not 1 <= site <= 99999:
+        raise Refus(400, "numéro de site Matomo invalide (un nombre, par exemple 3)")
+    return {"outil": "matomo", "url": urllib.parse.urlunsplit(u._replace(fragment="")), "site": site}
+
+
+def envoyer_matomo(cfg, vues):
+    """Pages vues transmises au Matomo de la mairie : une visite par page, sans identifiant réutilisé, sans IP de
+    l'habitant (Matomo ne voit que le serveur). En tâche de fond : un Matomo lent ne retarde pas l'habitant."""
+    def tache():
+        hote = urllib.parse.urlsplit(cfg["url"]).hostname or ""
+        try:  # adresse vérifiée au moment de l'envoi (le nom a pu changer de cible depuis l'enregistrement)
+            if not all(ipaddress.ip_address(a[4][0].split("%")[0]).is_global for a in socket.getaddrinfo(hote, 443)):
+                return
+        except (OSError, ValueError):
+            return
+        for v in vues[:30]:
+            q = {"idsite": str(cfg["site"]), "rec": "1", "apiv": "1", "send_image": "0", "new_visit": "1", "_id": secrets.token_hex(8),
+                 "url": v["url"][:500], "action_name": v.get("titre", "")[:150]}
+            if v.get("recherche") is not None:
+                q.update(search=v["recherche"][:100], search_count="0")
+            try:
+                urllib.request.urlopen(urllib.request.Request(cfg["url"] + "/matomo.php?" + urllib.parse.urlencode(q),
+                                                              headers={"User-Agent": "Filanea (mesure de la mairie)"}), timeout=5).close()
+            except (OSError, ValueError):
+                return
+    threading.Thread(target=tache, daemon=True).start()
 
 
 def valider_accueil(a):
@@ -1685,6 +1760,26 @@ def compter(territoire, commune, evts):
             c.execute("DELETE FROM consultations WHERE mois < ?", (f"{y + (m - 1) // 12}-{(m - 1) % 12 + 1:02d}",))
 
 
+LIBELLE_MESURE = {"lieu": "Lieu", "evenement": "Événement", "balade": "Balade", "itineraire": "Comment y aller", "recherche": "Recherche sans résultat"}
+
+
+def relayer_matomo(territoire, insee, evts):
+    """Fiches ouvertes sur la carte d'une commune qui a choisi Matomo : transmises à son outil, comme des pages vues."""
+    if not insee or not evts:
+        return
+    slug = next((s_ for s_, code in insee_des_communes().items() if code == insee and communes().get(s_, {}).get("territoire") == territoire), None)
+    if not slug:
+        return
+    with db() as c:
+        r = c.execute("SELECT data FROM identites WHERE commune=?", (slug,)).fetchone()
+    cfg = json.loads(r["data"]).get("mesure", {}) if r else {}
+    if cfg.get("outil") != "matomo":
+        return
+    base = f"{ORIGIN}/?" + urllib.parse.urlencode({"reseau": territoire, "commune": insee})
+    envoyer_matomo(cfg, [{"url": f"{base}#{typ}", "titre": f"{LIBELLE_MESURE[typ]} / {libelle}", **({"recherche": cle} if typ == "recherche" else {})}
+                         for typ, cle, libelle in evts])
+
+
 def consultations(slug, mois):
     """Ce qu'ont ouvert les habitants sur la carte de la commune ce mois-là : 10 premiers éléments par type, totaux ;
     recherches sans résultat seulement à partir de SEUIL_RECHERCHE."""
@@ -2029,7 +2124,7 @@ def limiter(cle, n, secondes):
 
 # ------------------------------------------------------------------ HTTP
 
-ROUTES = re.compile(r"^/api/mairie/communes/([a-z0-9-]+)/(contexte|messages|lieux|masques|corrections|photos|stats|parcours|trace|evenements|imports|signalements|identite|logo|travaux|marches|couches|agenda-site|agenda-membre|osm|membres|modules|notif)(?:/([A-Za-z0-9_-]{6,40}))?$")
+ROUTES = re.compile(r"^/api/mairie/communes/([a-z0-9-]+)/(contexte|messages|lieux|masques|corrections|photos|stats|parcours|trace|evenements|imports|signalements|identite|mesure-audience|logo|travaux|marches|couches|agenda-site|agenda-membre|osm|membres|modules|notif)(?:/([A-Za-z0-9_-]{6,40}))?$")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -2101,7 +2196,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.notif_public(methode, path)
             if path == "/api/mairie/mesure" and methode == "POST":
                 limiter("mesure", 20000, 3600)
-                compter(*valider_mesure(self.corps(16 * 1024)))
+                t_, insee_, evts_ = valider_mesure(self.corps(16 * 1024))
+                compter(t_, insee_, evts_)
+                relayer_matomo(t_, insee_, evts_)
                 return self.envoyer(200, {"ok": True})
             a = self.compte()
             mes = communes_du_compte(a)
@@ -2557,11 +2654,29 @@ class Handler(BaseHTTPRequestHandler):
             if methode == "PUT":
                 doc = valider_identite(self.corps(), os.path.join(CONTENUS_DIR, t, "logos"))
                 with LOCK, db() as c:
+                    r = c.execute("SELECT data FROM identites WHERE commune=?", (slug,)).fetchone()
+                    if r and json.loads(r["data"]).get("mesure"):  # réglée à part (rubrique Statistiques) : gardée
+                        doc["mesure"] = json.loads(r["data"])["mesure"]
                     c.execute("INSERT INTO identites VALUES (?,?,?,?) ON CONFLICT(commune) DO UPDATE SET data=excluded.data, modifie=excluded.modifie, auteur=excluded.auteur",
                               (slug, json.dumps(doc, ensure_ascii=False), now, a["email"]))
                     journal(c, a["email"], "identité modifiée", f"{slug} {doc['couleur'] or 'sans couleur'}{' avec logo' if doc['logo'] else ''}{' avec message d’accueil' if doc['accueil'] else ''}")
                 publier(t)
                 return self.envoyer(200, {"ok": True, "identite": doc})
+        if quoi == "mesure-audience":
+            if methode == "GET":
+                with db() as c:
+                    r = c.execute("SELECT data FROM identites WHERE commune=?", (slug,)).fetchone()
+                return self.envoyer(200, {"mesure": json.loads(r["data"]).get("mesure", {}) if r else {}})
+            if methode == "PUT":
+                m_ = valider_mesure_audience(self.corps())
+                with LOCK, db() as c:
+                    r = c.execute("SELECT data FROM identites WHERE commune=?", (slug,)).fetchone()
+                    doc = dict(json.loads(r["data"]) if r else {}, mesure=m_)
+                    c.execute("INSERT INTO identites VALUES (?,?,?,?) ON CONFLICT(commune) DO UPDATE SET data=excluded.data, modifie=excluded.modifie, auteur=excluded.auteur",
+                              (slug, json.dumps(doc, ensure_ascii=False), now, a["email"]))
+                    journal(c, a["email"], "mesure d’audience " + ({"matomo": "Matomo", "ga": "Google Analytics"}.get(m_.get("outil"), "retirée")), slug)
+                publier(t)
+                return self.envoyer(200, {"ok": True, "mesure": m_})
         if quoi == "logo" and methode == "POST":
             limiter("logo:" + a["email"], 20, 3600)
             d = self.corps(LOGO_MAX * 4 // 3 + 4096)

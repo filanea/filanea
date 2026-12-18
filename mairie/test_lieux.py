@@ -246,7 +246,8 @@ class Identite(unittest.TestCase):
         S.publier("paysdegex")
         with open(os.path.join(os.environ["CONTENUS_DIR"], "paysdegex", "identites.json"), encoding="utf-8") as fh:
             pub = json.load(fh)["communes"]
-        self.assertEqual(pub, [{"commune": e["slug"], "commune_nom": e["nom"], "couleur": "#1a7f3c", "logo": "eeeeeeeeeeeeeeee.png"}])  # carte et message vides : non publiés
+        insee = {"insee": S.insee_des_communes()[e["slug"]]} if S.insee_des_communes().get(e["slug"]) else {}
+        self.assertEqual(pub, [{"commune": e["slug"], "commune_nom": e["nom"], **insee, "couleur": "#1a7f3c", "logo": "eeeeeeeeeeeeeeee.png"}])  # carte et message vides : non publiés
         with S.db() as c:
             c.execute("UPDATE identites SET data=? WHERE commune=?", (json.dumps(dict(doc, accueil={"texte": "Bienvenue"})), e["slug"]))
         S.publier("paysdegex")
