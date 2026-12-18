@@ -121,7 +121,10 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
 }) {
   const [showTrains, setShowTrains] = useState(false)
   // alertes des mairies (vigilance, coupure d'eau…) : en tête de toutes les rubriques, le temps de leur publication
-  const alertes = useMessages().filter(m => m.gravite === 'alerte' && m.debut <= now.date)
+  const messagesEnCours = useMessages().filter(m => m.debut <= now.date)
+  const alertes = messagesEnCours.filter(m => m.gravite === 'alerte')
+  // les autres messages (marché, coupure, arrêt déplacé…) : sur l'accueil, avant l'agenda
+  const infosMairie = messagesEnCours.filter(m => m.gravite !== 'alerte')
   const [plusLieux, setPlusLieux] = useState(false)
   const [plusBalades, setPlusBalades] = useState(false)
   const [plusSalles, setPlusSalles] = useState(false)
@@ -202,7 +205,12 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
   let panneau
   if (actif === 'accueil') panneau = (
     <>
-      {/* sorties, lieux et balades d'abord ; les transports (trajets enregistrés, départs, travaux) ensuite */}
+      {/* messages de la mairie, puis sorties, lieux et balades ; les transports (trajets enregistrés, départs, travaux) ensuite */}
+      {infosMairie.length > 0 && (
+        <Bloc id="msgs-resume" icon="megaphone" titre={infosMairie.every(m => !m.agglo && m.commune_nom === infosMairie[0].commune_nom) ? 'Infos de la mairie' : 'Infos des mairies'}>
+          <MairieMessages messages={infosMairie} dansBloc />
+        </Bloc>
+      )}
       {evtsTous.length > 0 && (
         <Bloc id="evts-resume" icon="calendar" titre="À venir" action={<VoirTout label={`Agenda (${evtsTous.length})`} onClick={() => setTheme('agenda')} />}>
           {evtsTous.slice(0, 2).map(e => <EvtRow key={e.id} e={e} today={now.date} onOpen={onEvenement} />)}

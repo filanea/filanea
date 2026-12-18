@@ -263,19 +263,20 @@ export function MessageAccueil({ identite }: { identite: IdentiteCommune }) {
   )
 }
 
-export function MairieMessages({ messages, title }: { messages: MairieMessage[]; title?: string }) {
+export function MairieMessages({ messages, title, dansBloc = false }: { messages: MairieMessage[]; title?: string
+  /** dans un bloc qui porte déjà le titre : pas de seconde région nommée */ dansBloc?: boolean }) {
   if (!messages.length) return null
   const today = parisNow().date
   const fmt = (d: string) => new Date(d + 'T12:00:00Z').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'UTC' })
   const sorted = [...messages].sort((a, b) => (a.debut > today ? 1 : 0) - (b.debut > today ? 1 : 0) || (RANG_GRAVITE[a.gravite] ?? 2) - (RANG_GRAVITE[b.gravite] ?? 2) || a.debut.localeCompare(b.debut))
   return (
-    <section class="mairie-msgs" aria-label={title ?? 'Messages des mairies'}>
+    <section class="mairie-msgs" aria-label={dansBloc ? undefined : title ?? 'Messages des mairies'}>
       {title && <h3 class="section-title">{title}</h3>}
       {sorted.map(m => {
         const upcoming = m.debut > today
         return (
           <article key={m.id} class={`card static alert-card mairie-msg${m.gravite === 'alerte' ? ' danger' : m.gravite === 'perturbation' ? ' warn' : ''}`}>
-            <Icon name={m.gravite === 'info' ? 'data' : 'alert'} />
+            <Icon name={m.gravite === 'info' ? 'megaphone' : 'alert'} />
             <div>
               <strong>{m.gravite === 'alerte' && <span class="msg-type">Alerte · </span>}{m.titre}</strong>
               {m.texte && <div class="small">{m.texte}</div>}
