@@ -12,6 +12,9 @@ set -u
 BASE=/srv/sites/maillage
 ETAT=${SONDE_ETAT:-${STATE_DIRECTORY:-/var/lib/maillage-sonde}}
 DEST=$(head -1 "$BASE/private/alerte.conf")
+# expéditeur : alertes@filanea.fr dès que son compte est installé (/srv/sites/_mail/msmtprc-alertes, hors dépôt),
+# sinon le relais commun du VPS (/etc/msmtprc)
+envoi() { if [ -s /srv/sites/_mail/msmtprc-alertes ]; then msmtp -C /srv/sites/_mail/msmtprc-alertes "$@"; else msmtp "$@"; fi; }
 # une ligne par page : adresse, puis texte attendu dans la réponse
 URLS=${SONDE_URLS:-"https://www.filanea.fr/ Filanea
 https://carte.filanea.fr/ Filanea
@@ -92,7 +95,7 @@ else
     echo; echo "Problèmes résolus :"; echo; sed 's/^/- /' "$T/resolu"; } >"$T/mail"
 fi
 # l'état n'avance que si l'e-mail est parti : sinon, nouvel essai au passage suivant
-msmtp "$DEST" <"$T/mail" || { echo "Envoi de l'e-mail impossible" >&2; exit 1; }
+envoi "$DEST" <"$T/mail" || { echo "Envoi de l'e-mail impossible" >&2; exit 1; }
 cp "$T/pannes" "$ETAT/pannes"
 if [ -s "$T/pannes" ]; then [ -f "$T/debut" ] && cp "$T/debut" "$ETAT/debut"; else rm -f "$ETAT/debut"; fi
 exit 0
