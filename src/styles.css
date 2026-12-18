@@ -370,6 +370,14 @@ button.tip-row:hover { background: var(--surface-2); }
 .train-list { list-style: none; margin: 0; padding: 0; }
 .train-row-item { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); }
 .train-row-item:last-child { border-bottom: 0; }
+/* message SNCF sous le train : pleine largeur, repliable */
+.train-row-item:has(.train-alert) { flex-wrap: wrap; }
+.train-alert { flex-basis: 100%; font-size: 13px; }
+.train-alert summary { display: flex; align-items: center; gap: 6px; min-height: 44px; cursor: pointer; color: #8a4b00; font-weight: 600; }
+.train-alert summary > span { flex: 1; min-width: 0; }
+.train-alert summary svg { flex: none; }
+.train-alert p { margin: 4px 0 6px; white-space: pre-line; }
+.train-alert strong { display: block; margin-top: 6px; }
 .train-badge { color: #fff; font-size: 11.5px; font-weight: 800; border-radius: 5px; padding: 3px 6px; min-width: 40px; text-align: center; flex: none; letter-spacing: .02em; }
 .train-dest { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
 .train-dest strong { font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
