@@ -35,9 +35,11 @@ function lieuEtCommune(e: Evenement) {
 }
 
 export function EvtRow({ e, today, onOpen, lieu = true }: { e: Evenement; today: string; onOpen: (id: string) => void; lieu?: boolean }) {
+  // déjà commencé : la pastille dit aujourd'hui (le texte précise « En cours, jusqu'au… »), comme l'encart agenda
+  const jour = new Date((e.debut < today ? today : e.debut) + 'T12:00:00')
   return (
     <button class="row-btn evt-row" onClick={() => onOpen(e.id)}>
-      <span class="evt-date" aria-hidden="true"><b>{new Date(e.debut + 'T12:00:00').getDate()}</b>{new Date(e.debut + 'T12:00:00').toLocaleDateString('fr-FR', { month: 'short' }).replace('.', '')}</span>
+      <span class="evt-date" aria-hidden="true"><b>{jour.getDate()}</b>{jour.toLocaleDateString('fr-FR', { month: 'short' }).replace('.', '')}</span>
       <span class="loc-body"><strong>{e.titre}</strong><span class="muted small">{quand(e, today)}{lieu ? ` · ${lieuEtCommune(e)}` : ''}</span></span>
     </button>
   )
