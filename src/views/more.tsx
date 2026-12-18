@@ -8,6 +8,7 @@ import { LOCATION_META, type LocationKind, type SavedLocation } from '../store'
 import { PlaceInput } from './trip'
 import type { Favorites } from '../store'
 import { COMMUNE } from '../tenant'
+import { redemander, useAudience } from '../audience'
 import { abonner, desabonner, etatNotif, lireConfig, suivreFavoris, type NotifConfig } from '../notif'
 
 const FIX_LABELS: Record<string, string> = {
@@ -96,6 +97,7 @@ export function MeView({ net, fav, near, onPlace, onRoute, onSources, onFares, h
   saveLocation: (l: SavedLocation) => void; removeLocation: (id: string) => void
 }) {
   const [editing, setEditing] = useState<{ kind: LocationKind; id?: string } | null>(null)
+  const audience = useAudience()
   const slots: LocationKind[] = ['home', 'work', 'school']
   const others = fav.locations.filter(l => l.kind === 'other')
   const row = (kind: LocationKind, l?: SavedLocation) => {
@@ -155,6 +157,7 @@ export function MeView({ net, fav, near, onPlace, onRoute, onSources, onFares, h
       <section>
         <h3 class="section-title">À propos</h3>
         <a class="row-btn" href={BRAND.about}><Icon name="data" size={18} /> Mentions légales, confidentialité, accessibilité</a>
+        {audience.gaId && <button class="row-btn" onClick={redemander}><Icon name="data" size={18} /> Cookies et mesure d’audience <span class="muted small">({audience.choix === 'oui' ? 'acceptés' : audience.choix === 'non' ? 'refusés' : 'à choisir'})</span></button>}
         <a class="row-btn" href={`mailto:${BRAND.contact}?subject=${encodeURIComponent(`${BRAND.name} · ${net.tenant.name}`)}`}><Icon name="external" size={18} /> Contacter l'éditeur de {BRAND.name}</a>
       </section>
       <p class="notice">{BRAND.disclaimer(net.tenant.territory)}</p>
