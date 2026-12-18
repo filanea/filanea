@@ -1589,7 +1589,8 @@ def main():
     out = {
         "version": 1,
         "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
-        "tenant": {k: cfg[k] for k in ("tenant", "name", "territory", "center", "bbox", "links", "default_place", "data_gaps", "credits", "fares_note") if k in cfg},
+        "tenant": {k: cfg[k] for k in ("tenant", "name", "territory", "center", "bbox", "links", "default_place", "data_gaps", "credits", "fares_note") if k in cfg}
+                   | ({"fares": True} if cfg.get("fares_file") else {}),
         "booking": {f["id"]: f["booking"] for f in cfg["feeds"] if f.get("booking")},
         "window_start": win_start.isoformat(),
         "window_days": win_days,

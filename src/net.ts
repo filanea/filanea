@@ -57,6 +57,8 @@ export interface Network {
   tenant: {
     tenant: string; name: string; territory: string; center: [number, number]; bbox: number[]; links: Record<string, string | undefined>
     default_place?: { name: string; lat: number; lon: number }; data_gaps?: string[]; credits?: string; fares_note?: string
+    /** vrai quand le territoire publie un fichier de tarifs (fares.json) */
+    fares?: boolean
   }
   booking: Record<string, Booking>
   windowStart: string

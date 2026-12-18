@@ -239,7 +239,8 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
   }
 
   const [fares, setFares] = useState<Fares | null>(null)
-  useEffect(() => { loadFares().then(setFares) }, [])
+  // tarifs : demandés seulement si le territoire en publie (sinon une requête en erreur à chaque chargement)
+  useEffect(() => { if (net?.tenant.fares) loadFares().then(setFares) }, [net?.tenant.fares])
   const { fav, toggle, saveLocation, removeLocation } = useFavorites()
   // identité de la commune (espace mairie) : nom, couleur, logo, carte proposée à la première ouverture
   const identite = useIdentite(commune?.nom)
