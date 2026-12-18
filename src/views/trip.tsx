@@ -263,8 +263,16 @@ function Results({ net, now, res, at, fares, onOpen }: { net: Network; now: Now;
       </button>
     </li>
   )
+  // sur téléphone, le formulaire remplit le panneau : un résultat tout neuf est amené à l'écran, sauf pendant une saisie
+  const ref = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const el = ref.current, actif = document.activeElement
+    if (!el || (actif instanceof HTMLElement && actif.closest('.trip-form') && /^(INPUT|SELECT|TEXTAREA)$/.test(actif.tagName))) return
+    if (el.getBoundingClientRect().top > innerHeight * 0.7)
+      el.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+  }, [res])
   return (
-    <section>
+    <section ref={ref} class="trip-results">
       {res.notes.map((n, k) => <p key={k} class="notice">{n}</p>)}
       {res.journeys.length === 0 && !res.directWalk && (
         <Empty icon="clock" title="Aucun trajet trouvé dans les 48 h">
