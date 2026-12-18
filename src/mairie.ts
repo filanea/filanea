@@ -88,6 +88,7 @@ const ICONES: Record<string, string> = {
   x: 'M18 6 6 18M6 6l12 12',
   plus: 'M12 5v14M5 12h14',
   reglages: 'M4 6h9m4 0h3M4 12h3m4 0h9M4 18h11m4 0h1M15 4v4M9 10v4M17 16v4',
+  agents: 'M16 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M9 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm13 9v-1a4 4 0 0 0-3-3.9M16 4.1a3 3 0 0 1 0 5.8',
   agenda: 'M8 3v4m8-4v4M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm3 8h2m4 0h2m-8 4h2',
 }
 // application des voyageurs, ouverte sur la commune choisie : l'application la reconnaît à son code INSEE
@@ -180,7 +181,7 @@ function connexion(info?: string) {
 let moi: Moi
 let commune: Commune
 let ctx: Contexte
-let onglet: 'aide' | 'messages' | 'lieux' | 'evenements' | 'couches' | 'parcours' | 'stats' | 'encart' | 'identite' | 'communes' | 'options' = 'messages'
+let onglet: 'aide' | 'messages' | 'lieux' | 'evenements' | 'couches' | 'parcours' | 'stats' | 'encart' | 'identite' | 'agents' | 'communes' | 'options' = 'messages'
 /** option de l'espace active (toutes le sont par défaut) */
 const option = (m: string) => ctx?.modules?.[m] !== false
 /** rubriques (et leurs questions d'aide, leur étape des premiers pas) qui dépendent d'une option */
@@ -238,6 +239,58 @@ async function charger() {
   rendre()
 }
 
+/** Agents de l'espace : la mairie donne et retire elle-même l'accès (l'équipe Filanea n'y figure pas). Pas de mot de
+ *  passe : l'agent ajouté reçoit un e-mail qui lui dit où se connecter, puis demande son lien de connexion. */
+async function vueAgents(vue: HTMLElement) {
+  type Agent = { email: string; nom: string }
+  const { agents, moi, max } = await api<{ agents: Agent[]; moi: string; max: number }>(`/communes/${commune.slug}/agents`)
+  vue.innerHTML = `
+    <section class="m-card" aria-labelledby="t-agents">
+      <h2 id="t-agents" tabindex="-1">${ic('agents')}Agents ${esc(deNom(ctx.nom))} <span class="m-count">${agents.length}</span></h2>
+      <p class="m-intro">Les personnes qui peuvent publier sur la carte. Chacune se connecte avec sa propre adresse e-mail, sans mot de passe. Retirez l’accès d’un agent qui quitte la mairie : il ne peut plus se connecter, ses publications restent.</p>
+      <ul class="m-list">${agents.map(x => `<li class="m-item"><div class="t"><strong>${esc(x.nom || x.email)}</strong><span class="m-small m-muted">${esc(x.email)}${x.email === moi ? ' · vous' : ''}</span></div>
+        ${x.email === moi ? '' : `<div class="m-actions"><button class="m-btn small" type="button" data-retirer="${esc(x.email)}">Retirer l’accès<span class="m-sr"> : ${esc(x.nom || x.email)}</span></button></div>`}</li>`).join('')}</ul>
+    </section>
+    <section class="m-card" aria-labelledby="t-ajout">
+      <h2 id="t-ajout">${ic('plus')}Donner accès à un agent</h2>
+      ${agents.length >= max ? `<p class="m-small">${max} agents au plus par espace : retirez d’abord un compte qui ne sert plus.</p>` : `
+      <form id="f-agent" novalidate>
+        <div class="m-row">
+          <label class="m-field"><span>Adresse e-mail professionnelle</span><input type="email" name="email" required autocomplete="off" spellcheck="false" maxlength="200" placeholder="prenom.nom@mairie-exemple.fr" aria-describedby="agent-etat" /></label>
+          <label class="m-field"><span>Nom affiché <small>(facultatif)</small></span><input type="text" name="nom" maxlength="80" placeholder="Accueil de la mairie" /></label>
+        </div>
+        <p id="agent-etat" class="m-small" role="status"></p>
+        <div class="m-actions"><button class="m-btn primary" type="submit">${ic('check')}Donner accès</button></div>
+        <p class="m-small m-muted">L’agent reçoit un e-mail qui lui indique où se connecter. Préférez une adresse nominative ou de service de la mairie, jamais une adresse personnelle.</p>
+      </form>`}
+    </section>`
+  $$<HTMLButtonElement>('[data-retirer]', vue).forEach(b => (b.onclick = async () => {
+    const email = b.dataset.retirer!
+    if (!confirm(`Retirer l’accès de ${email} ? Il ne pourra plus se connecter à cet espace.`)) return
+    try {
+      await api(`/communes/${commune.slug}/agents`, { method: 'POST', body: { retirer: email } })
+      statut(`Accès retiré : ${email}.`)
+      await vueAgents(vue)
+      $<HTMLElement>('#t-agents', vue)?.focus()
+    } catch (err) { statut((err as Error).message) }
+  }))
+  const f = $<HTMLFormElement>('#f-agent', vue)
+  if (!f) return
+  const inp = f.elements.namedItem('email') as HTMLInputElement
+  inp.oninput = () => inp.removeAttribute('aria-invalid')
+  f.onsubmit = async ev => {
+    ev.preventDefault()
+    const email = inp.value.trim().toLowerCase(), nom = (f.elements.namedItem('nom') as HTMLInputElement).value.trim()
+    const refus = (m: string) => { inp.setAttribute('aria-invalid', 'true'); $('#agent-etat', vue).innerHTML = `<span class="m-badge danger">Refusé</span> ${esc(m)}`; inp.focus() }
+    if (!inp.checkValidity() || !email) return refus('Indiquez une adresse e-mail complète, par exemple prenom.nom@mairie-exemple.fr.')
+    try {
+      const r = await api<{ invite: boolean }>(`/communes/${commune.slug}/agents`, { method: 'POST', body: { ajouter: email, nom } })
+      statut(r.invite ? `Accès donné à ${email} : un e-mail lui indique où se connecter.` : `Accès donné à ${email}. L’e-mail n’a pas pu partir : dites-lui de se connecter sur cette page avec son adresse.`)
+      await vueAgents(vue)
+    } catch (err) { refus((err as Error).message) }
+  }
+}
+
 /** Pied de page : télécharger tous les contenus de l'espace ouvert (réversibilité : formats ouverts, à tout moment).
  *  Sans espace ouvert (page de connexion), le lien disparaît. */
 function lienExport(slug?: string, nom?: string) {
@@ -255,11 +308,11 @@ function rendre() {
   let tabs: [typeof onglet, string, string, string][] = estAgglo() ? [
     ['communes', 'Communes', 'bus', 'actives et à activer'], ['messages', 'Messages de réseau', 'alert', enCours ? `${enCours} en cours` : 'aucun en cours'],
     ['lieux', 'Lieux', 'pin', 'déchèteries, tourisme…'], ['evenements', 'Événements', 'agenda', ''], ['couches', 'Travaux et couches', 'chantier', ''],
-    ['parcours', 'Parcours', 'trace', '']] : [
+    ['parcours', 'Parcours', 'trace', ''], ['agents', 'Agents', 'agents', 'qui a accès']] : [
     ['messages', 'Messages', 'alert', enCours ? `${enCours} en cours` : 'aucun en cours'], ['lieux', 'Lieux utiles', 'pin', ''],
     ['evenements', 'Événements', 'agenda', ''], ['couches', 'Travaux et marchés', 'chantier', 'et vos couches'], ['parcours', 'Parcours', 'trace', ''],
     ['stats', 'Statistiques', 'chart', `${affichagesMois} affichage${affichagesMois > 1 ? 's' : ''} ce mois-ci`], ['encart', 'Encart', 'code', ''],
-    ['identite', 'Identité', 'palette', identite.logo || identite.couleur ? '' : 'logo et couleur à ajouter']]
+    ['identite', 'Identité', 'palette', identite.logo || identite.couleur ? '' : 'logo et couleur à ajouter'], ['agents', 'Agents', 'agents', 'qui a accès']]
   // premiers pas : en tête tant qu'il en reste, puis simple aide en fin de ligne
   const faits = etapes().filter(e => e.fait).length, total = etapes().length
   if (estAgglo()) { /* pas de premiers pas de commune */ } else if (faits < total) tabs.unshift(['aide', 'Bien démarrer', 'check', `${faits} étape${faits > 1 ? 's' : ''} sur ${total}`])
@@ -293,7 +346,7 @@ function rendre() {
   // ligne horizontale (téléphone) : la rubrique ouverte reste visible, même en bout de ligne
   if (!vertical) { const t = $<HTMLElement>('.m-tabs'), b = $<HTMLElement>(`#tab-${onglet}`); t.scrollLeft = b.offsetLeft - (t.clientWidth - b.offsetWidth) / 2 }
   const vue = $('#m-vue')
-  ;({ aide: vueAide, messages: vueMessages, lieux: vueLieux, evenements: vueEvenements, couches: vueCouches, parcours: vueDessin, stats: vueStats, encart: vueEncart, identite: vueIdentite, communes: vueCommunes, options: vueOptions })[onglet](vue)
+  ;({ aide: vueAide, messages: vueMessages, lieux: vueLieux, evenements: vueEvenements, couches: vueCouches, parcours: vueDessin, stats: vueStats, encart: vueEncart, identite: vueIdentite, agents: vueAgents, communes: vueCommunes, options: vueOptions })[onglet](vue)
 }
 
 /** Rubrique de l'équipe Filanea : options de l'espace, selon son contrat (invisible des agents). */

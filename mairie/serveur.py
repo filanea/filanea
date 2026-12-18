@@ -1918,6 +1918,69 @@ def activer_commune(agglo, insee, email, nom_agent, auteur):
     return ident, m["nom"]
 
 
+# ------------------------------------------------------------------ agents de l'espace, gérés par la mairie elle-même
+AGENTS_MAX = 20  # par espace
+
+
+def agents_de(slug):
+    """Agents d'un espace (hors équipe Filanea) : e-mail et nom affiché."""
+    return sorted(({"email": e, "nom": c.get("nom", "")} for e, c in comptes().items()
+                   if slug in c.get("communes", []) and not est_filanea(c)), key=lambda x: x["email"])
+
+
+def modifier_agents(slug, auteur, ajout=None, retrait=None, nom_agent=""):
+    """Ajoute (ou rattache) un agent à l'espace, ou l'en retire ; un compte sans plus aucun espace est supprimé, et ses
+    sessions tombent aussitôt (le fichier est relu à chaque requête). Jamais soi-même, jamais un compte de l'équipe."""
+    f = os.path.join(ESPACE_DIR, "comptes.json")
+    cpt = lire_json(f, {"comptes": []})
+    liste = cpt.setdefault("comptes", [])
+    trouve = lambda e: next((c for c in liste if c.get("email", "").strip().lower() == e), None)
+    if ajout:
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[a-z]{2,}", ajout) or len(ajout) > 200:
+            raise Refus(400, "adresse e-mail invalide")
+        if len(agents_de(slug)) >= AGENTS_MAX:
+            raise Refus(400, f"{AGENTS_MAX} agents au plus par espace : retirez d’abord un compte qui ne sert plus")
+        c = trouve(ajout)
+        if c and est_filanea(c):
+            raise Refus(400, "ce compte a déjà accès à tous les espaces")
+        if c and slug in c.get("communes", []):
+            raise Refus(409, "cet agent a déjà accès à l’espace")
+        if c:
+            c["communes"] = sorted(set(c.get("communes", [])) | {slug})
+        else:
+            liste.append({"email": ajout, "nom": nom_agent or ajout.split("@")[0], "communes": [slug]})
+        action, qui = "agent ajouté", ajout
+    else:
+        if retrait == auteur:
+            raise Refus(400, "vous ne pouvez pas retirer votre propre compte : demandez-le à un collègue ou à l’équipe Filanea")
+        c = trouve(retrait or "")
+        if not c or est_filanea(c) or slug not in c.get("communes", []):
+            raise Refus(404, "agent inconnu dans cet espace")
+        c["communes"] = [x for x in c["communes"] if x != slug]
+        if not c["communes"]:
+            liste.remove(c)
+        action, qui = "agent retiré", retrait
+    ecrire_json(f, cpt)
+    with db() as c_:
+        journal(c_, auteur, action, f"{slug} compte {qui}")
+
+
+def envoyer_invitation_agent(email, nom_espace, par):
+    """Agent ajouté par un collègue : où se connecter (sans lien de connexion, qui reste demandé par l'agent lui-même)."""
+    msg = EmailMessage()
+    msg["To"] = email
+    nom_service, contact = marque()
+    msg["Subject"] = f"Accès à l’espace mairie {nom_service}"
+    msg.set_content(
+        f"Bonjour,\n\n{par} vous a donné accès à l’espace {nom_espace} sur {nom_service}, pour tenir à jour la carte : "
+        "lieux, messages, événements, travaux, balades.\n\n"
+        f"Pour vous connecter, ouvrez {ORIGIN}/mairie.html et indiquez cette adresse e-mail : "
+        "vous recevrez un lien de connexion, sans mot de passe à retenir.\n\n"
+        f"Si vous ne connaissez pas cette personne, ignorez ce message : sans connexion de votre part, rien ne se passe.\n\n"
+        f"{nom_service} · {contact}\n")
+    envoyer_mail(msg)
+
+
 def agenda_membre(agglo, insee, url, auteur):
     """Adresse de l'agenda du site d'une commune membre non active, enregistrée (ou retirée, url vide) par son intercommunalité."""
     m = next((x for x in membres(agglo) if x["insee"] == insee), None)
@@ -2191,7 +2254,7 @@ def limiter(cle, n, secondes):
 
 # ------------------------------------------------------------------ HTTP
 
-ROUTES = re.compile(r"^/api/mairie/communes/([a-z0-9-]+)/(contexte|messages|lieux|masques|corrections|photos|stats|parcours|trace|evenements|imports|signalements|identite|mesure-audience|export|logo|travaux|marches|couches|agenda-site|agenda-membre|osm|membres|modules|notif)(?:/([A-Za-z0-9_-]{6,40}))?$")
+ROUTES = re.compile(r"^/api/mairie/communes/([a-z0-9-]+)/(contexte|messages|lieux|masques|corrections|photos|stats|parcours|trace|evenements|imports|signalements|identite|mesure-audience|export|agents|logo|travaux|marches|couches|agenda-site|agenda-membre|osm|membres|modules|notif)(?:/([A-Za-z0-9_-]{6,40}))?$")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -2451,6 +2514,27 @@ class Handler(BaseHTTPRequestHandler):
             return self.envoyer(200, out | {"progres": progres(slug), "osm_envoi": bool(OSM_API) and ctx["genre"] != "agglo",
                                             "modules": modules(slug), "filanea": est_filanea(a),
                                             "equipements_salle": EQUIPEMENTS_SALLE})
+        if quoi == "agents":
+            if methode == "GET":
+                return self.envoyer(200, {"agents": agents_de(slug), "moi": a["email"], "max": AGENTS_MAX})
+            if methode == "POST":
+                limiter("agents:" + a["email"], 30, 3600)
+                d = self.corps()
+                ajout = str(d.get("ajouter") or "").strip().lower()
+                retrait = str(d.get("retirer") or "").strip().lower()
+                if bool(ajout) == bool(retrait):
+                    raise Refus(400, "indiquez un agent à ajouter ou à retirer")
+                with LOCK:
+                    modifier_agents(slug, a["email"], ajout=ajout or None, retrait=retrait or None,
+                                    nom_agent=texte(d, "nom", 80, requis=False))
+                invite = False
+                if ajout:
+                    try:
+                        envoyer_invitation_agent(ajout, ctx["nom"], a.get("nom") or a["email"])
+                        invite = True
+                    except Exception as e:
+                        log("invitation impossible", repr(e))
+                return self.envoyer(200, {"ok": True, "invite": invite, "agents": agents_de(slug)})
         if quoi == "export" and methode == "GET":
             limiter("export:" + a["email"], 30, 3600)
             donnees = export_commune(slug, t)
