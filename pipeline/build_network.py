@@ -12,7 +12,7 @@ Usage :
     python3 -I pipeline/build_network.py pipeline/tenants/coqueligo.json \
         --cache .cache --out public/data [--today 2026-11-13]
 """
-import argparse, csv, datetime as dt, filecmp, hashlib, io, json, math, os, re, shutil, subprocess, sys, time, urllib.error, urllib.request, zipfile
+import argparse, csv, datetime as dt, filecmp, hashlib, io, json, math, os, re, shutil, subprocess, sys, time, unicodedata, urllib.error, urllib.request, zipfile
 from collections import Counter, defaultdict
 from difflib import SequenceMatcher
 
@@ -68,6 +68,79 @@ def norm_key(name):
     s = re.sub(r"[^a-z0-9 ]", " ", s)
     s = re.sub(r"\b(st)\b", "saint", s)
     return re.sub(r"\s+", " ", s).strip()
+
+# noms d'arrêt qui ne disent pas où l'on est (« Centre », « Gare SNCF ») : toujours précisés par leur commune
+NOMS_GENERIQUES = {
+    "centre", "centre bourg", "centre ville", "bourg", "le bourg", "village", "le village", "chef lieu", "mairie",
+    "place de la mairie", "eglise", "place de l eglise", "gare", "gare sncf", "sncf", "gare routiere", "ancienne gare",
+    "la poste", "poste", "ecole", "ecoles", "groupe scolaire", "college", "lycee", "stade", "salle des fetes",
+    "salle polyvalente", "cimetiere", "place du marche", "passage a niveau", "rond point", "carrefour", "monument aux morts",
+    "bas", "haut", "nord", "sud", "zone artisanale", "z a", "piscine", "gendarmerie", "hopital", "pharmacie", "place", "pont"}
+
+
+def cle_nom(name):
+    """Nom réduit pour comparer : minuscules, sans accents ni ponctuation."""
+    s = unicodedata.normalize("NFD", name.lower())
+    s = "".join(c for c in s if unicodedata.category(c) != "Mn")
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9]", " ", s)).strip()
+
+
+def noms_precises(places, commune_de):
+    """Précise par sa commune le nom d'un pôle ambigu : générique (« Centre »), ou porté aussi par un pôle d'une autre
+    commune (« Champagne » à Annonay et à Tournon). commune_de(lat, lon) → nom de la commune, ou None (hors de France,
+    service injoignable) : le nom reste alors tel quel. Le séparateur suit l'usage du réseau (« Ville - Arrêt » ou
+    « Ville, Arrêt ») ; un nom qui contient déjà sa commune ou un séparateur n'est pas touché."""
+    noms = [p["name"] for p in places]
+    sep = " - " if sum(" - " in n for n in noms) >= sum(", " in n for n in noms) else ", "
+    candidats = defaultdict(list)
+    for i, n in enumerate(noms):
+        if " - " not in n and ", " not in n:
+            candidats[cle_nom(n)].append(i)
+    out = list(noms)
+    for cle, idx in candidats.items():
+        generique = cle in NOMS_GENERIQUES
+        if not generique and len(idx) < 2:
+            continue
+        communes = {i: commune_de(places[i]["lat"], places[i]["lon"]) for i in idx}
+        # homonymes tous dans la même commune (deux pôles voisins) : rien à distinguer
+        if not generique and len(set(communes.values())) < 2:
+            continue
+        for i in idx:
+            nom = "Gare SNCF" if cle == "sncf" else noms[i]
+            c = communes[i]
+            out[i] = f"{c}{sep}{nom}" if c and cle_nom(c) not in cle_nom(nom) else nom
+    return out
+
+
+def commune_cache(cache_path):
+    """commune_de(lat, lon) par l'API Géo (geo.api.gouv.fr, Licence Ouverte), mémorisée dans cache_path.
+    Après une première panne, plus d'appel : les noms non encore connus restent tels quels."""
+    try:
+        with open(cache_path, encoding="utf-8") as fh:
+            cache = json.load(fh)
+    except (OSError, ValueError):
+        cache = {}
+    etat = {"panne": False, "neufs": 0}
+
+    def commune_de(lat, lon):
+        k = f"{lat:.5f},{lon:.5f}"
+        if k not in cache and not etat["panne"]:
+            try:
+                d = fetch_json(f"https://geo.api.gouv.fr/communes?lat={lat:.5f}&lon={lon:.5f}&fields=nom&format=json")
+                cache[k] = d[0]["nom"] if d else None
+                etat["neufs"] += 1
+            except Exception as e:
+                log(f"communes des arrêts : API Géo injoignable ({e}), noms laissés tels quels")
+                etat["panne"] = True
+        return cache.get(k)
+
+    def enregistrer():
+        if etat["neufs"]:
+            with open(cache_path + ".part", "w", encoding="utf-8") as fh:
+                json.dump(cache, fh, ensure_ascii=False)
+            os.replace(cache_path + ".part", cache_path)
+    return commune_de, enregistrer
+
 
 def luminance(hex6):
     def ch(v):
@@ -1464,6 +1537,12 @@ def main():
         places.append({"name": stops[best]["name"], "lat": round(lat, 6), "lon": round(lon, 6),
                        "feeds": sorted({stops[m]["feed"] for m in members})})
     log(f"réconciliation : {len(ids)} arrêts → {len(places)} pôles ({cross_merges} rapprochements inter-flux)")
+    commune_de, enregistrer = commune_cache(os.path.join(args.cache, "communes-arrets.json"))
+    precis = noms_precises(places, commune_de)
+    enregistrer()
+    log(f"noms de pôles précisés par leur commune : {sum(p['name'] != n for p, n in zip(places, precis))}")
+    for p, n in zip(places, precis):
+        p["name"] = n
 
 
     # ------------------------------------------------ noms de lignes absents du flux : « origine – terminus » le plus fréquent

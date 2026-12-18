@@ -58,7 +58,7 @@ check(late.journeys.every(j => j.dep >= 86400), "aucun trajet TAD ne doit être 
 show(gare, place('Chantebise'), 22 * 3600) // pas de bus le soir → lendemain
 show(place('Gare Routière'), { lat: 45.2445, lon: 4.6637, label: 'Rue de Bourgogne (adresse)' }, 10 * 3600)
 
-const d = departures(net, net.places.find(p => p.name === 'Gare Routière')!.stops, { date: DATE, sec: 8 * 3600 }, { limit: 6 })
+const d = departures(net, net.places.find(p => p.name === gare.label)!.stops, { date: DATE, sec: 8 * 3600 }, { limit: 6 })
 console.log('\nProchains départs Gare routière lundi 8 h :', d.map(x => `${net.routes[x.trip.route].short} ${fmtHM(x.time)} → ${x.trip.headsign}`).join(' · '))
 check(d.length > 0, 'aucun départ à la gare routière')
 // --- itinéraires car + train (TER intégrés au calcul)
