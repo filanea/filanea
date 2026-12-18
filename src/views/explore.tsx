@@ -144,6 +144,13 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
   const nouveaux = useMemo(() => (pois?.pois ?? []).filter(x => estNouveau(x, now.date) && !poiHidden.includes(x.cat))
     .map(x => ({ x, d: distance(pos.lat, pos.lon, x.lat, x.lon) })).sort((a, b) => a.d - b.d), [pois, poiHidden, pos.lat, pos.lon, now.date])
   // résumé : une seule fois par catégorie d'abord, pour varier (sans les couches pratiques : parkings, toilettes…)
+  // « À venir » de Près d'ici : d'abord ce qui a lieu à moins de 10 km (par date), puis le reste du plus proche au plus loin ;
+  // sans coordonnées (événement saisi pour la commune), l'événement compte comme proche
+  const evtsResume = useMemo(() => {
+    const d = (e: (typeof evtsTous)[number]) => (e.lat && e.lon ? distance(pos.lat, pos.lon, e.lat, e.lon) : 0)
+    const proches = evtsTous.filter(e => d(e) <= 10000)
+    return [...proches, ...evtsTous.filter(e => d(e) > 10000).sort((x, y) => d(x) - d(y))].slice(0, 2)
+  }, [evtsTous, pos.lat, pos.lon])
   const lieuxResume = useMemo(() => {
     const vus = new Set<string>(), sorties = procheLieux.filter(l => !l.x.pratique)
     const un = sorties.filter(l => (vus.has(l.x.type) ? false : (vus.add(l.x.type), true)))
@@ -213,7 +220,7 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
       )}
       {evtsTous.length > 0 && (
         <Bloc id="evts-resume" icon="calendar" titre="À venir" action={<VoirTout label={`Agenda (${evtsTous.length})`} onClick={() => setTheme('agenda')} />}>
-          {evtsTous.slice(0, 2).map(e => <EvtRow key={e.id} e={e} today={now.date} onOpen={onEvenement} />)}
+          {evtsResume.map(e => <EvtRow key={e.id} e={e} today={now.date} onOpen={onEvenement} />)}
         </Bloc>
       )}
       {lieuxResume.length > 0 && (
