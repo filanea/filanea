@@ -367,7 +367,10 @@ function planWalk(net: Network, origin: Point, dest: Point, date: string, t0: nu
   // (on tolère un retard égal à la durée de la marche, au moins 15 min : attendre assis vaut mieux que marcher)
   const useful = (j: Journey) => !directWalk || (j.walkMeters < directWalk.walkMeters &&
     j.arr <= directWalk.arr + Math.max(15 * 60, directWalk.arr - directWalk.dep))
-  const kept = auPlusDeux(journeys.filter(j => useful(j) && !journeys.some(o => o !== j && (dominates(o, j) || walkier(o, j)))))
+  // détour : partir plus tôt pour n'arriver que 10 min avant au plus, au prix d'au moins une heure de trajet en plus
+  // (ex. Annonay → Saint-Rambert par Valence en 2 h 50, quand car + TER direct met 1 h 10 et arrive 5 min après)
+  const detour = (o: Journey, j: Journey) => o.arr <= j.arr + 600 && o.transfers <= j.transfers && (j.arr - j.dep) >= (o.arr - o.dep) + 3600
+  const kept = auPlusDeux(journeys.filter(j => useful(j) && !journeys.some(o => o !== j && (dominates(o, j) || walkier(o, j) || detour(o, j)))))
   return { journeys: kept.sort((a, b) => a.arr - b.arr || b.dep - a.dep).slice(0, 6), directWalk, notes }
 }
 
