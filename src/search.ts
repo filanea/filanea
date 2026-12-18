@@ -153,13 +153,12 @@ export async function searchAddress(q: string, near: { lat: number; lon: number 
     return [...ici, ...autour]
       .filter((f: any) => atteignable(net, f.geometry.coordinates[1], f.geometry.coordinates[0]))
       .filter((f: any) => (vus.has(f.properties.id) ? false : (vus.add(f.properties.id), true)))
-      .slice(0, 5).map((f: any) => ({
-        kind: 'address' as const,
-        label: f.properties.name,
-        detail: `${f.properties.postcode ?? ''} ${f.properties.city ?? ''}`.trim(),
-        lon: f.geometry.coordinates[0],
-        lat: f.geometry.coordinates[1],
-      }))
+      .slice(0, 5).map((f: any) => {
+        const [lon, lat] = f.geometry.coordinates, d = distance(near.lat, near.lon, lat, lon)
+        // une adresse lointaine dit sa distance, comme les arrêts : « Chemin de la boulangerie » à 40 km ne surprend plus
+        return { kind: 'address' as const, label: f.properties.name, lon, lat,
+          detail: `${f.properties.postcode ?? ''} ${f.properties.city ?? ''}`.trim() + (d > 15000 ? ` · ${Math.round(d / 1000)} km` : '') }
+      })
   } catch (e) {
     return (e as Error)?.name === 'AbortError' ? null : []
   }

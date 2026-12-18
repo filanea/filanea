@@ -961,7 +961,8 @@ button.card:active { transform: translateY(0) scale(.99); }
 .voir-liste { position: absolute; left: 12px; z-index: 3; display: inline-flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 18px;
   border-radius: 999px; background: var(--surface); color: var(--text); font-weight: 700; box-shadow: var(--shadow); transition: bottom .25s cubic-bezier(.2, .8, .2, 1); }
 .voir-liste:hover { background: var(--surface-2); }
-.shell.ib.desktop .voir-liste { bottom: 24px; left: calc(var(--pg) + 16px); }
+/* au-dessus de la barre de rubriques : sur un écran moyen, les deux se chevauchaient */
+.shell.ib.desktop .voir-liste { bottom: 104px; left: calc(var(--pg) + 16px); }
 @media (prefers-reduced-motion: reduce) { .voir-liste { transition: none; } }
 
 .liste-groupe { margin-top: 14px; }

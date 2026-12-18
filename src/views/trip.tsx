@@ -259,7 +259,7 @@ function Results({ net, now, res, at, fares, onOpen }: { net: Network; now: Now;
     <li>
       <button class="card journey" onClick={() => onOpen(-1)}>
         <div class="j-top"><span class="j-times"><Icon name="walk" size={18} /> À pied</span><span class="j-dur">{fmtDuration(res.directWalk.arr - res.directWalk.dep)}</span></div>
-        <div class="j-meta muted">{res.directWalk.walkMeters} m</div>
+        <div class="j-meta muted">{res.directWalk.walkMeters < 1000 ? `${Math.round(res.directWalk.walkMeters / 10) * 10} m` : `${(res.directWalk.walkMeters / 1000).toFixed(1).replace('.', ',')} km`}</div>
       </button>
     </li>
   )
