@@ -28,6 +28,7 @@ case "${1:-}" in
       maillage-donnees*) quoi="mise à jour quotidienne des horaires" ;;
       maillage-maj-donnees*) quoi="mise à jour forcée des horaires" ;;
       maillage-retour*) quoi="retour aux données précédentes" ;;
+      maillage-sauvegarde*) quoi="copie de la base de l'espace mairie (sauvegarde)" ;;
       *) quoi="$unite" ;;
     esac
     { echo "Subject: [Filanea] Échec : $quoi"; echo "To: $DEST"; echo "Content-Type: text/plain; charset=utf-8"; echo

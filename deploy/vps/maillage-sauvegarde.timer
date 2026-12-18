@@ -1,0 +1,9 @@
+[Unit]
+Description=Filanea : copie de la base de l'espace mairie, chaque nuit avant la sauvegarde du VPS (4 h 00)
+
+[Timer]
+OnCalendar=*-*-* 03:40:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
