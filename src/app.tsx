@@ -500,7 +500,7 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
   const viewTitle = tab === 'explore'
     ? detail?.kind === 'place' ? net.places[detail.id]?.name ?? 'Arrêt'
       : detail?.kind === 'route' ? `Ligne ${net.routes[detail.id]?.short ?? ''} ${net.routes[detail.id]?.long ?? ''}`.trim()
-      : detail?.kind === 'liste' ? 'Autour de vous' : detail?.kind === 'sources' ? 'Sources et qualité des données' : detail?.kind === 'fares' ? 'Tarifs' : detail?.kind === 'parcours' ? parcours.find(p => p.id === detail.id)?.nom ?? 'Parcours' : detail?.kind === 'evenement' ? evenements.find(e => e.id === detail.id)?.titre ?? 'Événement' : detail?.kind === 'poi' ? pois?.pois[detail.id]?.name ?? 'Lieu' : detail?.kind === 'salle' ? toutesSalles.find(x => x.cle === detail.cle)?.nom ?? 'Lieu' : detail?.kind === 'travaux' ? travaux.find(x => x.id === detail.id)?.titre ?? 'Travaux' : recherche != null ? 'Recherche' : INTERFACE_B && section === 'transports' ? 'Bus et trajets' : THEMES.find(([t]) => t === section)?.[1] ?? 'Explorer'
+      : detail?.kind === 'liste' ? 'La carte en liste' : detail?.kind === 'sources' ? 'Sources et qualité des données' : detail?.kind === 'fares' ? 'Tarifs' : detail?.kind === 'parcours' ? parcours.find(p => p.id === detail.id)?.nom ?? 'Parcours' : detail?.kind === 'evenement' ? evenements.find(e => e.id === detail.id)?.titre ?? 'Événement' : detail?.kind === 'poi' ? pois?.pois[detail.id]?.name ?? 'Lieu' : detail?.kind === 'salle' ? toutesSalles.find(x => x.cle === detail.cle)?.nom ?? 'Lieu' : detail?.kind === 'travaux' ? travaux.find(x => x.id === detail.id)?.titre ?? 'Travaux' : recherche != null ? 'Recherche' : INTERFACE_B && section === 'transports' ? 'Bus et trajets' : THEMES.find(([t]) => t === section)?.[1] ?? 'Explorer'
     : tab === 'trip' ? (trip.to?.label ? `Itinéraire vers ${trip.to.label}` : 'Itinéraire') : tab === 'alerts' ? (INTERFACE_B ? 'Trafic' : 'Info trafic') : 'Mes trajets'
   useEffect(() => { document.title = `${viewTitle} · ${identite?.nom || commune?.nom || net.tenant.name} · ${BRAND.name}` }, [viewTitle, identite?.nom])
   // changement d'écran : si l'élément qui avait le focus a disparu (fiche ouverte, retour), le focus va au titre du
@@ -721,7 +721,7 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
       {carteCompacte && <button class="btn retour-page" onClick={fermerCarteCompacte}><Icon name="back" size={20} /> Retour à la page</button>}
       {INTERFACE_B && accueilCarte && !compact && surLaCarte.groupes.length > 0 && (
         <button class="voir-liste" onClick={ouvrirListe} style={desktop ? undefined : { bottom: `calc(${sheetH + (INTERFACE_B ? 30 : 12)}px + env(safe-area-inset-bottom))` }}>
-          <Icon name="list" /> Autour de vous
+          <Icon name="list" /> Voir en liste
         </button>
       )}
       <Sheet snap={snap} setSnap={setSnap} onHeight={setSheetH} desktop={desktop} barre={INTERFACE_B ? DOCK_H : sansBarre ? 0 : 56} rubrique={rubrique} fermer={fermerRubrique} scrollKey={`${tab}|${stack.length}|${trip.selected}|${trip.booking}`}>

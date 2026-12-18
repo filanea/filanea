@@ -1,5 +1,5 @@
 // Piste B : ce qui se passe autour de soi (bus, infos de la mairie, travaux, sorties, lieux, balades), en liste
-// (« Autour de vous ») et en grandes cartes sur petit écran ; résumés courts (« 1 · 9 min ») et phrases complètes.
+// (« La carte en liste ») et en grandes cartes sur petit écran ; résumés courts (« 1 · 9 min ») et phrases complètes.
 import { useMemo } from 'preact/hooks'
 import { addDays, departures, distance, fmtDay, fmtHM, nearestPlaces, type Evenement, type MairieMessage, type Network, type Parcours, type Pois, type Travaux } from '../net'
 import { dansPeriode, type Periode } from '../agenda'
@@ -112,12 +112,12 @@ export function useSurLaCarte({ net, now, pos, centre, messages, travaux, evenem
   }, [net, now.sec, now.date, pos.lat, pos.lon, centre.lat, centre.lon, messages, travaux, evenements, pois, parcours])
 }
 
-/** « Autour de vous » : bus, infos, travaux, sorties, lieux et balades proches, par groupe, du plus proche au plus loin. */
+/** « La carte en liste » : bus, infos, travaux, sorties, lieux et balades proches, par groupe, du plus proche au plus loin. */
 export function ListeCarte({ groupes, onBack, onAction }: { groupes: Groupe[]; onBack: () => void; onAction: (a: ActionCarte) => void }) {
   return (
     <div class="sheet-body">
-      <Header title="Autour de vous" sub="Du plus proche au plus loin" icon="list" onBack={onBack} />
-      {groupes.length === 0 && <Empty icon="map" title="Rien à signaler autour de vous" />}
+      <Header title="La carte en liste" sub="Du plus proche au plus loin" icon="list" onBack={onBack} />
+      {groupes.length === 0 && <Empty icon="map" title="Rien à afficher sur la carte ici" />}
       {groupes.map(g => (
         <section key={g.id} class="liste-groupe" aria-labelledby={`lg-${g.id}`}>
           <h3 class="liste-titre" id={`lg-${g.id}`}>{g.titre}</h3>
