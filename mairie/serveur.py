@@ -2804,6 +2804,19 @@ class Handler(BaseHTTPRequestHandler):
         self.traiter("DELETE")
 
 
+JOURNAL_MOIS = 12  # journal des publications et signalements des agents : effacés au bout de 12 mois (accord de sous-traitance)
+
+
+def purger_journal(maintenant=None):
+    """Efface le journal des publications et les signalements des agents de plus de 12 mois (adresse e-mail de l'agent,
+    textes libres). Les contenus gardent leur auteur tant qu'ils existent. Renvoie le nombre de lignes effacées."""
+    m = maintenant or dt.datetime.now(PARIS)
+    y, mo = divmod(m.year * 12 + m.month - 1 - JOURNAL_MOIS, 12)
+    limite = m.replace(year=y, month=mo + 1, day=min(m.day, 28)).isoformat(timespec="seconds")
+    with LOCK, db() as c:
+        return c.execute("DELETE FROM journal WHERE ts < ?", (limite,)).rowcount + c.execute("DELETE FROM signalements WHERE ts < ?", (limite,)).rowcount
+
+
 def resume_lieux(heures=24):
     """Résumé du matin pour l'équipe (publier.sh --quotidien, envoyé par alerte.sh) : corrections de lieux qui ne
     s'appliquent plus (fiche d'origine disparue des données) et changements de lieux faits par les mairies depuis la veille."""
@@ -2850,12 +2863,14 @@ def main():
             print(r)
         return
     init_db()
+    purger_journal()
     publier_tout()
-    # chaque nuit, les messages arrivés à échéance disparaissent des fichiers publiés
+    # chaque nuit, les messages arrivés à échéance disparaissent des fichiers publiés ; le journal de plus de 12 mois aussi
     def nettoyage():
         while True:
             time.sleep(3600)
             try:
+                purger_journal()
                 publier_tout()
                 suivre_notes()
             except Exception as e:

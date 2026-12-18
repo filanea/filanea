@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Tests de l'export des contenus d'une commune (archive ZIP en formats ouverts, réversibilité).
+"""Tests de l'export des contenus d'une commune (archive ZIP en formats ouverts, réversibilité) et de la durée du
+journal des agents (12 mois).
 
 Sans réseau : base et contenus temporaires. Usage : python3 -I mairie/test_export.py
 """
@@ -55,6 +56,22 @@ class Export(unittest.TestCase):
         ics = z.read("evenements.ics").decode()
         self.assertIn("SUMMARY:Concert", ics)
         self.assertIn("DTSTART;TZID=Europe/Paris:20261220T200000", ics)
+
+
+class DureeDuJournal(unittest.TestCase):
+    def test_douze_mois(self):
+        S.init_db()
+        with S.db() as c:
+            c.execute("DELETE FROM journal")
+            c.execute("DELETE FROM signalements")
+            for ts in ("2025-11-30T10:00:00+01:00", "2025-12-19T10:00:00+01:00", "2026-12-17T10:00:00+01:00"):
+                c.execute("INSERT INTO journal VALUES (?,?,?,?)", (ts, "agent@test", "message publié", "x"))
+                c.execute("INSERT INTO signalements VALUES (?,?,?,?,?,?,?,?)", (ts, "x", "lieu", "1", "t", "osm", "texte", "agent@test"))
+        n = S.purger_journal(S.dt.datetime(2026, 12, 18, 12, 0, tzinfo=S.PARIS))
+        self.assertEqual(n, 2)  # seule la ligne de plus de 12 mois part, dans chaque table
+        with S.db() as c:
+            self.assertEqual([r[0][:10] for r in c.execute("SELECT ts FROM journal ORDER BY ts")], ["2025-12-19", "2026-12-17"])
+            self.assertEqual(c.execute("SELECT count(*) FROM signalements").fetchone()[0], 2)
 
 
 if __name__ == "__main__":
