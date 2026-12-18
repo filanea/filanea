@@ -158,6 +158,45 @@ def mots(s):
     return [m for m in re.findall(r"[a-z0-9]+", s) if len(m) >= 4 and m not in {"rue", "route", "chemin", "place", "avenue"}]
 
 
+# DATAtourisme met bout à bout les lignes de l'adresse : « 62 rue de l'Eglise Maison Chez Brice »,
+# « Quartier Tine Rodet n°8 07340 CHAMPAGNE Cave Saint Désirat ». On sépare la rue du nom du lieu.
+DEBUT_RUE = re.compile(r"^(\d+\s*(bis|ter)?,?\s+)?(rue|allée|allee|chemin|quartier|place|avenue|av\.|route|impasse|boulevard|bd|"
+                       r"lieu-dit|lieudit|montée|montee|quai|cours|passage|square|sentier|hameau|lotissement|za|zi|zac)\b", re.I)
+MOTS_LIEU = {"salle", "maison", "orangerie", "château", "chateau", "cave", "centre", "église", "eglise", "chapelle", "théâtre",
+             "theatre", "médiathèque", "mediatheque", "bibliothèque", "espace", "musée", "musee", "domaine", "halle", "halles",
+             "gymnase", "stade", "parc", "ferme", "auberge", "restaurant", "cinéma", "cinema", "foyer", "complexe", "mairie",
+             "office", "jardin", "jardins", "abbaye", "temple", "moulin", "grange", "manoir", "base", "camping", "piscine",
+             "école", "ecole", "collège", "college", "lycée", "lycee", "pavillon", "relais", "bar", "café", "cafe", "hôtel", "hotel"}
+LIAISONS = {"de", "du", "des", "la", "le", "les", "d", "l", "à", "au", "aux", "en", "sur"}
+
+
+def separer_adresse(adresse, cp="", commune=""):
+    """(nom du lieu, rue) à partir d'une adresse DATAtourisme ; nom vide quand rien ne le distingue de la rue.
+    Le code postal et la commune répétés en majuscules au milieu (« 07340 CHAMPAGNE ») sont retirés."""
+    mots_ = adresse.split()
+    propres, k = [], 0
+    while k < len(mots_):
+        w = mots_[k]
+        if re.fullmatch(r"\d{5}", w) and (not cp or w == cp):
+            k += 1
+            while k < len(mots_) and len(mots_[k]) > 1 and mots_[k].upper() == mots_[k] and any(c.isalpha() for c in mots_[k]):
+                k += 1
+            continue
+        propres.append(w)
+        k += 1
+    adresse = " ".join(propres)
+    if not DEBUT_RUE.match(adresse):
+        return "", adresse
+    mots_ = adresse.split()
+    for i in range(2, len(mots_)):
+        w, avant = mots_[i], mots_[i - 1].lower().rstrip("'’")
+        # un mot seul (« … Badaboum Théâtre », « Square Jean Moulin ») ne suffit pas à nommer le lieu
+        if w[:1].isupper() and w.lower().strip(",") in MOTS_LIEU and avant not in LIAISONS and i < len(mots_) - 1:
+            nom = " ".join(mots_[i:])
+            return (nom[0] + nom[1:].lower() if nom.isupper() else nom), " ".join(mots_[:i]).rstrip(" ,")
+    return "", adresse
+
+
 def categorie(classes, titre):
     noms = {c.rsplit("#", 1)[-1].rsplit("/", 1)[-1] for c in classes.split("|")}
     if ENFANTS.search(titre):
@@ -246,6 +285,7 @@ def main():
                 vus.add(cle)
                 cp, _, commune = (r.get("Code_postal_et_commune") or "").partition("#")
                 adresse = re.sub(r"\s+", " ", (r.get("Adresse_postale") or "").strip())
+                nom_lieu, adresse = separer_adresse(adresse, cp, commune)
                 # lieu : un lieu utile proche dont le nom figure dans l'adresse (« Médiathèque Le Châtelard »),
                 # sinon l'adresse telle quelle (la proximité seule ferait d'une école voisine la salle du marché de Noël)
                 adr = set(mots(adresse))
@@ -259,7 +299,7 @@ def main():
                     commun = w & adr
                     if w and len(commun) * 2 >= len(w) and commun - {"mairie", "eglise", "ecole", "gare", "poste", "marche"}:
                         candidats.append((d, p))
-                lieu = min(candidats, key=lambda x: x[0])[1][0] if candidats else (adresse or commune)
+                lieu = nom_lieu or (min(candidats, key=lambda x: x[0])[1][0] if candidats else (adresse or commune))
                 lien = next((c for c in (r.get("Contacts_du_POI") or "").split("#") if c.startswith(("http://", "https://"))), "")
                 cat, cat_label = categorie(r.get("Categories_de_POI") or "", titre)
                 uri = r.get("URI_ID_du_POI") or ""
