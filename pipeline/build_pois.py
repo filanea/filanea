@@ -500,6 +500,8 @@ def main():
                 for k in ("h", "t", "w"):
                     if extra.get(k):
                         osm[6][k] = extra[k]
+                if extra.get("h"):
+                    osm[6]["hs"] = src  # horaires venus de l'annuaire (sans « hs » : OpenStreetMap)
                 osm[6]["s"] = osm[6].get("s") or src
                 publics["enrichis"] += 1
                 sources_vues.add(src)
@@ -513,6 +515,8 @@ def main():
                 # services publics : la fiche officielle fait foi ; ailleurs, elle comble seulement les manques
                 if extra.get(k) and (cat == "services" or not x.get(k)):
                     x[k] = extra[k]
+                    if k == "h":
+                        x["hs"] = src
             x["s"] = x.get("s") or src
             publics["enrichis"] += 1
         else:
@@ -568,6 +572,8 @@ def main():
     out.sort(key=lambda p: (p[1], p[3], p[0]))
     doc = {
         "version": 1,
+        # source des horaires marquée lieu par lieu (« hs ») : sans marque, ils viennent d'OpenStreetMap
+        "horaires_sources": True,
         "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
         "source": " · ".join(["© contributeurs OpenStreetMap (ODbL)"] + [SOURCES[s] for s in sorted(sources_vues)]
                              + ([acceslibre.SOURCE] if al_source else [])),

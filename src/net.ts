@@ -305,6 +305,8 @@ export interface PoiCategory { id: string; label: string; color: string; pratiqu
 export interface Poi {
   i: number; name: string; cat: string; type: string; commune: string; lat: number; lon: number
   hours?: string; phone?: string; web?: string; access?: 'yes' | 'limited' | 'no'
+  /** d'où viennent les horaires : 'osm', un annuaire (clé de POI_SOURCES), 'mairie' ; absent : inconnu (données anciennes) */
+  hoursSrc?: string
   /** annuaire public qui a fourni ou complété la fiche ('sp' Service-Public.fr, 'edu' éducation, 'finess' santé, 'ademe' déchèteries, 'dt' offices de tourisme) */
   src?: string
   /** fiche complétée ou corrigée par la mairie (espace mairie) : nom de la commune, description, photo et son crédit */
@@ -384,14 +386,14 @@ export async function loadPois(): Promise<Pois | null> {
     const corr = new Map(extra.corrections.map(c => [c.cle, c]))
     const pois: Poi[] = osm.map((p: any[], i: number) => {
       const [name, cat, type, commune, lat, lon, x] = p
-      const poi: Poi = { i, name, cat, type, commune, lat, lon, hours: x?.h, phone: x?.t, web: x?.w, access: x?.a, src: x?.s, details: Array.isArray(x?.d) ? x.d : undefined,
+      const poi: Poi = { i, name, cat, type, commune, lat, lon, hours: x?.h, hoursSrc: x?.h ? (x.hs ?? (d.horaires_sources || !x?.s ? 'osm' : undefined)) : undefined, phone: x?.t, web: x?.w, access: x?.a, src: x?.s, details: Array.isArray(x?.d) ? x.d : undefined,
         acces: Array.isArray(x?.al) && typeof x.al[0] === 'string' && Array.isArray(x.al[1]) ? { id: x.al[0], constats: x.al[1] } : undefined }
       const c = corr.get(cle(p))
       return c ? appliquerCorrection(poi, c, cats) : poi
     })
     for (const a of extra.ajouts) {
       pois.push({ i: pois.length, name: a.nom, cat: a.cat, type: a.type || (cats.find(c => c.id === a.cat)?.label ?? a.cat), commune: a.agglo ? '' : a.commune_nom ?? '',
-        lat: a.lat, lon: a.lon, hours: a.horaires || undefined, phone: a.tel || undefined, web: a.web || undefined,
+        lat: a.lat, lon: a.lon, hours: a.horaires || undefined, hoursSrc: 'mairie', phone: a.tel || undefined, web: a.web || undefined,
         ajout: true, mairie: a.commune_nom || a.commune, mairieAgglo: a.agglo, desc: a.description || undefined,
         photo: a.photo ? contenusUrl(`photos/${a.photo}`) : undefined, photoCredit: a.photo ? a.photo_credit : undefined, nouveau: a.nouveau_jusqu || undefined, salle: salleDe(a) })
     }
@@ -407,7 +409,7 @@ export function appliquerCorrection(poi: Poi, c: CorrectionLieu, cats: PoiCatego
   if (c.nom) p.name = c.nom
   if (c.cat) { p.cat = c.cat; p.type = cats.find(k => k.id === c.cat)?.label ?? c.cat }
   if (c.lat != null && c.lon != null) { p.lat = c.lat; p.lon = c.lon }
-  if (c.horaires != null) p.hours = c.horaires || undefined
+  if (c.horaires != null) { p.hours = c.horaires || undefined; p.hoursSrc = 'mairie' }
   if (c.tel != null) p.phone = c.tel || undefined
   if (c.web != null) p.web = c.web || undefined
   if (c.description) p.desc = c.description

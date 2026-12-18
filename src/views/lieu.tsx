@@ -68,6 +68,8 @@ export function LieuView({ net, poi, pois, evenements, parcours, now, pos, onBac
             </table>
           )}
           {exceptions.length > 0 && <ul class="lieu-heures">{exceptions.map((l, k) => <li key={k}>{l}</li>)}</ul>}
+          {heures.length > 0 && <p class="muted small lieu-heures-src">{poi.hoursSrc === 'mairie' ? `Horaires donnés par ${parAuteur(poi.mairie, poi.mairieAgglo)}.`
+            : `Horaires : ${poi.hoursSrc === 'osm' ? 'OpenStreetMap' : poi.hoursSrc ? POI_SOURCES[poi.hoursSrc] ?? 'annuaire public' : `OpenStreetMap ou ${POI_SOURCES[poi.src!] ?? 'annuaire public'}`}, à vérifier auprès du lieu en cas de doute.`}</p>}
           {poi.details?.length ? <ul class="lieu-details">{poi.details.map((l, k) => <li key={k}>{l}</li>)}</ul> : null}
         </section>
       )}

@@ -302,6 +302,7 @@ input:focus, select:focus { border-color: var(--brand); outline: none; backgroun
 .lieu-semaine tr.auj th, .lieu-semaine tr.auj td { font-weight: 700; color: var(--text); }
 .lieu-semaine tr.auj th::before { content: ''; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--brand); margin: 0 6px 2px 0; }
 .lieu-semaine .plage { white-space: nowrap; } /* une plage ne se coupe pas : « 16 h – 19 h 30 » reste d'un bloc */
+.lieu-heures-src { margin: 0 0 10px; }
 .lieu-heures { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; font-variant-numeric: tabular-nums; }
 .lieu-constats { list-style: none; margin: 4px 0 8px; padding: 0; display: grid; gap: 6px; }
 .lieu-constats li { display: flex; align-items: flex-start; gap: 8px; line-height: 1.4; }
