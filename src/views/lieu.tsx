@@ -1,6 +1,6 @@
 // Fiche d'un lieu de la carte : infos pratiques, ce qui s'y passe, balades qui y passent, arrêts proches, « comment y aller ».
 import { useMemo } from 'preact/hooks'
-import { constatsAcces, distance, EQUIPEMENTS_SALLE, estNouveau, FICHE_ACCESLIBRE, parAuteur, lieuPrecis, etatOuverture, hoursLabel, POI_SOURCES, type Evenement, type Network, type Parcours, type Poi, type Pois } from '../net'
+import { constatsAcces, distance, EQUIPEMENTS_SALLE, estNouveau, FICHE_ACCESLIBRE, parAuteur, lieuPrecis, etatOuverture, hoursLabel, POI_SOURCES, semaineOsm, type Evenement, type Network, type Parcours, type Poi, type Pois } from '../net'
 import { normalize } from '../search'
 import { PoiBadge } from '../poiIcons'
 import { DistanceVous, Header, Icon } from '../ui'
@@ -31,6 +31,9 @@ export function LieuView({ net, poi, pois, evenements, parcours, now, pos, onBac
   const balades = useMemo(() => parcours.map(p => ({ p, d: auTrace(p, poi).d })).filter(x => x.d <= 150).sort((a, b) => a.d - b.d).slice(0, 3), [parcours, poi])
   const arrets = useMemo(() => net.places.map(p => ({ i: p.i, d: distance(p.lat, p.lon, poi.lat, poi.lon) })).filter(s => s.d <= 500).sort((a, b) => a.d - b.d).slice(0, 3), [net, poi])
   const heures = poi.hours ? hoursLabel(poi.hours) : []
+  // semaine lisible jour par jour ; à côté, seules les exceptions (dates, jours fériés) gardent leur libellé
+  const semaine = poi.hours ? semaineOsm(poi.hours, now.date) : null
+  const exceptions = semaine ? heures.filter(l => /\d{4}|jours fériés/.test(l)) : heures
   // fauteuil (OpenStreetMap) d'abord, puis ce que déclare acceslibre
   const constats = [
     ...(poi.access ? [{ texte: { yes: 'Accessible en fauteuil roulant', limited: 'Accès en fauteuil limité', no: 'Non accessible en fauteuil roulant' }[poi.access], attention: poi.access !== 'yes' }] : []),
@@ -58,7 +61,13 @@ export function LieuView({ net, poi, pois, evenements, parcours, now, pos, onBac
       {(heures.length > 0 || poi.details?.length) && (
         <section aria-labelledby="lieu-infos">
           <h3 class="section-title" id="lieu-infos"><Icon name="clock" size={16} /> Infos pratiques</h3>
-          {heures.length > 0 && <ul class="lieu-heures">{heures.map((l, k) => <li key={k}>{l}</li>)}</ul>}
+          {semaine && (
+            <table class="lieu-semaine">
+              <caption class="sr-only">Horaires d’ouverture</caption>
+              <tbody>{semaine.map(l => <tr key={l.jours} class={l.auj ? 'auj' : undefined}><th scope="row">{l.jours}{l.auj && <span class="sr-only"> (aujourd’hui)</span>}</th><td>{l.plages.split(', ').map((x, k) => <>{k > 0 && ', '}<span class="plage">{x}</span></>)}</td></tr>)}</tbody>
+            </table>
+          )}
+          {exceptions.length > 0 && <ul class="lieu-heures">{exceptions.map((l, k) => <li key={k}>{l}</li>)}</ul>}
           {poi.details?.length ? <ul class="lieu-details">{poi.details.map((l, k) => <li key={k}>{l}</li>)}</ul> : null}
         </section>
       )}

@@ -632,7 +632,7 @@ const RE_PLAGES = /^\d{1,2}:\d{2}-\d{1,2}:\d{2}(?:,\d{1,2}:\d{2}-\d{1,2}:\d{2})*
 type Plages = [number, number][]
 /** Une règle des horaires : à quels mois, dates, jours elle s'applique (absent : tous), et ses plages en minutes depuis
  *  minuit (une plage qui passe minuit finit après 1440 ; vide : fermé). */
-interface RegleOsm { mois?: Set<number>; du?: string; au?: string; jours?: Set<number>; ph: boolean; sansJours: boolean; plages: Plages }
+interface RegleOsm { mois?: Set<number>; du?: string; au?: string; jours?: Set<number>; ph: boolean; sansJours: boolean; plages: Plages; ajout?: boolean }
 
 /** Plage cyclique d'indices (« Sep-Jun » : de septembre à juin en passant par janvier). */
 const cycle = (a: number, b: number, n: number) => { const r: number[] = []; for (let i = a; ; i = (i + 1) % n) { r.push(i); if (i === b) break } return r }
@@ -644,9 +644,12 @@ function reglesOsm(h: string): RegleOsm[] | null {
   // « Th, Fr » : une seule liste de jours ; « …, Sa 10:00-17:00 » : une règle de plus
   const texte = h.replace(new RegExp(`\\b(${J_OSM}),\\s+(?=${J_OSM}\\b)`, 'g'), '$1,')
   const regles: RegleOsm[] = []
-  for (const brut of texte.split(new RegExp(`\\s*;\\s*|,\\s+(?=(?:${J_OSM}|${M_OSM}|\\d{4})\\b)`)).map(x => x.trim()).filter(Boolean)) {
-    let r = brut
-    const regle: RegleOsm = { ph: false, sansJours: true, plages: [] }
+  // « ; » : la règle remplace les précédentes pour ses jours ; « , » : elle ajoute ses plages (« Mo-Th 11:30-13:30, Mo 16:00-19:30 »)
+  const morceaux = texte.split(new RegExp(`(\\s*;\\s*|,\\s+(?=(?:${J_OSM}|${M_OSM}|\\d{4})\\b))`))
+  for (let m = 0; m < morceaux.length; m += 2) {
+    let r = morceaux[m].trim()
+    if (!r) continue
+    const regle: RegleOsm = { ph: false, sansJours: true, plages: [], ajout: m > 0 && morceaux[m - 1].trim() === ',' }
     const dt = r.match(RE_DATES)
     if (dt) {
       regle.du = iso(dt[1], dt[2], dt[3])
@@ -694,7 +697,7 @@ function plagesOsm(regles: RegleOsm[], date: string): Plages | null {
   let res: Plages | null = ferie ? null : []
   for (const r of regles) {
     if (!vaut(r)) continue
-    if (ferie ? r.ph || r.sansJours : r.sansJours || r.jours?.has(jour)) res = r.plages
+    if (ferie ? r.ph || r.sansJours : r.sansJours || r.jours?.has(jour)) res = r.ajout && r.plages.length ? [...(res ?? []), ...r.plages] : r.plages
   }
   return res
 }
@@ -737,6 +740,35 @@ export function etatOuverture(h: string, date: string, sec: number): { ouvert: b
     if (debut != null) return { ouvert: false, suite: `ouvre ${k === 0 ? '' : k === 1 ? 'demain ' : `${JOUR_NOM[new Date(`${d}T12:00:00Z`).getUTCDay()]} `}à ${heureMin(debut)}` }
   }
   return { ouvert: false, suite: '' }
+}
+
+/** Semaine type, du lundi au dimanche, jours aux horaires identiques regroupés : [« Lundi – jeudi », « 11 h 30 – 13 h 30,
+ *  16 h – 19 h 30 », aujourd'hui ?]. Chaque jour est lu sur sa prochaine date non fériée (période en cours) ; les exceptions
+ *  datées et les jours fériés restent dans le libellé brut. null si un jour ne se lit pas avec certitude. */
+export function semaineOsm(h: string, date: string): { jours: string; plages: string; auj: boolean }[] | null {
+  const regles = reglesOsm(h)?.filter(r => !r.du)
+  if (!regles?.length || regles.every(r => !r.plages.length)) return null
+  const today = new Date(`${date}T12:00:00Z`).getUTCDay()
+  const ligne = (p: Plages) => (!p.length ? 'Fermé' : p.some(([s, e]) => e - s >= 1440) ? '24 h/24'
+    : p.slice().sort((x, y) => x[0] - y[0]).map(([s, e]) => `${heureMin(s)} – ${heureMin(e)}`).join(', '))
+  const jours: { j: number; plages: string }[] = []
+  for (const j of [1, 2, 3, 4, 5, 6, 0]) {
+    let d = date
+    for (let k = 0; k < 14; k++) { d = addDays(date, k); if (new Date(`${d}T12:00:00Z`).getUTCDay() === j && !jourFerie(d)) break }
+    const p = plagesOsm(regles, d)
+    if (!p) return null
+    jours.push({ j, plages: ligne(p) })
+  }
+  const nom = (j: number) => JOUR_NOM[j][0].toUpperCase() + JOUR_NOM[j].slice(1)
+  const out: { jours: string; plages: string; auj: boolean }[] = []
+  for (let i = 0; i < 7;) {
+    let k = i
+    while (k + 1 < 7 && jours[k + 1].plages === jours[i].plages) k++
+    const groupe = jours.slice(i, k + 1)
+    out.push({ jours: k === i ? nom(jours[i].j) : k === 6 && i === 0 ? 'Tous les jours' : `${nom(jours[i].j)} – ${JOUR_NOM[jours[k].j]}`, plages: jours[i].plages, auj: groupe.some(x => x.j === today) })
+    i = k + 1
+  }
+  return out
 }
 
 export const fmtEur =(v: number) => (v === 0 ? 'Gratuit' : v.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' }))
