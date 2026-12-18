@@ -154,6 +154,19 @@ export function joursRestants(f: { end: string | null; days_left: number | null 
   return Math.round((Date.parse(f.end + 'T12:00:00Z') - Date.parse(parisNow().date + 'T12:00:00Z')) / 86400000)
 }
 
+/** Quand un arrêt n'a aucun départ dans les 48 h parce que les horaires publiés par le réseau s'arrêtent avant : la phrase
+ *  à afficher (« Les horaires publiés par le réseau s'arrêtent le 2 janvier… »), sinon null. Un arrêt sans bus ce jour-là
+ *  (dimanche, jour férié) garde le message habituel. */
+export function horairesNonPublies(net: Network, routes: number[], date: string): string | null {
+  const kinds = new Set<string>(routes.map(r => net.routes[r].kind).filter(k => k !== 'train'))
+  const fins = net.feeds.filter(f => kinds.has(f.kind)).map(f => f.end)
+  if (!fins.length || fins.some(e => !e)) return null
+  const fin = (fins as string[]).sort().at(-1)!
+  if (fin >= addDays(date, 2)) return null
+  const jour = new Date(fin + 'T12:00:00Z').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })
+  return `Les horaires publiés par le réseau ${fin < date ? 's’arrêtaient' : 's’arrêtent'} le ${jour}. Les suivants ne sont pas encore en ligne : ils s’afficheront dès leur publication.`
+}
+
 export function addDays(date: string, n: number): string {
   const d = new Date(date + 'T12:00:00Z')
   d.setUTCDate(d.getUTCDate() + n)

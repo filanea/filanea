@@ -16,6 +16,8 @@ interface WData {
   name: string; generated_at: string; window_start: string; window_days: number; valid_until?: string | null; operator_url?: string | null; territory?: string | null
   /** mention de la source de chaque flux affiché (encarts construits depuis décembre 2026) */
   sources?: string[]
+  /** fin des horaires publiés, par type de réseau (encarts construits depuis le 18/12/2026) */
+  fins?: Record<string, string>
   routes: WRoute[]; services: string[]; stops: WStop[]
   /** lieux de la commune (OpenStreetMap) : [nom, catégorie, type, lat, lon] */
   lieux?: [string, string, string, number, number][]
@@ -116,6 +118,19 @@ const linkHtml = (href: string, label: string, cls = 'w-link') =>
 /** Lien vers l'application (ou la page publique de la commune) : rien quand il est masqué (&liens=non). */
 const appli = (href: string, label: string, cls = 'w-link') => (sansLiens ? '' : linkHtml(href, label, cls))
 
+/** Arrêt sans départ parce que les horaires publiés par le réseau s'arrêtent avant demain : la phrase à afficher, sinon
+ *  null (un dimanche sans bus garde « aucun départ »). */
+function nonPublies(data: WData, stop: WStop, date: string): string | null {
+  if (!data.fins) return null
+  const fins = [...new Set(stop.deps.map(d => data.routes[d[2]].kind))].map(k => data.fins![k])
+  if (!fins.length || fins.some(f => !f)) return null
+  const fin = fins.sort().at(-1)!
+  const demain = new Date(date + 'T12:00:00Z'); demain.setUTCDate(demain.getUTCDate() + 1)
+  if (fin >= demain.toISOString().slice(0, 10)) return null
+  const jour = new Date(fin + 'T12:00:00Z').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'UTC' })
+  return `Horaires publiés par le réseau jusqu’au ${jour} ; les suivants ne sont pas encore en ligne.`
+}
+
 /** Bandeau compact (page d'accueil, colonne) : une ligne par arrêt, prochain départ de chaque direction. */
 function renderCompact(data: WData, now: { date: string; sec: number }) {
   const rows = data.stops.map(stop => {
@@ -125,7 +140,7 @@ function renderCompact(data: WData, now: { date: string; sec: number }) {
       const r = data.routes[g.route]
       return `<span class="w-chip">${pill(r)}<span class="sr">vers </span><span class="w-dir">${esc(g.head.replace(/^Genève, gare Cornavin$/, 'Genève Cornavin'))}</span> ${when(g.next[0].wait, g.next[0].at)}</span>`
     })
-    return `<li class="w-crow"><span class="w-cstop">${esc(shortName(data, stop))}</span>${items.length ? items.join('') : '<span class="w-muted">pas de départ avant demain</span>'}</li>`
+    return `<li class="w-crow"><span class="w-cstop">${esc(shortName(data, stop))}</span>${items.length ? items.join('') : `<span class="w-muted">${nonPublies(data, stop, now.date) ? 'horaires pas encore publiés' : 'pas de départ avant demain'}</span>`}</li>`
   }).join('')
   root.innerHTML = `
     <div class="w-ctop"><h1>Prochains bus à ${esc(data.name)}</h1>${appli(lien, 'Itinéraire', 'w-link w-small')}</div>
@@ -148,7 +163,7 @@ function renderVenir(data: WData, now: { date: string; sec: number }) {
     : new URL(`./?reseau=${reseau}&src=encart-venir&commune=${commune}&vers=${lat.toFixed(5)},${lon.toFixed(5)},${encodeURIComponent(nom)}`, location.href).toString()
   const blocks = near.map(({ s, m }) => `<section class="w-stop" aria-label="Arrêt ${esc(s.name)}">
       <h2>${esc(shortName(data, s))} <span class="w-walk">· ${walk(m)} min à pied</span></h2>
-      <ul>${rowsHtml(data, groupsOf(data, s, now), 4) || '<li class="w-muted">Aucun départ dans les prochaines 24 h.</li>'}</ul>
+      <ul>${rowsHtml(data, groupsOf(data, s, now), 4) || `<li class="w-muted">${nonPublies(data, s, now.date) ?? 'Aucun départ dans les prochaines 24 h.'}</li>`}</ul>
     </section>`).join('')
   root.innerHTML = `
     <header class="w-top"><h1>Venir en bus · ${esc(nom)}</h1><p class="w-muted">${esc(type)}</p></header>
@@ -162,10 +177,13 @@ function renderVenir(data: WData, now: { date: string; sec: number }) {
 function render(data: WData) {
   const now = parisNow()
   // données expirées (flux GTFS échu ou fenêtre précalculée dépassée) : on ne fait pas croire qu'il n'y a pas de bus
-  if ((data.valid_until && now.date > data.valid_until) || dayIndex(data.window_start, now.date) >= data.window_days) {
+  // tous les réseaux de l'encart échus (fin connue pour chacun) : message général ; sinon, arrêt par arrêt
+  const fins = data.fins ? data.routes.map(r => data.fins![r.kind]) : []
+  const finTout = !data.fins ? data.valid_until : fins.length && fins.every(Boolean) ? fins.sort().at(-1) : null
+  if ((finTout && now.date > finTout) || dayIndex(data.window_start, now.date) >= data.window_days) {
     root.innerHTML = `
       <header class="w-top"><h1>Prochains départs à ${esc(data.name)}</h1></header>
-      <p class="w-muted">Les horaires sont en cours de mise à jour.${data.operator_url ? ' En attendant, consultez le site du transporteur.' : ''}</p>
+      <p class="w-muted">${finTout && now.date > finTout ? `Les horaires publiés par le réseau s’arrêtaient le ${new Date(finTout + 'T12:00:00Z').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'UTC' })} ; les suivants ne sont pas encore en ligne.` : 'Les horaires sont en cours de mise à jour.'}${data.operator_url ? ' En attendant, consultez le site du transporteur.' : ''}</p>
       ${data.operator_url && /^https:\/\//.test(data.operator_url) ? `<footer class="w-foot"><a class="w-link" href="${esc(data.operator_url)}" target="_blank" rel="noopener">Site du transporteur<span class="sr"> (nouvel onglet)</span> ↗</a></footer>` : ''}`
     root.removeAttribute('aria-busy')
     return
@@ -195,7 +213,7 @@ function render(data: WData) {
     const short = stop.name.replace(new RegExp(`^${data.name},\\s*`, 'i'), '')
     return `<section class="w-stop" aria-label="Arrêt ${esc(stop.name)}">
       <h2>${esc(short)}</h2>
-      ${rows ? `<ul>${rows}</ul>` : '<p class="w-muted">Aucun départ dans les prochaines 24 h.</p>'}
+      ${rows ? `<ul>${rows}</ul>` : `<p class="w-muted">${nonPublies(data, stop, now.date) ?? 'Aucun départ dans les prochaines 24 h.'}</p>`}
     </section>`
   }).join('')
   root.innerHTML = `

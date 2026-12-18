@@ -2,7 +2,7 @@
 import { Fragment, type ComponentChildren } from 'preact'
 import { useEffect, useMemo, useState } from 'preact/hooks'
 import {
-  Network, Kind, KIND_LABEL, type Departure, etatOuverture, useMessages, estNouveau, stationLabel, departures, nearestPlaces, tripsOfRoute, referenceTrip, fmtHM, fmtDay, addDays, distance, inWindow, fmtDuration, routeKey, type Route, type Trip
+  Network, Kind, KIND_LABEL, type Departure, etatOuverture, useMessages, estNouveau, stationLabel, departures, nearestPlaces, tripsOfRoute, referenceTrip, fmtHM, fmtDay, addDays, horairesNonPublies, distance, inWindow, fmtDuration, routeKey, type Route, type Trip
 } from '../net'
 import { Bloc, BusWhen, Empty, Header, Icon, MairieMessages, MessageAccueil, Pill, ReportLink, RubriqueTete, TheoNotice, usePreview } from '../ui'
 import { busStatus, useBusRealtime } from '../busRealtime'
@@ -388,6 +388,15 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
   )
 }
 
+/** Arrêt sans départ dans les 48 h : dire si c'est faute d'horaires publiés par le réseau, pour ne pas faire croire
+ *  que les bus ne passent plus. */
+function AucunDepart({ net, routes, date }: { net: Network; routes: number[]; date: string }) {
+  const nonPublies = horairesNonPublies(net, routes, date)
+  return nonPublies
+    ? <Empty icon="clock" title="Horaires pas encore publiés">{nonPublies}</Empty>
+    : <Empty icon="clock" title="Aucun départ dans les 48 prochaines heures" />
+}
+
 /** `autreJour` : départs d'un autre jour (fiche d'un événement) : heures fixes, sans compte à rebours ni temps réel. */
 export function PlaceCard({ net, place, now, dist, onOpen, autreJour = false }: { net: Network; place: number; now: Now; dist?: number; onOpen: (i: number) => void; autreJour?: boolean }) {
   const p = net.places[place]
@@ -399,7 +408,7 @@ export function PlaceCard({ net, place, now, dist, onOpen, autreJour = false }: 
         <strong>{p.name}</strong>
         {dist != null && <span class="muted">{dist < 1000 ? `${Math.round(dist / 10) * 10} m` : `${(dist / 1000).toFixed(1)} km`}</span>}
       </div>
-      {groups.length === 0 && <div class="muted small">Aucun départ dans les 48 h</div>}
+      {groups.length === 0 && <div class="muted small">{horairesNonPublies(net, p.routes, now.date) ?? 'Aucun départ dans les 48 h'}</div>}
       {groups.map(g => (
         <DepRow class="dep-row" key={g.route + g.headsign} route={g.route}>
           <Pill route={net.routes[g.route]} small />
@@ -486,7 +495,7 @@ export function PlaceView({ net, id, now, pos, fav, toggleFav, onBack, onRoute, 
       <div class="sheet-body">
         <Header title={p.name} onBack={onBack} icon="bus" sub={[lignes, loin].filter(Boolean).join(' · ')} />
         <MairieMessages messages={msgs} />
-        {groupes.length === 0 && <Empty icon="clock" title="Aucun départ dans les 48 prochaines heures" />}
+        {groupes.length === 0 && <AucunDepart net={net} routes={busLines} date={now.date} />}
         <ul class="arret-lignes" aria-label="Prochains départs par ligne">
           {(toutes ? groupes : groupes.slice(0, MAX)).map(g => (
             <li key={`${g.route}|${g.headsign}`}>
@@ -542,7 +551,7 @@ export function PlaceView({ net, id, now, pos, fav, toggleFav, onBack, onRoute, 
 
       <section aria-labelledby="deps-title">
         <h3 class="section-title" id="deps-title">Prochains départs</h3>
-        {deps.length === 0 && <Empty icon="clock" title="Aucun départ dans les 48 prochaines heures" />}
+        {deps.length === 0 && <AucunDepart net={net} routes={busLines} date={now.date} />}
         <ul class="dep-list">
           {shown.map((x, k) => {
             const day = Math.floor(x.abs / 86400)
