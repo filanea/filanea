@@ -2201,9 +2201,11 @@ def envoyer_invitation(email, nom_commune, nom_agglo):
 
 
 def envoyer_mail(msg):
-    nom_service, _ = marque()
+    nom_service, contact = marque()
     if "Date" not in msg:
         msg["Date"] = formatdate(localtime=True)
+    if "Reply-To" not in msg and contact:
+        msg["Reply-To"] = contact  # l'adresse d'envoi n'est pas relevée : les réponses vont au contact du service
     if MAIL == "msmtp":
         if MAIL_FROM:
             msg["From"] = Address(nom_service, addr_spec=MAIL_FROM)
