@@ -11,7 +11,7 @@ import { useTrainRealtime } from '../realtime'
 import { refineWalks } from '../geometry'
 import { LOCATION_META, type SavedLocation } from '../store'
 import { PoiBadge } from '../poiIcons'
-import { distance, stationLabel, usePois } from '../net'
+import { distance, sourcesFinies, stationLabel, usePois } from '../net'
 
 type Now = { date: string; sec: number }
 
@@ -253,6 +253,7 @@ function legIcons(net: Network, j: Journey) {
 const KIND_PHRASE: Record<Kind, string> = { urbain: 'bus urbains', tad: 'transport à la demande', scolaire: 'lignes scolaires', region: 'cars Région', train: 'trains' }
 function Results({ net, now, res, at, fares, onOpen }: { net: Network; now: Now; res: PlanResult; at: { date: string; sec: number }; fares: Fares | null; onOpen: (k: number) => void }) {
   const isToday = at.date === now.date
+  const finies = sourcesFinies(net, at.date)
   // la marche passe en tête seulement si elle est courte ou nettement plus rapide ; sinon après les transports
   const aPiedDabord = walkFirst(res.directWalk, res.journeys)
   const carteAPied = res.directWalk && (
@@ -274,9 +275,10 @@ function Results({ net, now, res, at, fares, onOpen }: { net: Network; now: Now;
   return (
     <section ref={ref} class="trip-results">
       {res.notes.map((n, k) => <p key={k} class="notice">{n}</p>)}
+      {finies && <p class="notice warn">{finies.texte}</p>}
       {res.journeys.length === 0 && !res.directWalk && (
         <Empty icon="clock" title="Aucun trajet trouvé dans les 48 h">
-          {net.routes.some(r => r.kind === 'tad') ? "Essayez d'activer le transport à la demande. " : 'Essayez un autre horaire. '}
+          {net.routes.some(r => r.kind === 'tad') && !finies?.kinds.has('tad') ? "Essayez d'activer le transport à la demande. " : 'Essayez un autre horaire. '}
           {net.tenant.links.phone && <>Vous pouvez aussi contacter l'agence au {net.tenant.links.phone}.</>}
         </Empty>
       )}

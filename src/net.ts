@@ -169,6 +169,19 @@ export function horairesNonPublies(net: Network, routes: number[], date: string)
   return `Les horaires publiés par le réseau ${fin < date ? 's’arrêtaient' : 's’arrêtent'} le ${jour}. Les suivants ne sont pas encore en ligne : ils s’afficheront dès leur publication.`
 }
 
+/** Itinéraire : sources de bus dont les horaires publiés s'arrêtent avant la fin de la recherche (48 h), pour dire
+ *  pourquoi des trajets manquent au lieu de laisser croire qu'il n'y a pas de bus ; null si tout est couvert. */
+export function sourcesFinies(net: Network, date: string): { texte: string; kinds: Set<Kind> } | null {
+  const fins = net.feeds.filter(f => f.kind !== 'train' && f.end && f.end < addDays(date, 2)).sort((a, b) => a.end!.localeCompare(b.end!))
+  if (!fins.length) return null
+  const jour = (e: string) => new Date(e + 'T12:00:00Z').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })
+  const liste = fins.map(f => `${f.name} jusqu’au ${jour(f.end!)}`).join(', ')
+  return {
+    texte: `Horaires publiés par le réseau : ${liste}. Les suivants ne sont pas encore en ligne : ces trajets ne peuvent pas être proposés au-delà.`,
+    kinds: new Set(fins.map(f => f.kind as Kind)),
+  }
+}
+
 export function addDays(date: string, n: number): string {
   const d = new Date(date + 'T12:00:00Z')
   d.setUTCDate(d.getUTCDate() + n)
