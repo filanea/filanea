@@ -19,6 +19,7 @@ S = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(S)
 
 CTX = {"bbox": [5.85, 46.12, 6.25, 46.42]}
+TRONCON = [[6.0985, 46.2696], [6.0991, 46.2699], [6.0998, 46.2703]]  # ≈ 120 m
 J = lambda n: (S.today() + dt.timedelta(days=n)).isoformat()
 
 
@@ -55,6 +56,16 @@ class Travaux(unittest.TestCase):
         self.refus(trav(lat=48.85, lon=2.35), "territoire")
         self.refus(trav(titre=""), "titre")
         self.refus(trav(lien="http://exemple.fr"), "https://")
+
+    def test_troncon(self):
+        v = S.valider_travaux(trav(troncon=TRONCON, rue="Rue de Genève"), CTX)
+        self.assertEqual((v["troncon"][0], v["rue"]), (TRONCON[0], "Rue de Genève"))
+        self.assertNotIn("troncon", S.valider_travaux(trav(gene="pietons", troncon=TRONCON, rue="Rue de Genève"), CTX))  # pas pour Waze
+        self.assertNotIn("troncon", S.valider_travaux(trav(), CTX))
+        self.refus(trav(troncon=TRONCON), "nom de la rue")
+        self.refus(trav(troncon=[[6.0985, 46.2696], [6.0986, 46.2696]], rue="Rue de Genève"), "trop court")
+        self.refus(trav(troncon=[[5.9, 46.15], [6.2, 46.4]], rue="Rue de Genève"), "trop long")
+        self.refus(trav(troncon=[[6.0985, 46.2696], [2.35, 48.85]], rue="Rue de Genève"), "territoire")
 
 
 class Marches(unittest.TestCase):
@@ -124,7 +135,7 @@ class Publication(unittest.TestCase):
         with S.db() as c:
             c.execute("DELETE FROM travaux")
             c.execute("DELETE FROM marches")
-            c.execute("INSERT INTO travaux VALUES (?,?,?,?,?,?)", ("t1-id", slug, json.dumps(S.valider_travaux(trav(), CTX)), "", "", "test"))
+            c.execute("INSERT INTO travaux VALUES (?,?,?,?,?,?)", ("t1-id", slug, json.dumps(S.valider_travaux(trav(troncon=TRONCON, rue="Rue de Genève"), CTX)), "", "", "test"))
             c.execute("INSERT INTO travaux VALUES (?,?,?,?,?,?)", ("t2-id", slug, json.dumps(termine), "", "", "test"))
             c.execute("INSERT INTO marches VALUES (?,?,?,?,?,?)", ("m1-id", slug, json.dumps(S.valider_marche(marche(produits="Fruits, fromages"), CTX)), "", "", "test"))
             c.execute("DELETE FROM couches")
@@ -136,6 +147,19 @@ class Publication(unittest.TestCase):
             t = json.load(fh)["travaux"]
         self.assertEqual([x["titre"] for x in t], ["Réfection de la chaussée"])  # les travaux terminés ne sortent pas
         self.assertEqual(t[0]["commune_nom"], S.communes()[slug]["nom"])
+        # flux Waze de la commune (format CIFS) : seuls les travaux en cours ou à venir dont le tronçon est tracé
+        with open(os.path.join(dossier, f"waze-{slug}.json"), encoding="utf-8") as fh:
+            w = json.load(fh)["incidents"]
+        self.assertEqual(len(w), 1)
+        x = w[0]
+        self.assertEqual((x["id"], x["type"], x["subtype"], x["street"], x["direction"]),
+                         ("filanea-t1-id", "HAZARD", "HAZARD_ON_ROAD_LANE_CLOSED", "Rue de Genève", "BOTH_DIRECTIONS"))
+        pts = x["polyline"].split()
+        self.assertEqual(pts[:2], ["46.269600", "6.098500"])  # latitude d'abord
+        self.assertGreater(len(pts) // 2, len(TRONCON))  # un point tous les 50 m au plus
+        self.assertRegex(x["starttime"], r"^\d{4}-\d\d-\d\dT00:00:00[+-]\d\d:\d\d$")
+        self.assertTrue(x["starttime"].startswith(J(-2)) and x["endtime"].startswith(J(20) + "T23:59:59"))
+        self.assertLessEqual(len(x["description"]), 40)
         with open(os.path.join(dossier, "lieux.json"), encoding="utf-8") as fh:
             m = [x for x in json.load(fh)["ajouts"] if x.get("marche")]
         self.assertEqual(len(m), 1)

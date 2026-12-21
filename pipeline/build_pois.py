@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Lieux utiles du territoire (mairies, écoles, santé, équipements, commerces…) depuis OpenStreetMap,
 complétés par les annuaires publics (pipeline/lieux_publics.py : Service-Public.fr, éducation, FINESS, déchèteries
-de l'ADEME, offices de tourisme de DATAtourisme).
+de l'ADEME, offices de tourisme de DATAtourisme) et par l'accessibilité déclarée sur acceslibre (pipeline/acceslibre.py).
 
 Lit <datadir>/network.json (emprise du réseau, arrêts), interroge l'API Overpass et écrit <datadir>/pois.json :
   {"version": 1, "generated_at", "source", "categories": [{id, label, color, pratique?}],
    "pois": [[nom, catégorie, type, commune, lat, lon, {h: horaires, t: tél, w: site, a: fauteuil, s: source publique,
-             d: renseignements des couches pratiques}], …]}
+             d: renseignements des couches pratiques, al: [identifiant acceslibre, constats d'accessibilité]}], …]}
 Ne garde que les lieux à moins de RADIUS_M d'un arrêt du réseau : ce sont des destinations atteignables.
 Couches pratiques (défibrillateurs, toilettes, parkings, vélos, recharge, aires de jeux, points d'apport) : dans un rayon
 plus large (RAYON_PRATIQUE_M), marquées « pratique » ; l'application les masque par défaut.
@@ -30,7 +30,8 @@ import urllib.parse
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from lieux_publics import SOURCES, lieux_publics  # noqa: E402
+from lieux_publics import SOURCES, communes_desservies, lieux_publics  # noqa: E402
+import acceslibre  # noqa: E402
 
 OVERPASS = "https://overpass-api.de/api/interpreter"
 RADIUS_M = 1000
@@ -499,6 +500,8 @@ def main():
                 for k in ("h", "t", "w"):
                     if extra.get(k):
                         osm[6][k] = extra[k]
+                if extra.get("h"):
+                    osm[6]["hs"] = src  # horaires venus de l'annuaire (sans « hs » : OpenStreetMap)
                 osm[6]["s"] = osm[6].get("s") or src
                 publics["enrichis"] += 1
                 sources_vues.add(src)
@@ -512,6 +515,8 @@ def main():
                 # services publics : la fiche officielle fait foi ; ailleurs, elle comble seulement les manques
                 if extra.get(k) and (cat == "services" or not x.get(k)):
                     x[k] = extra[k]
+                    if k == "h":
+                        x["hs"] = src
             x["s"] = x.get("s") or src
             publics["enrichis"] += 1
         else:
@@ -532,6 +537,16 @@ def main():
         log(f"communes OSM : {sum(1 for c in communes if c)} / {len(out)}")
     except Exception as e:
         log(f"limites communales indisponibles ({e}) : communes déduites des arrêts")
+
+    # accessibilité déclarée sur acceslibre (entrée, stationnement, toilettes…) : jamais bloquante
+    al_source = False
+    try:
+        etabs = acceslibre.etablissements(set(communes_desservies(places, args.cache)), args.cache, tenant)
+        n = acceslibre.rapprocher([p for p in out if p[1] not in PRATIQUES], etabs)
+        al_source = n > 0
+        log(f"acceslibre : {n} lieux décrits ({len(etabs)} établissements renseignés dans les communes desservies)")
+    except Exception as e:
+        log(f"acceslibre indisponible ({e}) : lieux sans renseignements d'accessibilité")
 
     # nom générique (« Crèche », « Salle polyvalente ») ou porté par plusieurs lieux de communes différentes
     # (« École primaire ») : on précise la commune, sauf pour les enseignes (« Lidl » se comprend seul)
@@ -557,8 +572,11 @@ def main():
     out.sort(key=lambda p: (p[1], p[3], p[0]))
     doc = {
         "version": 1,
+        # source des horaires marquée lieu par lieu (« hs ») : sans marque, ils viennent d'OpenStreetMap
+        "horaires_sources": True,
         "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
-        "source": " · ".join(["© contributeurs OpenStreetMap (ODbL)"] + [SOURCES[s] for s in sorted(sources_vues)]),
+        "source": " · ".join(["© contributeurs OpenStreetMap (ODbL)"] + [SOURCES[s] for s in sorted(sources_vues)]
+                             + ([acceslibre.SOURCE] if al_source else [])),
         # toutes les catégories : la mairie peut ajouter un lieu d'une catégorie encore vide (tabac qui vend des titres) ;
         # l'application n'affiche dans sa légende que celles qui ont des lieux
         # couches pratiques marquées : l'application les masque par défaut et ne les montre que de près

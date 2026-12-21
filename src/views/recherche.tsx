@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { distance, type Evenement, type Network, type Parcours, type Pois } from '../net'
 import { normalize, searchAddress, searchEvenements, searchLocal, searchParcours, searchPois, type Suggestion } from '../search'
 import { Icon, Pill } from '../ui'
+import { compter } from '../mesure'
 import { PoiBadge } from '../poiIcons'
 import { quand } from './evenements'
 import { resume } from './parcours'
@@ -32,7 +33,7 @@ export function Recherche({ net, pois, evenements, parcours, today, near, q, set
     const ctrl = new AbortController()
     setAttente(true)
     const t = setTimeout(async () => {
-      const a = await searchAddress(q, near, ctrl.signal)
+      const a = await searchAddress(q, near, ctrl.signal, net)
       if (a && !ctrl.signal.aborted) { setAdresses(a); setAttente(false) }
     }, 300)
     return () => { clearTimeout(t); ctrl.abort() }
@@ -102,10 +103,19 @@ export function Recherche({ net, pois, evenements, parcours, today, near, q, set
   const tous = adr ? [...groupes, adr] : groupes
   const n = tous.reduce((s, g) => s + g.items.length, 0)
 
+  // recherche restée sans résultat 2 s (pas une frappe en cours) : comptée pour le bilan de la mairie, réduite à des mots par le serveur
+  const vide = !n && !attente && nq.length >= 3
+  useEffect(() => {
+    if (!vide) return
+    const t = setTimeout(() => compter({ type: 'recherche', cle: q.trim() }), 2000)
+    return () => clearTimeout(t)
+  }, [vide, q])
+
   const etat = n ? `${n} résultat${n > 1 ? 's' : ''}${attente ? ', recherche des adresses…' : ''}` : nq.length < 2 ? '' : attente ? 'Recherche…' : 'Aucun résultat'
 
   return (
     <div class="sheet-body recherche">
+      <h2 class="sr-only">Recherche</h2>
       <form class="recherche-barre" role="search" onSubmit={e => { e.preventDefault(); tous[0]?.items[0]?.select() }}>
         <label class="recherche-champ">
           <Icon name="search" size={20} />

@@ -29,7 +29,7 @@ export interface MapProps {
   onPlace: (i: number) => void
   onRoute: (i: number) => void
   /** Appelé quand la carte et les couches du réseau sont prêtes. */
-  onReady?: () => void
+  onReady?: (carte: MLMap) => void
   /** la personne commence à faire glisser la carte (pas les déplacements programmés) */
   onDrag?: () => void
   /** Fond de carte : plan (OSM vectoriel), Plan IGN, satellite (IGN) ou vélo (CyclOSM). */
@@ -252,6 +252,7 @@ export function MapView(props: MapProps) {
       m.addSource('parcours', { type: 'geojson', data: EMPTY })
       m.addSource('evenements', { type: 'geojson', data: EMPTY })
       m.addSource('travaux', { type: 'geojson', data: EMPTY })
+      m.addSource('travaux-troncons', { type: 'geojson', data: EMPTY })
       m.addSource('journey', { type: 'geojson', data: EMPTY })
       m.addSource('user', { type: 'geojson', data: EMPTY })
 
@@ -369,7 +370,11 @@ export function MapView(props: MapProps) {
       m.addLayer({ id: 'evenements-n', type: 'symbol', source: 'evenements', filter: ['>', ['get', 'n'], 1],
         layout: { 'text-field': ['to-string', ['get', 'n']], 'text-font': ['Noto Sans Bold'], 'text-size': 11, 'text-allow-overlap': true, 'text-ignore-placement': true },
         paint: { 'text-color': '#9d174d', 'text-translate': [11, -11] } })
-      // travaux : au-dessus des événements
+      // travaux : au-dessus des événements ; tronçon tracé par la mairie en tirets orange bordés de blanc, sous le losange
+      m.addLayer({ id: 'travaux-troncons-bord', type: 'line', source: 'travaux-troncons', layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': '#fff', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 5, 17, 11] } })
+      m.addLayer({ id: 'travaux-troncons', type: 'line', source: 'travaux-troncons', layout: { 'line-join': 'round' },
+        paint: { 'line-color': '#c2410c', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 3, 17, 6], 'line-dasharray': [1.6, 0.8] } })
       m.addImage('filanea-travaux', travauxImage(), { pixelRatio: 2 })
       m.addLayer({ id: 'travaux', type: 'symbol', source: 'travaux',
         layout: { 'icon-image': 'filanea-travaux', 'icon-size': ['case', ['get', 'sel'], 1.3, 1], 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'symbol-sort-key': ['case', ['get', 'sel'], 1, 0] } })
@@ -419,7 +424,7 @@ export function MapView(props: MapProps) {
       m.on('dragstart', () => onDrag.current?.())
       ready.current = true
       pending.current.splice(0).forEach(fn => fn())
-      onReady.current?.()
+      onReady.current?.(m)
     })
     return () => { m.remove(); map.current = null; ready.current = false }
   }, [])
@@ -610,8 +615,11 @@ export function MapView(props: MapProps) {
   useEffect(() => {
     whenReady(() => {
       const sel = props.travauxId
-      ;(map.current!.getSource('travaux') as GeoJSONSource).setData({ type: 'FeatureCollection', features: props.travaux.filter(x => x.id === sel || props.kinds.includes('travaux'))
+      const vus = props.travaux.filter(x => x.id === sel || props.kinds.includes('travaux'))
+      ;(map.current!.getSource('travaux') as GeoJSONSource).setData({ type: 'FeatureCollection', features: vus
         .map(x => ({ type: 'Feature', properties: { id: x.id, sel: x.id === sel }, geometry: { type: 'Point', coordinates: [x.lon, x.lat] } })) })
+      ;(map.current!.getSource('travaux-troncons') as GeoJSONSource).setData({ type: 'FeatureCollection', features: vus.filter(x => x.troncon && x.troncon.length > 1)
+        .map(x => ({ type: 'Feature', properties: { id: x.id }, geometry: { type: 'LineString', coordinates: x.troncon! } })) })
     })
   }, [props.travaux, props.travauxId, props.kinds.join(',')])
 
@@ -667,10 +675,18 @@ export function MapView(props: MapProps) {
   )
 }
 
+/** Au survol, l'info-bulle reste courte : au-delà, le clic l'épingle avec la liste complète. */
+const MAX_SURVOL = 4
+
 function LineTooltip({ net, hover, onRoute, onPlace, onClose }: {
   net: Network; hover: Hover; onRoute: (r: number) => void; onPlace: (pl: number) => void; onClose: () => void
 }) {
   const w = 300
+  // une rangée par ligne : ses parcours (variantes) ouvrent tous la même fiche
+  const parLigne = new Map<number, HoverItem[]>()
+  for (const it of hover.items) parLigne.set(it.route, [...(parLigne.get(it.route) ?? []), it])
+  const lignes = [...parLigne.values()]
+  const nRoutes = lignes.length
   const left = Math.max(8, Math.min(hover.x + 14, window.innerWidth - w - 8))
   const below = hover.y < window.innerHeight * 0.4
   const style = { left: `${left}px`, width: `${w}px`, ...(below ? { top: `${hover.y + 14}px` } : { bottom: `${window.innerHeight - hover.y + 14}px` }) }
@@ -700,7 +716,10 @@ function LineTooltip({ net, hover, onRoute, onPlace, onClose }: {
           </>
         )
       })()}
-      {hover.items.map(it => {
+      {hover.items.length > 0 && (hover.pinned
+        ? nRoutes > 1 && <div class="tip-titre">Choisissez votre ligne</div>
+        : <div class="tip-hint">{nRoutes > 1 ? `${nRoutes} lignes ici : cliquez pour figer et choisir la vôtre` : 'Cliquez pour ouvrir la fiche de la ligne'}</div>)}
+      {(hover.pinned ? lignes : lignes.slice(0, MAX_SURVOL)).map(([it, ...autres]) => {
         const r = net.routes[it.route]
         const body = (
           <>
@@ -709,15 +728,15 @@ function LineTooltip({ net, hover, onRoute, onPlace, onClose }: {
               <strong>{r.long}</strong>
               <span class="tip-od">{it.from && it.to
                 ? <>{it.from} <span aria-hidden="true">{it.both ? '⇄' : '→'}</span><span class="sr-only">{it.both ? ' et retour depuis ' : ' vers '}</span> {it.to}</>
-                : r.agency}</span>
+                : r.agency}{autres.length > 0 && ` · ${autres.length + 1} parcours`}</span>
             </span>
           </>
         )
         return hover.pinned
-          ? <button key={`${it.route}${it.from}${it.to}`} class="tip-row" onClick={() => onRoute(it.route)}>{body}</button>
-          : <div key={`${it.route}${it.from}${it.to}`} class="tip-row">{body}</div>
+          ? <button key={it.route} class="tip-row" onClick={() => onRoute(it.route)}>{body}</button>
+          : <div key={it.route} class="tip-row">{body}</div>
       })}
-      {!hover.pinned && hover.items.length > 0 && <div class="tip-hint">Cliquez pour choisir une ligne et ouvrir sa fiche</div>}
+      {!hover.pinned && nRoutes > MAX_SURVOL && <div class="tip-plus">et {nRoutes - MAX_SURVOL} autre{nRoutes - MAX_SURVOL > 1 ? 's' : ''} ligne{nRoutes - MAX_SURVOL > 1 ? 's' : ''} : cliquez pour tout voir</div>}
     </div>
   )
 }

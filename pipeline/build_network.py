@@ -12,7 +12,7 @@ Usage :
     python3 -I pipeline/build_network.py pipeline/tenants/coqueligo.json \
         --cache .cache --out public/data [--today 2026-11-13]
 """
-import argparse, csv, datetime as dt, hashlib, io, json, math, os, re, shutil, subprocess, sys, time, urllib.error, urllib.request, zipfile
+import argparse, csv, datetime as dt, filecmp, hashlib, io, json, math, os, re, shutil, subprocess, sys, time, unicodedata, urllib.error, urllib.request, zipfile
 from collections import Counter, defaultdict
 from difflib import SequenceMatcher
 
@@ -41,7 +41,8 @@ def parse_date(s):
 SMALL = {"de", "du", "des", "la", "le", "les", "lès", "les", "et", "sur", "en", "d", "l", "à", "au", "aux"}
 
 def nice_case(segment):
-    """Met en casse lisible un segment entièrement en majuscules."""
+    """Met en casse lisible un segment entièrement en majuscules (un mot en majuscules au milieu d'un nom
+    en casse normale est laissé : souvent un sigle, comme CERN ou SNCF)."""
     letters = [c for c in segment if c.isalpha()]
     if not letters or not all(c.isupper() for c in letters):
         return segment
@@ -56,7 +57,8 @@ def nice_case(segment):
 def nice_name(name):
     name = re.sub(r"\s+", " ", name.replace("–", "-")).strip()
     name = re.sub(r"\s*-\s+|\s+-\s*", " - ", name)
-    return " - ".join(nice_case(p) for p in name.split(" - "))
+    # « Départ > ARRIVÉE » (courses scolaires) : chaque côté est traité à part
+    return " > ".join(" - ".join(nice_case(p) for p in cote.split(" - ")) for cote in re.split(r"\s*>\s*", name))
 
 def norm_key(name):
     s = name.lower()
@@ -66,6 +68,79 @@ def norm_key(name):
     s = re.sub(r"[^a-z0-9 ]", " ", s)
     s = re.sub(r"\b(st)\b", "saint", s)
     return re.sub(r"\s+", " ", s).strip()
+
+# noms d'arrêt qui ne disent pas où l'on est (« Centre », « Gare SNCF ») : toujours précisés par leur commune
+NOMS_GENERIQUES = {
+    "centre", "centre bourg", "centre ville", "bourg", "le bourg", "village", "le village", "chef lieu", "mairie",
+    "place de la mairie", "eglise", "place de l eglise", "gare", "gare sncf", "sncf", "gare routiere", "ancienne gare",
+    "la poste", "poste", "ecole", "ecoles", "groupe scolaire", "college", "lycee", "stade", "salle des fetes",
+    "salle polyvalente", "cimetiere", "place du marche", "passage a niveau", "rond point", "carrefour", "monument aux morts",
+    "bas", "haut", "nord", "sud", "zone artisanale", "z a", "piscine", "gendarmerie", "hopital", "pharmacie", "place", "pont"}
+
+
+def cle_nom(name):
+    """Nom réduit pour comparer : minuscules, sans accents ni ponctuation."""
+    s = unicodedata.normalize("NFD", name.lower())
+    s = "".join(c for c in s if unicodedata.category(c) != "Mn")
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9]", " ", s)).strip()
+
+
+def noms_precises(places, commune_de):
+    """Précise par sa commune le nom d'un pôle ambigu : générique (« Centre »), ou porté aussi par un pôle d'une autre
+    commune (« Champagne » à Annonay et à Tournon). commune_de(lat, lon) → nom de la commune, ou None (hors de France,
+    service injoignable) : le nom reste alors tel quel. Le séparateur suit l'usage du réseau (« Ville - Arrêt » ou
+    « Ville, Arrêt ») ; un nom qui contient déjà sa commune ou un séparateur n'est pas touché."""
+    noms = [p["name"] for p in places]
+    sep = " - " if sum(" - " in n for n in noms) >= sum(", " in n for n in noms) else ", "
+    candidats = defaultdict(list)
+    for i, n in enumerate(noms):
+        if " - " not in n and ", " not in n:
+            candidats[cle_nom(n)].append(i)
+    out = list(noms)
+    for cle, idx in candidats.items():
+        generique = cle in NOMS_GENERIQUES
+        if not generique and len(idx) < 2:
+            continue
+        communes = {i: commune_de(places[i]["lat"], places[i]["lon"]) for i in idx}
+        # homonymes tous dans la même commune (deux pôles voisins) : rien à distinguer
+        if not generique and len(set(communes.values())) < 2:
+            continue
+        for i in idx:
+            nom = "Gare SNCF" if cle == "sncf" else noms[i]
+            c = communes[i]
+            out[i] = f"{c}{sep}{nom}" if c and cle_nom(c) not in cle_nom(nom) else nom
+    return out
+
+
+def commune_cache(cache_path):
+    """commune_de(lat, lon) par l'API Géo (geo.api.gouv.fr, Licence Ouverte), mémorisée dans cache_path.
+    Après une première panne, plus d'appel : les noms non encore connus restent tels quels."""
+    try:
+        with open(cache_path, encoding="utf-8") as fh:
+            cache = json.load(fh)
+    except (OSError, ValueError):
+        cache = {}
+    etat = {"panne": False, "neufs": 0}
+
+    def commune_de(lat, lon):
+        k = f"{lat:.5f},{lon:.5f}"
+        if k not in cache and not etat["panne"]:
+            try:
+                d = fetch_json(f"https://geo.api.gouv.fr/communes?lat={lat:.5f}&lon={lon:.5f}&fields=nom&format=json")
+                cache[k] = d[0]["nom"] if d else None
+                etat["neufs"] += 1
+            except Exception as e:
+                log(f"communes des arrêts : API Géo injoignable ({e}), noms laissés tels quels")
+                etat["panne"] = True
+        return cache.get(k)
+
+    def enregistrer():
+        if etat["neufs"]:
+            with open(cache_path + ".part", "w", encoding="utf-8") as fh:
+                json.dump(cache, fh, ensure_ascii=False)
+            os.replace(cache_path + ".part", cache_path)
+    return commune_de, enregistrer
+
 
 def luminance(hex6):
     def ch(v):
@@ -94,17 +169,22 @@ def simplify(points, tol_m=8.0):
         i, j = stack.pop()
         (x1, y1), (x2, y2) = xy[i], xy[j]
         dx, dy = x2 - x1, y2 - y1
-        L = math.hypot(dx, dy) or 1e-9
+        L = math.hypot(dx, dy)
         best, idx = 0.0, -1
         for k in range(i + 1, j):
             x0, y0 = xy[k]
-            d = abs(dy * x0 - dx * y0 + x2 * y1 - y2 * x1) / L
+            # boucle (extrémités confondues) : distance au point de départ, sinon la boucle disparaît
+            d = abs(dy * x0 - dx * y0 + x2 * y1 - y2 * x1) / L if L > 1e-6 else math.hypot(x0 - x1, y0 - y1)
             if d > best:
                 best, idx = d, k
         if best > tol_m and idx > 0:
             keep[idx] = True
             stack += [(i, idx), (idx, j)]
     return [p for p, k in zip(points, keep) if k]
+
+# tracés recalés sur la chaussée : tolérance de simplification. Au-delà de ~1 m, l'anneau d'un petit rond-point
+# (rayon 15 m : un sommet est à 3,5 m de la corde) disparaît et le tracé traverse l'îlot.
+TOL_CHAUSSEE = 1.0
 
 # ---------------------------------------------------------------- lecture GTFS
 
@@ -146,6 +226,11 @@ def download(url, dest, max_age_h=12):
                              check=True, capture_output=True, text=True).stdout
         lm = [l.split(":", 1)[1].strip() for l in out.splitlines() if l.lower().startswith("last-modified:")]
         meta = {"last_modified": lm[-1] if lm else None, "final_url": url}
+    if os.path.exists(dest) and not filecmp.cmp(dest, dest + ".part", shallow=False):
+        # nouvelle version : l'ancienne reste à côté, pour combler les jours que la nouvelle laisserait vides
+        os.replace(dest, dest + ".precedent")
+        if os.path.exists(dest + ".meta.json"):
+            shutil.copy(dest + ".meta.json", dest + ".precedent.meta.json")
     os.replace(dest + ".part", dest)
     json.dump(meta, open(dest + ".meta.json", "w"))
     return meta
@@ -454,7 +539,7 @@ def match_to_roads(feats, osrm_url, kinds, cache_path, step_m=35.0, chunk=200, r
             if drop_spurs:
                 new = drop_short_spurs(new, f.get("_stops", ()))
             st["dev"] += deviations(resample(orig, 30.0), new)
-            f["geometry"]["coordinates"] = simplify([(round(x, 5), round(y, 5)) for x, y in new], 3.5)
+            f["geometry"]["coordinates"] = simplify([(round(x, 5), round(y, 5)) for x, y in new], TOL_CHAUSSEE)
             f["properties"]["matched"] = 1
         done += 1
         if done % 25 == 0:
@@ -631,7 +716,7 @@ def check_against_stops(feats, osrm_url, kinds, cache_path, max_off=120, ratio=1
         if fixed or spurs:
             report["fixed_features"] += 1
             report["fixed_portions"] += fixed
-            f["geometry"]["coordinates"] = simplify([(round(x, 5), round(y, 5)) for x, y in new], 3.5)
+            f["geometry"]["coordinates"] = simplify([(round(x, 5), round(y, 5)) for x, y in new], TOL_CHAUSSEE)
     json.dump(cache, open(cache_path, "w"))
     log(f"contrôle des tracés : {report['checked']} tracés, {report['fixed_portions']} portions refaites sur {report['fixed_features']} tracés, "
         f"{report.get('spurs_removed', 0)} éperons supprimés")
@@ -868,19 +953,20 @@ def apply_corrections(feats, corrections, key_of, near_m=60.0):
 
 # ---------------------------------------------------------------- tracé d'affichage : un seul trait par rue
 
-def display_lines(feats, tol_m=25.0, same_m=6.0, min_cos=0.85, step_m=8.0, min_run_m=15.0):
+def display_lines(feats, tol_m=15.0, same_m=6.0, min_cos=0.85, step_m=8.0, min_piece_m=40.0, join_m=2.0, max_join_m=60.0):
     """
     Tracé dessiné sur la carte : pour chaque ligne, chaque rue n'est tracée qu'une fois, quel que soit le
     nombre de sens et de variantes qui l'empruntent. Un point d'un tracé est « déjà dessiné » s'il est à moins
     de same_m d'un trait retenu, ou à moins de tol_m d'un trait retenu ALLANT DANS LA MÊME DIRECTION (dans un
     sens ou dans l'autre, |cos| ≥ min_cos) : deux chaussées d'une même route fusionnent, mais pas les côtés
-    d'un rond-point, une bretelle ou une rue voisine perpendiculaire. Tracés pris du plus long au plus court ;
-    d'un tracé, on garde les portions non dessinées (plus longues que min_run_m), raccordées à leurs voisins.
+    d'un rond-point, une bretelle ou une rue voisine perpendiculaire. tol_m reste sous le diamètre d'un petit
+    rond-point (~25 m), dont les côtés opposés vont eux aussi « dans la même direction ». Tracés pris du plus long au plus court.
+    Pour un dessin sans coupure ni bout errant :
+    - chaque portion nouvelle suit son propre chemin jusqu'à rejoindre le trait déjà dessiné (à join_m près,
+      au plus max_join_m plus loin), puis s'y accroche exactement : ni saut, ni raccourci à travers un îlot ;
+    - une portion de moins de min_piece_m est abandonnée (petit écart d'une variante, déjà lisible).
     lines.geojson reste inchangé : il sert aux info-bulles et au découpage des itinéraires.
     """
-    def xy(lon, lat, lat0):
-        return (lon * 111320 * math.cos(math.radians(lat0)), lat * 110540)
-
     def length(c):
         return sum(haversine(a[1], a[0], b[1], b[0]) for a, b in zip(c, c[1:]))
 
@@ -891,45 +977,56 @@ def display_lines(feats, tol_m=25.0, same_m=6.0, min_cos=0.85, step_m=8.0, min_r
     cell = 40.0
     for route, fs in by_route.items():
         lat0 = fs[0]["geometry"]["coordinates"][0][1]
+        kx = 111320 * math.cos(math.radians(lat0))
+        xy = lambda p: (p[0] * kx, p[1] * 110540)
+        ll = lambda x, y: (round(x / kx, 6), round(y / 110540, 6))
         segs, grid = [], defaultdict(list)
 
         def add(coords):
-            c = [xy(x, y, lat0) for x, y in coords]
+            c = [xy(p) for p in coords]
             for (x1, y1), (x2, y2) in zip(c, c[1:]):
                 L = math.hypot(x2 - x1, y2 - y1)
                 if L < 1e-6:
                     continue
                 k = len(segs)
-                segs.append((x1, y1, x2, y2, (x2 - x1) / L, (y2 - y1) / L))
+                segs.append((x1, y1, x2, y2, (x2 - x1) / L, (y2 - y1) / L, L))
                 for gx in range(int(min(x1, x2) // cell) - 1, int(max(x1, x2) // cell) + 2):
                     for gy in range(int(min(y1, y2) // cell) - 1, int(max(y1, y2) // cell) + 2):
                         grid[(gx, gy)].append(k)
 
-        def covered(px, py, ux, uy):
+        def nearest(px, py, ux=None, uy=None):
+            """(distance, point projeté) sur le trait dessiné le plus proche ; avec une direction, le trait
+            doit être à moins de same_m, ou à moins de tol_m et de même direction (sinon None)."""
+            best = None
             for k in grid.get((int(px // cell), int(py // cell)), ()):
-                ax, ay, bx, by, vx, vy = segs[k]
-                L = math.hypot(bx - ax, by - ay)
+                ax, ay, bx, by, vx, vy, L = segs[k]
                 t = max(0.0, min(L, (px - ax) * vx + (py - ay) * vy))
-                d = math.hypot(px - ax - t * vx, py - ay - t * vy)
-                if d <= same_m or (d <= tol_m and abs(ux * vx + uy * vy) >= min_cos):
-                    return True
-            return False
+                qx, qy = ax + t * vx, ay + t * vy
+                d = math.hypot(px - qx, py - qy)
+                if ux is not None and not (d <= same_m or (d <= tol_m and abs(ux * vx + uy * vy) >= min_cos)):
+                    continue
+                if best is None or d < best[0]:
+                    best = (d, (qx, qy))
+            return best
 
         props = fs[0]["properties"]
-        for f in sorted(fs, key=lambda f: -length(f["geometry"]["coordinates"])):
-            coords = f["geometry"]["coordinates"]
-            # polyligne densifiée, chaque point avec la direction de son segment
+        for coords in sorted((f["geometry"]["coordinates"] for f in fs), key=lambda c: -length(c)):
+            # polyligne densifiée (en mètres), chaque point avec la direction de son segment
             dense, dirs = [], []
             for a, b in zip(coords, coords[1:]):
-                n = max(1, int(haversine(a[1], a[0], b[1], b[0]) // step_m))
-                (ax, ay), (bx, by) = xy(a[0], a[1], lat0), xy(b[0], b[1], lat0)
-                L = math.hypot(bx - ax, by - ay) or 1e-9
+                (ax, ay), (bx, by) = xy(a), xy(b)
+                L = math.hypot(bx - ax, by - ay)
+                if L < 1e-6:
+                    continue
+                n = max(1, int(L // step_m))
                 for j in range(n):
-                    dense.append((a[0] + (b[0] - a[0]) * j / n, a[1] + (b[1] - a[1]) * j / n))
+                    dense.append((ax + (bx - ax) * j / n, ay + (by - ay) * j / n))
                     dirs.append(((bx - ax) / L, (by - ay) / L))
-            dense.append(tuple(coords[-1]))
-            dirs.append(dirs[-1] if dirs else (1.0, 0.0))
-            flags = [covered(*xy(x, y, lat0), *u) for (x, y), u in zip(dense, dirs)]
+            if not dense:
+                continue
+            dense.append(xy(coords[-1]))
+            dirs.append(dirs[-1])
+            flags = [nearest(px, py, ux, uy) is not None for (px, py), (ux, uy) in zip(dense, dirs)]
             pieces, i = [], 0
             while i < len(dense):
                 if flags[i]:
@@ -938,14 +1035,37 @@ def display_lines(feats, tol_m=25.0, same_m=6.0, min_cos=0.85, step_m=8.0, min_r
                 j = i
                 while j + 1 < len(dense) and not flags[j + 1]:
                     j += 1
-                piece = dense[max(0, i - 1): j + 2]  # raccord avec la portion déjà tracée
-                if len(piece) >= 2 and length(piece) >= min_run_m:
-                    pieces.append(simplify([(round(x, 5), round(y, 5)) for x, y in piece], 1.5))
+                run = dense[i: j + 1]
+                # accroche : la portion suit son propre chemin jusqu'au point où elle rejoint vraiment le trait
+                # déjà dessiné (≤ join_m), puis s'y colle par projection. Jamais de raccord au trait « le plus
+                # proche » : dans un petit rond-point, ce serait l'autre côté de l'îlot.
+                for k, step in ((i - 1, -1), (j + 1, 1)):
+                    if not 0 <= k < len(dense):
+                        continue
+                    ext, walked = [], 0.0
+                    while 0 <= k < len(dense):
+                        near = nearest(*dense[k])
+                        if near and near[0] <= join_m:
+                            ext.append(near[1])
+                            break
+                        if walked > max_join_m:  # rejoint seulement en parallèle : projection sur le trait de même direction
+                            near = nearest(*dense[k], *dirs[k])
+                            if near:
+                                ext.append(near[1])
+                            break
+                        ext.append(dense[k])
+                        if 0 <= k + step < len(dense):
+                            walked += math.hypot(dense[k + step][0] - dense[k][0], dense[k + step][1] - dense[k][1])
+                        k += step
+                    run = (ext[::-1] + run) if step < 0 else (run + ext)
+                L = sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(run, run[1:]))
+                if len(run) >= 2 and L >= min_piece_m:
+                    pieces.append(simplify([ll(x, y) for x, y in run], 1.5))  # extrémités (accroches) conservées
                 i = j + 1
             for p in pieces:  # ajoutées après coup : un tracé ne se couvre pas lui-même en cours de route
                 add(p)
                 out.append({"type": "Feature", "properties": {"route": route, "color": props.get("color"), "kind": props.get("kind")},
-                            "geometry": {"type": "LineString", "coordinates": p}})
+                            "geometry": {"type": "LineString", "coordinates": [list(x) for x in p]}})
     return out
 
 
@@ -1049,6 +1169,47 @@ def main():
     shapes = {}       # gid -> [(lon,lat)]
     feeds_report = []
 
+    def courses_par_jour(prefixe):
+        """Courses déjà chargées d'un flux, par jour de la fenêtre."""
+        n = Counter()
+        for t in trips:
+            if t["service"].startswith(prefixe + ":"):
+                for d in services[t["service"]]:
+                    n[d] += 1
+        return n
+
+    def normal(n, d):
+        """Service habituel de ce jour de la semaine dans la fenêtre (médiane des jours où il y a du service)."""
+        v = sorted(n[x] for x in win_dates if x.weekday() == d.weekday() and n[x] > 0)
+        return v[len(v) // 2] if v else 0
+
+    def jours_vides(prec_path, fid, rep, feed):
+        """Jours où la nouvelle version du flux n'a (presque) rien alors que la précédente y avait un service
+        habituel : un trou du producteur (ex. un flux SNCF sans aucun train un jour de semaine)."""
+        if feed.get("combler_trous") is False or not os.path.exists(prec_path):
+            return []
+        cur = courses_par_jour(fid)
+        # version précédente : décompte brut (sans filtre géographique), comparé à son propre service habituel
+        gp = Gtfs(prec_path)
+        par_service = Counter(t["service_id"] for t in gp.rows("trips.txt"))
+        prec = Counter()
+        fenetre = set(win_dates)
+        cal = {}
+        for c in gp.rows("calendar.txt") if gp.has("calendar.txt") else []:
+            a, b = parse_date(c["start_date"]), parse_date(c["end_date"])
+            jours = [c[j] == "1" for j in ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")]
+            cal[c["service_id"]] = {d for d in win_dates if a <= d <= b and jours[d.weekday()]}
+        for c in gp.rows("calendar_dates.txt") if gp.has("calendar_dates.txt") else []:
+            d = parse_date(c["date"])
+            if d in fenetre:
+                ds = cal.setdefault(c["service_id"], set())
+                (ds.add if c["exception_type"] == "1" else ds.discard)(d)
+        for sid, ds in cal.items():
+            for d in ds:
+                prec[d] += par_service[sid]
+        return [d for d in win_dates
+                if cur[d] < 0.2 * normal(cur, d) and normal(prec, d) and prec[d] >= 0.5 * normal(prec, d)]
+
     for feed in cfg["feeds"]:
         fid, kind = feed["id"], feed["kind"]
         path = os.path.join(args.cache, f"{cfg['tenant']}-{fid}.zip")
@@ -1087,192 +1248,233 @@ def main():
                "fixes": Counter(), "checks": {}}
         log(f"== flux {fid}")
 
-        agencies = {a.get("agency_id", ""): a["agency_name"] for a in g.rows("agency.txt")}
-        excl = [s.lower() for s in feed.get("filter", {}).get("exclude_agency_contains", [])]
-        radius = feed.get("filter", {}).get("serving_radius_km")
-        near_existing = feed.get("filter", {}).get("near_existing_stops_m")
+        def traiter(g, svc_ns, seulement=None, precedente=False):
+            """Charge un GTFS du flux (arrêts, lignes, courses, calendriers, tracés) dans le réseau.
+            `svc_ns` préfixe ses calendriers ; `seulement` limite ses jours de service (version précédente)."""
+            agencies = {a.get("agency_id", ""): a["agency_name"] for a in g.rows("agency.txt")}
+            excl = [s.lower() for s in feed.get("filter", {}).get("exclude_agency_contains", [])]
+            radius = feed.get("filter", {}).get("serving_radius_km")
+            near_existing = feed.get("filter", {}).get("near_existing_stops_m")
 
-        stop_pat = feed.get("filter", {}).get("stop_id_contains")
-        raw_stops = {}
-        for s in g.rows("stops.txt"):
-            if s.get("location_type", "0") not in ("", "0"):
-                continue
-            if stop_pat and stop_pat not in s["stop_id"]:
-                continue
-            try:
-                lat, lon = float(s["stop_lat"]), float(s["stop_lon"])
-            except (TypeError, ValueError):
-                rep["fixes"]["arret_sans_coordonnees_ignore"] += 1
-                continue
-            if lat == 0 and lon == 0:
-                rep["fixes"]["arret_sans_coordonnees_ignore"] += 1
-                continue
-            raw_stops[s["stop_id"]] = (s["stop_name"], lat, lon)
-
-        raw_routes = {}
-        # lignes déjà fournies par un autre flux (ex. Léman Express et TER, présents dans le flux SNCF)
-        excl_short = feed.get("filter", {}).get("exclude_route_short_regex")
-        for r in g.rows("routes.txt"):
-            ag = agencies.get(r.get("agency_id", ""), next(iter(agencies.values()), ""))
-            if any(e in ag.lower() for e in excl):
-                continue
-            if excl_short and re.fullmatch(excl_short, (r.get("route_short_name") or "").strip()):
-                continue
-            # « network » : nom du réseau connu des voyageurs (Envibus), à la place de l'exploitant du flux (Keolis…)
-            raw_routes[r["route_id"]] = (r, feed.get("network") or ag)
-
-        raw_trips = {}
-        for t in g.rows("trips.txt"):
-            if t["route_id"] in raw_routes:
-                raw_trips[t["trip_id"]] = t
-
-        # filtre géographique (flux régional) : courses desservant le territoire
-        if radius:
-            near = {sid for sid, (_, la, lo) in raw_stops.items() if haversine(la, lo, clat, clon) <= radius * 1000}
-            touching = set()
-            for st in g.rows("stop_times.txt"):
-                if st["stop_id"] in near and st["trip_id"] in raw_trips:
-                    touching.add(st["trip_id"])
-            raw_trips = {k: v for k, v in raw_trips.items() if k in touching}
-            log(f"  {len(raw_trips)} courses régionales desservent le territoire")
-        if near_existing:
-            # arrêts de ce flux à distance de marche d'un arrêt des flux déjà chargés (ex. gares SNCF)
-            existing = list(stops.values())
-            near = set()
-            for sid, (_, la, lo) in raw_stops.items():
-                if any(abs(la - e["lat"]) < 0.01 and haversine(la, lo, e["lat"], e["lon"]) <= near_existing for e in existing):
-                    near.add(sid)
-            touching = set()
-            for st in g.rows("stop_times.txt"):
-                if st["stop_id"] in near and st["trip_id"] in raw_trips:
-                    touching.add(st["trip_id"])
-            raw_trips = {k: v for k, v in raw_trips.items() if k in touching}
-            log(f"  {len(near)} gares en correspondance, {len(raw_trips)} trains les desservent")
-
-        # horaires
-        st_by_trip = defaultdict(list)
-        for st in g.rows("stop_times.txt"):
-            if st["trip_id"] in raw_trips and st["stop_id"] in raw_stops:
-                st_by_trip[st["trip_id"]].append(st)
-
-        # calendriers -> dates actives dans la fenêtre
-        used_services = {t["service_id"] for t in raw_trips.values()}
-        active = defaultdict(set)
-        min_d, max_d = None, None
-        for c in g.rows("calendar.txt"):
-            if c["service_id"] not in used_services:
-                continue
-            a, b = parse_date(c["start_date"]), parse_date(c["end_date"])
-            min_d = a if not min_d or a < min_d else min_d
-            max_d = b if not max_d or b > max_d else max_d
-            days = [c[d] == "1" for d in ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")]
-            for d in win_dates:
-                if a <= d <= b and days[d.weekday()]:
-                    active[c["service_id"]].add(d)
-        for c in g.rows("calendar_dates.txt"):
-            if c["service_id"] not in used_services:
-                continue
-            d = parse_date(c["date"])
-            if c["exception_type"] == "1":
-                min_d = d if not min_d or d < min_d else min_d
-                max_d = d if not max_d or d > max_d else max_d
-                if win_dates[0] <= d <= win_dates[-1]:
-                    active[c["service_id"]].add(d)
-            elif c["exception_type"] == "2":
-                active[c["service_id"]].discard(d)
-        for sid, ds in active.items():
-            services[f"{fid}:{sid}"] = ds
-        rep["start"] = min_d.isoformat() if min_d else None
-        rep["end"] = max_d.isoformat() if max_d else None
-        rep["days_left"] = (max_d - today).days if max_d else None
-
-        # normalisation des courses + corrections de cohérence
-        used_stops, used_routes = set(), set()
-        for tid, t in raw_trips.items():
-            sts = st_by_trip.get(tid)
-            if not sts or len(sts) < 2:
-                continue
-            sts.sort(key=lambda x: int(x["stop_sequence"]))
-            seq, seen = [], set()
-            for x in sts:
-                if x["stop_sequence"] in seen:
-                    rep["fixes"]["sequence_dupliquee_supprimee"] += 1
+            stop_pat = feed.get("filter", {}).get("stop_id_contains")
+            # noms d'arrêts fixés dans la configuration, par identifiant (« Gare SNCF » sans sa commune…)
+            stop_names = feed.get("stop_names", {})
+            raw_stops = {}
+            for s in g.rows("stops.txt"):
+                if s.get("location_type", "0") not in ("", "0"):
                     continue
-                seen.add(x["stop_sequence"])
-                seq.append(x)
-            arr, dep, sids, seqs = [], [], [], []
-            prev = None
-            pickup_flag = None
-            for x in seq:
-                a = parse_time(x["arrival_time"]) or parse_time(x["departure_time"])
-                d = parse_time(x["departure_time"]) or a
-                if a is None:
-                    rep["fixes"]["horaire_vide_ignore"] += 1
+                if stop_pat and stop_pat not in s["stop_id"]:
                     continue
-                if d < a:
-                    d = a
-                    rep["fixes"]["depart_avant_arrivee_corrige"] += 1
-                if prev is not None and a < prev:
-                    rep["fixes"]["temps_de_parcours_negatif_corrige"] += 1
-                    a = prev
-                    d = max(d, a)
-                prev = d
-                arr.append(a); dep.append(d); sids.append(f"{fid}:{x['stop_id']}"); seqs.append(int(x["stop_sequence"]))
-                if x.get("pickup_type") == "2":
-                    pickup_flag = "phone"
-            if len(sids) < 2:
-                continue
-            svc = f"{fid}:{t['service_id']}"
-            if svc not in services or not services[svc]:
-                continue
-            rid = f"{fid}:{t['route_id']}"
-            shape = t.get("shape_id") or ""
-            if shape:
-                shapes_needed[fid].add(shape)
-            trips.append({"route": rid, "service": svc, "headsign": nice_name(t.get("trip_headsign") or ""),
-                          "dir": t.get("direction_id") or "0", "stops": sids, "arr": arr, "dep": dep,
-                          "shape": f"{fid}:{shape}" if shape else None, "booking": pickup_flag,
-                          # temps réel : identifiant de la course et numéros d'ordre des arrêts dans le flux d'origine
-                          "gid": tid, "seqs": seqs})
-            used_stops.update(sids)
-            used_routes.add(rid)
+                try:
+                    lat, lon = float(s["stop_lat"]), float(s["stop_lon"])
+                except (TypeError, ValueError):
+                    rep["fixes"]["arret_sans_coordonnees_ignore"] += 1
+                    continue
+                if lat == 0 and lon == 0:
+                    rep["fixes"]["arret_sans_coordonnees_ignore"] += 1
+                    continue
+                if s["stop_id"] in stop_names:
+                    rep["fixes"]["arret_renomme"] += 1
+                raw_stops[s["stop_id"]] = (stop_names.get(s["stop_id"], s["stop_name"]), lat, lon)
+            if not precedente:
+                for sid in stop_names:
+                    if sid not in raw_stops:
+                        log(f"  ATTENTION : arrêt {sid} à renommer absent du flux (identifiant changé ?) : nom d'origine gardé")
 
-        for sid in used_stops:
-            name, lat, lon = raw_stops[sid.split(":", 1)[1]]
-            stops[sid] = {"name": nice_name(name), "lat": lat, "lon": lon, "feed": fid}
-        for rid in used_routes:
-            r, ag = raw_routes[rid.split(":", 1)[1]]
-            color = (r.get("route_color") or "").strip().upper()
-            short0 = (r.get("route_short_name") or "").replace("Ligne ", "").strip()
-            if not re.fullmatch(r"[0-9A-F]{6}", color) and short0 in feed.get("route_colors", {}):
-                color = feed["route_colors"][short0].lstrip("#").upper()  # couleur absente du flux : fixée dans la configuration
-                rep["fixes"]["couleur_ligne_ajoutee"] += 1
-            if not re.fullmatch(r"[0-9A-F]{6}", color):
-                color = {"region": "3F5873", "tad": "6B4FA0", "train": "1E3A8A"}.get(kind, "4B5563")
-            short = (r.get("route_short_name") or "").replace("Ligne ", "").strip()
-            long_ = nice_name(r.get("route_long_name") or "")
-            long_ = re.sub(r"^(Ligne\s+(0?" + re.escape(short) + r"|\d+)\b|" + re.escape(short) + r"\b)\s*(-\s*)?", "", long_).strip() if short else long_
-            if kind == "train" and feed.get("route_color"):
-                color = feed["route_color"].lstrip("#").upper()
-            routes[rid] = {"short": short, "pill": short if feed.get("train_pill") == "short" else None,
-                           "long": long_ or nice_name(r.get("route_long_name") or ""), "color": color,
-                           "text": best_text(color), "kind": kind, "agency": ag,
-                           "declared_text": (r.get("route_text_color") or "").upper()}
-            if routes[rid]["declared_text"] and routes[rid]["declared_text"] != routes[rid]["text"] \
-                    and re.fullmatch(r"[0-9A-F]{6}", routes[rid]["declared_text"]) \
-                    and contrast(color, routes[rid]["declared_text"]) < 4.5:
-                rep["fixes"]["contraste_couleur_ligne_corrige"] += 1
+            raw_routes = {}
+            # lignes déjà fournies par un autre flux (ex. Léman Express et TER, présents dans le flux SNCF)
+            excl_short = feed.get("filter", {}).get("exclude_route_short_regex")
+            for r in g.rows("routes.txt"):
+                ag = agencies.get(r.get("agency_id", ""), next(iter(agencies.values()), ""))
+                if any(e in ag.lower() for e in excl):
+                    continue
+                if excl_short and re.fullmatch(excl_short, (r.get("route_short_name") or "").strip()):
+                    continue
+                # « network » : nom du réseau connu des voyageurs (Envibus), à la place de l'exploitant du flux (Keolis…)
+                raw_routes[r["route_id"]] = (r, feed.get("network") or ag)
 
-        # tracés
-        need = shapes_needed[fid]
-        if need and g.has("shapes.txt"):
-            pts = defaultdict(list)
-            for s in g.rows("shapes.txt"):
-                if s["shape_id"] in need:
-                    pts[s["shape_id"]].append((int(s["shape_pt_sequence"]), float(s["shape_pt_lon"]), float(s["shape_pt_lat"])))
-            for k, v in pts.items():
-                v.sort()
-                shapes[f"{fid}:{k}"] = simplify([(round(lo, 5), round(la, 5)) for _, lo, la in v])
+            raw_trips = {}
+            for t in g.rows("trips.txt"):
+                if t["route_id"] in raw_routes:
+                    raw_trips[t["trip_id"]] = t
+
+            # filtre géographique (flux régional) : courses desservant le territoire
+            if radius:
+                near = {sid for sid, (_, la, lo) in raw_stops.items() if haversine(la, lo, clat, clon) <= radius * 1000}
+                touching = set()
+                for st in g.rows("stop_times.txt"):
+                    if st["stop_id"] in near and st["trip_id"] in raw_trips:
+                        touching.add(st["trip_id"])
+                raw_trips = {k: v for k, v in raw_trips.items() if k in touching}
+                log(f"  {len(raw_trips)} courses régionales desservent le territoire")
+            if near_existing:
+                # arrêts de ce flux à distance de marche d'un arrêt des flux déjà chargés (ex. gares SNCF)
+                existing = existants
+                near = set()
+                for sid, (_, la, lo) in raw_stops.items():
+                    if any(abs(la - e["lat"]) < 0.01 and haversine(la, lo, e["lat"], e["lon"]) <= near_existing for e in existing):
+                        near.add(sid)
+                touching = set()
+                for st in g.rows("stop_times.txt"):
+                    if st["stop_id"] in near and st["trip_id"] in raw_trips:
+                        touching.add(st["trip_id"])
+                raw_trips = {k: v for k, v in raw_trips.items() if k in touching}
+                log(f"  {len(near)} gares en correspondance, {len(raw_trips)} trains les desservent")
+
+            # horaires
+            st_by_trip = defaultdict(list)
+            for st in g.rows("stop_times.txt"):
+                if st["trip_id"] in raw_trips and st["stop_id"] in raw_stops:
+                    st_by_trip[st["trip_id"]].append(st)
+
+            # calendriers -> dates actives dans la fenêtre
+            used_services = {t["service_id"] for t in raw_trips.values()}
+            active = defaultdict(set)
+            min_d, max_d = None, None
+            for c in g.rows("calendar.txt"):
+                if c["service_id"] not in used_services:
+                    continue
+                a, b = parse_date(c["start_date"]), parse_date(c["end_date"])
+                min_d = a if not min_d or a < min_d else min_d
+                max_d = b if not max_d or b > max_d else max_d
+                days = [c[d] == "1" for d in ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")]
+                for d in win_dates:
+                    if a <= d <= b and days[d.weekday()]:
+                        active[c["service_id"]].add(d)
+            for c in g.rows("calendar_dates.txt"):
+                if c["service_id"] not in used_services:
+                    continue
+                d = parse_date(c["date"])
+                if c["exception_type"] == "1":
+                    min_d = d if not min_d or d < min_d else min_d
+                    max_d = d if not max_d or d > max_d else max_d
+                    if win_dates[0] <= d <= win_dates[-1]:
+                        active[c["service_id"]].add(d)
+                elif c["exception_type"] == "2":
+                    active[c["service_id"]].discard(d)
+            if seulement is not None:
+                # version précédente : seulement les jours que la nouvelle version laisse vides
+                active = {k: v & seulement for k, v in active.items()}
+            for sid, ds in active.items():
+                services[f"{svc_ns}:{sid}"] = ds
+            if not precedente:
+                rep["start"] = min_d.isoformat() if min_d else None
+                rep["end"] = max_d.isoformat() if max_d else None
+                rep["days_left"] = (max_d - today).days if max_d else None
+
+            # normalisation des courses + corrections de cohérence
+            used_stops, used_routes = set(), set()
+            for tid, t in raw_trips.items():
+                sts = st_by_trip.get(tid)
+                if not sts or len(sts) < 2:
+                    continue
+                sts.sort(key=lambda x: int(x["stop_sequence"]))
+                seq, seen = [], set()
+                for x in sts:
+                    if x["stop_sequence"] in seen:
+                        rep["fixes"]["sequence_dupliquee_supprimee"] += 1
+                        continue
+                    seen.add(x["stop_sequence"])
+                    seq.append(x)
+                arr, dep, sids, seqs = [], [], [], []
+                prev = None
+                pickup_flag = None
+                for x in seq:
+                    a = parse_time(x["arrival_time"]) or parse_time(x["departure_time"])
+                    d = parse_time(x["departure_time"]) or a
+                    if a is None:
+                        rep["fixes"]["horaire_vide_ignore"] += 1
+                        continue
+                    if d < a:
+                        d = a
+                        rep["fixes"]["depart_avant_arrivee_corrige"] += 1
+                    if prev is not None and a < prev:
+                        rep["fixes"]["temps_de_parcours_negatif_corrige"] += 1
+                        a = prev
+                        d = max(d, a)
+                    prev = d
+                    arr.append(a); dep.append(d); sids.append(f"{fid}:{x['stop_id']}"); seqs.append(int(x["stop_sequence"]))
+                    if x.get("pickup_type") == "2":
+                        pickup_flag = "phone"
+                if len(sids) < 2:
+                    continue
+                svc = f"{svc_ns}:{t['service_id']}"
+                if svc not in services or not services[svc]:
+                    continue
+                rid = f"{fid}:{t['route_id']}"
+                shape = t.get("shape_id") or ""
+                if shape:
+                    shapes_needed[fid].add(shape)
+                trips.append({"route": rid, "service": svc, "headsign": nice_name(t.get("trip_headsign") or ""),
+                              "dir": t.get("direction_id") or "0", "stops": sids, "arr": arr, "dep": dep,
+                              "shape": f"{fid}:{shape}" if shape else None, "booking": pickup_flag,
+                              # temps réel : identifiant de la course et numéros d'ordre des arrêts dans le flux d'origine
+                              "gid": tid, "seqs": seqs})
+                used_stops.update(sids)
+                used_routes.add(rid)
+
+            for sid in used_stops:
+                if precedente and sid in stops:
+                    continue
+                name, lat, lon = raw_stops[sid.split(":", 1)[1]]
+                stops[sid] = {"name": nice_name(name), "lat": lat, "lon": lon, "feed": fid}
+            for rid in used_routes:
+                if precedente and rid in routes:
+                    continue
+                r, ag = raw_routes[rid.split(":", 1)[1]]
+                color = (r.get("route_color") or "").strip().upper()
+                short0 = (r.get("route_short_name") or "").replace("Ligne ", "").strip()
+                if not re.fullmatch(r"[0-9A-F]{6}", color) and short0 in feed.get("route_colors", {}):
+                    color = feed["route_colors"][short0].lstrip("#").upper()  # couleur absente du flux : fixée dans la configuration
+                    rep["fixes"]["couleur_ligne_ajoutee"] += 1
+                if not re.fullmatch(r"[0-9A-F]{6}", color):
+                    color = {"region": "3F5873", "tad": "6B4FA0", "train": "1E3A8A"}.get(kind, "4B5563")
+                short = (r.get("route_short_name") or "").replace("Ligne ", "").strip()
+                long_ = nice_name(r.get("route_long_name") or "")
+                long_ = re.sub(r"^(Ligne\s+(0?" + re.escape(short) + r"|\d+)\b|" + re.escape(short) + r"\b)\s*(-\s*)?", "", long_).strip() if short else long_
+                if short in feed.get("route_names", {}):
+                    long_ = feed["route_names"][short]  # nom de ligne fixé dans la configuration
+                if kind == "train" and feed.get("route_color"):
+                    color = feed["route_color"].lstrip("#").upper()
+                routes[rid] = {"short": short, "pill": short if feed.get("train_pill") == "short" else None,
+                               "long": long_ or nice_name(r.get("route_long_name") or ""), "color": color,
+                               "text": best_text(color), "kind": kind, "agency": ag,
+                               "declared_text": (r.get("route_text_color") or "").upper()}
+                if routes[rid]["declared_text"] and routes[rid]["declared_text"] != routes[rid]["text"] \
+                        and re.fullmatch(r"[0-9A-F]{6}", routes[rid]["declared_text"]) \
+                        and contrast(color, routes[rid]["declared_text"]) < 4.5:
+                    rep["fixes"]["contraste_couleur_ligne_corrige"] += 1
+
+            # tracés
+            need = shapes_needed[fid]
+            if need and g.has("shapes.txt"):
+                pts = defaultdict(list)
+                for s in g.rows("shapes.txt"):
+                    if s["shape_id"] in need:
+                        pts[s["shape_id"]].append((int(s["shape_pt_sequence"]), float(s["shape_pt_lon"]), float(s["shape_pt_lat"])))
+                for k, v in pts.items():
+                    if f"{fid}:{k}" in shapes:
+                        continue
+                    v.sort()
+                    shapes[f"{fid}:{k}"] = simplify([(round(lo, 5), round(la, 5)) for _, lo, la in v])
+
+            return {"used_stops": used_stops, "used_routes": used_routes, "radius": radius,
+                    "near_existing": near_existing, "raw_stops": raw_stops}
+
+        # arrêts des flux chargés avant celui-ci : même filtre « gares en correspondance » pour ses deux versions
+        existants = list(stops.values())
+        res = traiter(g, fid)
+        used_stops, used_routes, raw_stops = res["used_stops"], res["used_routes"], res["raw_stops"]
+        radius, near_existing = res["radius"], res["near_existing"]
+        trous = jours_vides(path + ".precedent", fid, rep, feed)
+        if trous:
+            prec = traiter(Gtfs(path + ".precedent"), f"{fid}~prec", seulement=set(trous), precedente=True)
+            used_stops |= prec["used_stops"]
+            used_routes |= prec["used_routes"]
+            rep["trous"] = [d.isoformat() for d in trous]
+            rep["fixes"]["jours_combles_par_la_version_precedente"] += len(trous)
+            log(f"  ATTENTION : la nouvelle version est vide ou presque les {', '.join(d.strftime('%d/%m') for d in trous)} "
+                "(la précédente y roulait) : ces jours-là sont repris de la version précédente")
 
         rep["checks"] = {
             "lignes": len(used_routes), "courses_dans_fenetre": sum(1 for t in trips if t["route"].startswith(fid + ":")),
@@ -1335,6 +1537,12 @@ def main():
         places.append({"name": stops[best]["name"], "lat": round(lat, 6), "lon": round(lon, 6),
                        "feeds": sorted({stops[m]["feed"] for m in members})})
     log(f"réconciliation : {len(ids)} arrêts → {len(places)} pôles ({cross_merges} rapprochements inter-flux)")
+    commune_de, enregistrer = commune_cache(os.path.join(args.cache, "communes-arrets.json"))
+    precis = noms_precises(places, commune_de)
+    enregistrer()
+    log(f"noms de pôles précisés par leur commune : {sum(p['name'] != n for p, n in zip(places, precis))}")
+    for p, n in zip(places, precis):
+        p["name"] = n
 
 
     # ------------------------------------------------ noms de lignes absents du flux : « origine – terminus » le plus fréquent
@@ -1460,7 +1668,8 @@ def main():
     out = {
         "version": 1,
         "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
-        "tenant": {k: cfg[k] for k in ("tenant", "name", "territory", "center", "bbox", "links", "default_place", "data_gaps", "credits", "fares_note") if k in cfg},
+        "tenant": {k: cfg[k] for k in ("tenant", "name", "territory", "center", "bbox", "links", "default_place", "data_gaps", "credits", "fares_note") if k in cfg}
+                   | ({"fares": True} if cfg.get("fares_file") else {}),
         "booking": {f["id"]: f["booking"] for f in cfg["feeds"] if f.get("booking")},
         "window_start": win_start.isoformat(),
         "window_days": win_days,

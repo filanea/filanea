@@ -19,22 +19,32 @@ type Contexte = { slug: string; nom: string; genre: 'commune' | 'agglo'; commune
   /** ce que la commune a déjà fait (rubrique « Bien démarrer ») */
   progres: { lieux: number; evenements: number; messages: number }
   /** proposition des corrections à OpenStreetMap ouverte sur ce serveur */
-  osm_envoi: boolean }
+  osm_envoi: boolean
+  /** options de l'espace (agenda, balades, travaux et couches, salles) : retirée, sa rubrique disparaît */
+  modules: Record<string, boolean>
+  /** compte de l'équipe Filanea : règle les options (rubrique « Options ») */
+  filanea: boolean
+  /** équipements proposés pour une salle à louer (identifiant → libellé) */
+  equipements_salle: Record<string, string> }
 type Evenement = { id?: string; doublon?: string; titre: string; texte: string; cat: string; debut: string; fin: string; heure_debut: string; heure_fin: string; lieu: string; adresse: string; lat: number; lon: number; prix: string; lien: string; publie: boolean; modifie?: string; photo?: string; photo_credit?: string }
-type Message = { id?: string; titre: string; texte: string; debut: string; fin: string; gravite: 'info' | 'perturbation' | 'alerte'; lignes: string[]; arrets: string[]; lien: string; modifie?: string; auteur?: string }
-type Lieu = { id?: string; doublon?: string; nom: string; cat: string; lat: number; lon: number; adresse: string; horaires: string; tel: string; web: string; description?: string; photo?: string; photo_credit?: string; nouveau_jusqu?: string }
-type Correction = { nom?: string; cat?: string; lat?: number; lon?: number; horaires?: string; tel?: string; web?: string; description?: string; photo?: string; photo_credit?: string; nouveau_jusqu?: string; modifie?: string }
+type Message = { id?: string; titre: string; texte: string; debut: string; fin: string; gravite: 'info' | 'perturbation' | 'alerte'; lignes: string[]; arrets: string[]; lien: string; modifie?: string; auteur?: string; notifie?: string; notifier?: boolean }
+type ChampsSalle = { a_louer?: boolean; capacite?: number; tarifs?: string; reglement?: string; reservation?: string; equipements?: string[] }
+type Lieu = { id?: string; doublon?: string; nom: string; cat: string; lat: number; lon: number; adresse: string; horaires: string; tel: string; web: string; description?: string; photo?: string; photo_credit?: string; nouveau_jusqu?: string } & ChampsSalle
+type Correction = { nom?: string; cat?: string; lat?: number; lon?: number; horaires?: string; tel?: string; web?: string; description?: string; photo?: string; photo_credit?: string; nouveau_jusqu?: string; modifie?: string } & ChampsSalle
 type Osm = { cle: string; nom: string; cat: string; type: string; lat: number; lon: number; horaires: string; tel: string; web: string; details?: string[]; masque: boolean; correction?: Correction | null
   /** correction à proposer à OpenStreetMap : texte de la note ; dernière note envoyée (état OSM : open, closed, hidden) */
   note_texte?: string; note?: { note: number; envoye: string; statut: string; ferme: string; a_jour: boolean } }
-type Travaux = { id?: string; doublon?: string; titre: string; texte: string; gene: string; gene_label?: string; debut: string; fin: string; lat: number; lon: number; adresse: string; lien: string; modifie?: string }
+type Travaux = { id?: string; doublon?: string; titre: string; texte: string; gene: string; gene_label?: string; debut: string; fin: string; lat: number; lon: number; adresse: string; lien: string; modifie?: string; troncon?: [number, number][]; rue?: string }
 /** couche libre de la commune (composteurs, boîtes à livres…) : ses points sont des lieux de la mairie, de catégorie « couche-<id> » */
 type CoucheLibre = { id?: string; nom: string; picto: string; couleur: string; pratique: boolean; modifie?: string }
 type Marche = { id?: string; doublon?: string; nom: string; jours: number[]; heure_debut: string; heure_fin: string; mois_debut: number | null; mois_fin: number | null; lat: number; lon: number; adresse: string; produits: string; modifie?: string }
 type Importe = { id: string; origine?: 'site' | 'datatourisme'; position?: string; titre?: string; nom?: string; debut?: string; fin?: string; lieu?: string; cat_label?: string; usage?: string; metres?: number; trace?: boolean; gene_label?: string; adresse?: string; source: string; lien: string; choix: '' | 'masque' | 'avant' }
 /** commune membre de l'intercommunalité (rubrique « Communes ») ; slug vide tant qu'elle n'est pas active */
 type Membre = { insee: string; nom: string; slug: string; par_agglo: boolean; comptes: number; affichages: number; encart: boolean; agenda?: EtatAgendaSite }
-type Stats = { mois: string; jours: { jour: string; affichages: number }[]; historique: { mois: string; affichages: number; clics: number }[]; formats: [string, number][]; sites: [string, number][]; appareils: [string, number][] }
+type TypeConsultation = 'lieu' | 'evenement' | 'balade' | 'itineraire' | 'recherche'
+type Stats = { mois: string; jours: { jour: string; affichages: number }[]; historique: { mois: string; affichages: number; clics: number }[]; formats: [string, number][]; sites: [string, number][]; appareils: [string, number][]
+  /** bilan d'usage : ce qu'ont ouvert les habitants sur la carte de la commune (vide si la commune n'a pas de code INSEE) */
+  consultations?: { top: Record<TypeConsultation, [string, number][]>; totaux: Record<TypeConsultation, number>; seuil_recherche: number } | Record<string, never> }
 
 const app = document.getElementById('m-app')!
 const compteEl = document.getElementById('m-compte')!
@@ -77,6 +87,8 @@ const ICONES: Record<string, string> = {
   chantier: 'M4 20h16M7 20 11 4h2l4 16M8.6 14h6.8M9.8 9h4.4',
   x: 'M18 6 6 18M6 6l12 12',
   plus: 'M12 5v14M5 12h14',
+  reglages: 'M4 6h9m4 0h3M4 12h3m4 0h9M4 18h11m4 0h1M15 4v4M9 10v4M17 16v4',
+  agents: 'M16 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M9 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm13 9v-1a4 4 0 0 0-3-3.9M16 4.1a3 3 0 0 1 0 5.8',
   agenda: 'M8 3v4m8-4v4M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm3 8h2m4 0h2m-8 4h2',
 }
 // application des voyageurs, ouverte sur la commune choisie : l'application la reconnaît à son code INSEE
@@ -128,6 +140,7 @@ async function api<T = any>(path: string, opts: { method?: string; body?: unknow
 
 function connexion(info?: string) {
   compteEl.innerHTML = ''
+  lienExport()
   app.innerHTML = `
     <div class="m-login-wrap">
       <div class="m-login-aside">
@@ -168,7 +181,12 @@ function connexion(info?: string) {
 let moi: Moi
 let commune: Commune
 let ctx: Contexte
-let onglet: 'aide' | 'messages' | 'lieux' | 'evenements' | 'couches' | 'parcours' | 'stats' | 'encart' | 'identite' | 'communes' = 'messages'
+let onglet: 'aide' | 'messages' | 'lieux' | 'evenements' | 'couches' | 'parcours' | 'stats' | 'encart' | 'identite' | 'agents' | 'communes' | 'options' = 'messages'
+/** option de l'espace active (toutes le sont par défaut) */
+const option = (m: string) => ctx?.modules?.[m] !== false
+/** rubriques (et leurs questions d'aide, leur étape des premiers pas) qui dépendent d'une option */
+const ONGLET_OPTION: Record<string, string> = { evenements: 'evenements', parcours: 'parcours', couches: 'couches' }
+const ongletOuvert = (k: string) => !ONGLET_OPTION[k] || option(ONGLET_OPTION[k])
 /** espace d'une intercommunalité : ni encart, ni identité, ni contenus importés à trier (ceux des communes) */
 const estAgglo = () => ctx?.genre === 'agglo'
 /** section de l'aide à montrer à l'ouverture de la rubrique (lien « Aide » d'une rubrique) */
@@ -221,21 +239,90 @@ async function charger() {
   rendre()
 }
 
+/** Agents de l'espace : la mairie donne et retire elle-même l'accès (l'équipe Filanea n'y figure pas). Pas de mot de
+ *  passe : l'agent ajouté reçoit un e-mail qui lui dit où se connecter, puis demande son lien de connexion. */
+async function vueAgents(vue: HTMLElement) {
+  type Agent = { email: string; nom: string }
+  const { agents, moi, max } = await api<{ agents: Agent[]; moi: string; max: number }>(`/communes/${commune.slug}/agents`)
+  vue.innerHTML = `
+    <section class="m-card" aria-labelledby="t-agents">
+      <h2 id="t-agents" tabindex="-1">${ic('agents')}Agents ${esc(deNom(ctx.nom))} <span class="m-count">${agents.length}</span></h2>
+      <p class="m-intro">Les personnes qui peuvent publier sur la carte. Chacune se connecte avec sa propre adresse e-mail, sans mot de passe. Retirez l’accès d’un agent qui quitte la mairie : il ne peut plus se connecter, ses publications restent.</p>
+      <ul class="m-list">${agents.map(x => `<li class="m-item"><div class="t"><strong>${esc(x.nom || x.email)}</strong><span class="m-small m-muted">${esc(x.email)}${x.email === moi ? ' · vous' : ''}</span></div>
+        ${x.email === moi ? '' : `<div class="m-actions"><button class="m-btn small" type="button" data-retirer="${esc(x.email)}">Retirer l’accès<span class="m-sr"> : ${esc(x.nom || x.email)}</span></button></div>`}</li>`).join('')}</ul>
+    </section>
+    <section class="m-card" aria-labelledby="t-ajout">
+      <h2 id="t-ajout">${ic('plus')}Donner accès à un agent</h2>
+      ${agents.length >= max ? `<p class="m-small">${max} agents au plus par espace : retirez d’abord un compte qui ne sert plus.</p>` : `
+      <form id="f-agent" novalidate>
+        <div class="m-row">
+          <label class="m-field"><span>Adresse e-mail professionnelle</span><input type="email" name="email" required autocomplete="off" spellcheck="false" maxlength="200" placeholder="prenom.nom@mairie-exemple.fr" aria-describedby="agent-etat" /></label>
+          <label class="m-field"><span>Nom affiché <small>(facultatif)</small></span><input type="text" name="nom" maxlength="80" placeholder="Accueil de la mairie" /></label>
+        </div>
+        <p id="agent-etat" class="m-small" role="status"></p>
+        <div class="m-actions"><button class="m-btn primary" type="submit">${ic('check')}Donner accès</button></div>
+        <p class="m-small m-muted">L’agent reçoit un e-mail qui lui indique où se connecter. Préférez une adresse nominative ou de service de la mairie, jamais une adresse personnelle.</p>
+      </form>`}
+    </section>`
+  $$<HTMLButtonElement>('[data-retirer]', vue).forEach(b => (b.onclick = async () => {
+    const email = b.dataset.retirer!
+    if (!confirm(`Retirer l’accès de ${email} ? Il ne pourra plus se connecter à cet espace.`)) return
+    try {
+      await api(`/communes/${commune.slug}/agents`, { method: 'POST', body: { retirer: email } })
+      statut(`Accès retiré : ${email}.`)
+      await vueAgents(vue)
+      $<HTMLElement>('#t-agents', vue)?.focus()
+    } catch (err) { statut((err as Error).message) }
+  }))
+  const f = $<HTMLFormElement>('#f-agent', vue)
+  if (!f) return
+  const inp = f.elements.namedItem('email') as HTMLInputElement
+  inp.oninput = () => inp.removeAttribute('aria-invalid')
+  f.onsubmit = async ev => {
+    ev.preventDefault()
+    const email = inp.value.trim().toLowerCase(), nom = (f.elements.namedItem('nom') as HTMLInputElement).value.trim()
+    const refus = (m: string) => { inp.setAttribute('aria-invalid', 'true'); $('#agent-etat', vue).innerHTML = `<span class="m-badge danger">Refusé</span> ${esc(m)}`; inp.focus() }
+    if (!inp.checkValidity() || !email) return refus('Indiquez une adresse e-mail complète, par exemple prenom.nom@mairie-exemple.fr.')
+    try {
+      const r = await api<{ invite: boolean }>(`/communes/${commune.slug}/agents`, { method: 'POST', body: { ajouter: email, nom } })
+      statut(r.invite ? `Accès donné à ${email} : un e-mail lui indique où se connecter.` : `Accès donné à ${email}. L’e-mail n’a pas pu partir : dites-lui de se connecter sur cette page avec son adresse.`)
+      await vueAgents(vue)
+    } catch (err) { refus((err as Error).message) }
+  }
+}
+
+/** Pied de page : télécharger tous les contenus de l'espace ouvert (réversibilité : formats ouverts, à tout moment).
+ *  Sans espace ouvert (page de connexion), le lien disparaît. */
+function lienExport(slug?: string, nom?: string) {
+  const foot = document.querySelector('.m-foot')
+  foot?.querySelector('#m-export')?.remove()
+  if (!foot || !slug) return
+  const span = document.createElement('span')
+  span.id = 'm-export'
+  span.innerHTML = ` · <a href="/api/mairie/communes/${encodeURIComponent(slug)}/export" download>Télécharger tous les contenus ${esc(deNom(nom ?? ''))} (ZIP, formats ouverts)</a>`
+  foot.append(span)
+}
+
 function rendre() {
   // chaque rubrique est un arrêt de la ligne ; l'état utile (messages en cours, affichages du mois) est porté par son arrêt
-  const tabs: [typeof onglet, string, string, string][] = estAgglo() ? [
+  let tabs: [typeof onglet, string, string, string][] = estAgglo() ? [
     ['communes', 'Communes', 'bus', 'actives et à activer'], ['messages', 'Messages de réseau', 'alert', enCours ? `${enCours} en cours` : 'aucun en cours'],
     ['lieux', 'Lieux', 'pin', 'déchèteries, tourisme…'], ['evenements', 'Événements', 'agenda', ''], ['couches', 'Travaux et couches', 'chantier', ''],
-    ['parcours', 'Parcours', 'trace', '']] : [
+    ['parcours', 'Parcours', 'trace', ''], ['agents', 'Agents', 'agents', 'qui a accès']] : [
     ['messages', 'Messages', 'alert', enCours ? `${enCours} en cours` : 'aucun en cours'], ['lieux', 'Lieux utiles', 'pin', ''],
     ['evenements', 'Événements', 'agenda', ''], ['couches', 'Travaux et marchés', 'chantier', 'et vos couches'], ['parcours', 'Parcours', 'trace', ''],
     ['stats', 'Statistiques', 'chart', `${affichagesMois} affichage${affichagesMois > 1 ? 's' : ''} ce mois-ci`], ['encart', 'Encart', 'code', ''],
-    ['identite', 'Identité', 'palette', identite.logo || identite.couleur ? '' : 'logo et couleur à ajouter']]
+    ['identite', 'Identité', 'palette', identite.logo || identite.couleur ? '' : 'logo et couleur à ajouter'], ['agents', 'Agents', 'agents', 'qui a accès']]
   // premiers pas : en tête tant qu'il en reste, puis simple aide en fin de ligne
-  const faits = etapes().filter(e => e.fait).length
-  if (estAgglo()) { /* pas de premiers pas de commune */ } else if (faits < 5) tabs.unshift(['aide', 'Bien démarrer', 'check', `${faits} étape${faits > 1 ? 's' : ''} sur 5`])
+  const faits = etapes().filter(e => e.fait).length, total = etapes().length
+  if (estAgglo()) { /* pas de premiers pas de commune */ } else if (faits < total) tabs.unshift(['aide', 'Bien démarrer', 'check', `${faits} étape${faits > 1 ? 's' : ''} sur ${total}`])
   else tabs.push(['aide', 'Aide', 'info', ''])
+  // options retirées à l'espace : leurs rubriques disparaissent ; l'équipe Filanea a la sienne pour les régler
+  tabs = tabs.filter(([k]) => ongletOuvert(k))
+  if (ctx.filanea) tabs.push(['options', 'Options', 'reglages', 'réglées par Filanea'])
+  if (!tabs.some(([k]) => k === onglet)) onglet = tabs[0][0]
   const n = ctx.lignes.length
+  lienExport(commune.slug, identite.nom || ctx.nom)
   const vertical = matchMedia('(min-width: 60rem)').matches
   app.innerHTML = `
     <aside class="m-rail" aria-label="Commune et rubriques">
@@ -259,7 +346,35 @@ function rendre() {
   // ligne horizontale (téléphone) : la rubrique ouverte reste visible, même en bout de ligne
   if (!vertical) { const t = $<HTMLElement>('.m-tabs'), b = $<HTMLElement>(`#tab-${onglet}`); t.scrollLeft = b.offsetLeft - (t.clientWidth - b.offsetWidth) / 2 }
   const vue = $('#m-vue')
-  ;({ aide: vueAide, messages: vueMessages, lieux: vueLieux, evenements: vueEvenements, couches: vueCouches, parcours: vueDessin, stats: vueStats, encart: vueEncart, identite: vueIdentite, communes: vueCommunes })[onglet](vue)
+  ;({ aide: vueAide, messages: vueMessages, lieux: vueLieux, evenements: vueEvenements, couches: vueCouches, parcours: vueDessin, stats: vueStats, encart: vueEncart, identite: vueIdentite, agents: vueAgents, communes: vueCommunes, options: vueOptions })[onglet](vue)
+}
+
+/** Rubrique de l'équipe Filanea : options de l'espace, selon son contrat (invisible des agents). */
+async function vueOptions(vue: HTMLElement) {
+  type Module = { id: string; nom: string; detail: string; active: boolean }
+  const { modules } = await api<{ modules: Module[] }>(`/communes/${commune.slug}/modules`)
+  vue.innerHTML = `<section class="m-card m-options" aria-labelledby="t-options">
+    <h2 id="t-options">Options ${estAgglo() ? 'de l’intercommunalité' : 'de la commune'}</h2>
+    <p class="m-small m-muted">Rubrique réservée à l’équipe Filanea : les agents ne la voient pas. Le cœur reste toujours actif : messages, lieux, transports${estAgglo() ? '' : ', encart'}.</p>
+    <form id="f-options">
+      <fieldset><legend>Options comprises dans l’abonnement</legend>
+        ${modules.map(m => `<label class="m-option"><input type="checkbox" name="${esc(m.id)}"${m.active ? ' checked' : ''} /><span><strong>${esc(m.nom)}</strong><span class="m-small m-muted">${esc(m.detail)}</span></span></label>`).join('')}
+      </fieldset>
+      <p class="m-small m-muted">Une option décochée retire sa rubrique de l’espace et ses contenus de la carte et de l’encart. Rien n’est effacé : la recocher remet tout en ligne.</p>
+      <button class="m-btn primary" type="submit">Enregistrer les options</button>
+    </form></section>`
+  $<HTMLFormElement>('#f-options', vue).onsubmit = async e => {
+    e.preventDefault()
+    const f = e.target as HTMLFormElement
+    const choix = Object.fromEntries(modules.map(m => [m.id, (f.elements.namedItem(m.id) as HTMLInputElement).checked]))
+    try {
+      ctx.modules = (await api<{ modules: Record<string, boolean> }>(`/communes/${commune.slug}/modules`, { method: 'PUT', body: { modules: choix } })).modules
+      const retirees = modules.filter(m => !ctx.modules[m.id]).map(m => m.nom)
+      statut(`Options enregistrées${retirees.length ? ` ; retirées : ${retirees.join(', ')}` : ' : toutes actives'}.`)
+      rendre()
+      $<HTMLButtonElement>('#tab-options').focus()
+    } catch (err) { statut((err as Error).message) }
+  }
 }
 
 let dessin: typeof import('./mairieParcours') | null = null
@@ -327,7 +442,7 @@ function etapes() {
     { k: 'evenements', titre: 'Publier un premier événement', texte: 'Ou reprenez l’agenda du site de la mairie, sans rien ressaisir.', fait: p.evenements > 0 },
     { k: 'messages', titre: 'Rédiger un message', texte: 'Travaux, coupure, fête : il s’affiche en tête de la carte et dans l’encart jusqu’à la date choisie.', fait: p.messages > 0 },
     { k: 'encart', titre: 'Installer l’encart sur le site de la commune', texte: 'Prochains départs, agenda et messages sur votre site. L’étape est cochée dès ses premiers affichages.', fait: encartVu },
-  ] as const
+  ].filter(e => ongletOuvert(e.k))
 }
 
 /** Questions fréquentes, par rubrique (même clé que la rubrique : son lien « Aide » y mène). */
@@ -358,14 +473,21 @@ const AIDE: [string, string, [string, string][]][] = [
   ]],
   ['encart', 'Encart et site de la commune', [
     ['Installer l’encart', 'Rubrique Encart : choisissez ce qu’il montre et copiez le code dans une page de votre site. Pour un site WordPress, demandez-nous l’extension Filanea : aucun code à copier.'],
-    ['Suivre sa consultation', 'La rubrique Statistiques compte les affichages de l’encart et les clics vers la carte, sans suivre les habitants.'],
+    ['Suivre sa consultation', 'La rubrique Statistiques compte les affichages de l’encart, les clics vers la carte, les fiches ouvertes et les recherches sans résultat, sans suivre les habitants.'],
+  ]],
+  ['stats', 'Statistiques et mesure d’audience', [
+    ['Recevoir la fréquentation dans le Matomo de la commune', 'Rubrique Statistiques, « Votre outil de mesure d’audience » : choisissez Matomo. Adresse : celle de votre Matomo, sans ce qui suit le nom du site (par exemple https://stats.ma-commune.fr, pas …/index.php?module=…). Numéro du site : dans Matomo, Administration, Sites web, Gérer, colonne ID. Les visites partent de notre serveur, sans adresse IP ni cookie : rien à changer à votre bandeau de cookies.'],
+    ['Utiliser Google Analytics', 'Choisissez Google Analytics et collez l’identifiant de mesure, qui commence par G- : dans Google Analytics, Administration, Flux de données, puis votre flux Web. Il n’est chargé qu’après l’accord de l’habitant (un bandeau le lui demande sur la carte), jamais dans l’encart de votre site.'],
+    ['Que dire dans la politique de confidentialité de la commune ?', 'Avec Matomo : « La carte de la commune (Filanea) mesure sa fréquentation avec l’outil Matomo de la mairie, sans cookie et sans adresse IP. » Avec Google Analytics : « Si vous l’acceptez, la carte de la commune (Filanea) utilise Google Analytics, service de Google, pour mesurer sa fréquentation ; des données peuvent être traitées hors de l’Union européenne. Vous pouvez changer d’avis à tout moment depuis la mention « bêta » en haut de la carte. » Le détail est sur la page « À propos » de la carte.'],
   ]],
   ['identite', 'Identité', [
     ['Logo et couleur', 'Envoyez votre logo et choisissez la couleur de la commune : ils habillent la carte et l’encart. Vous pouvez aussi écrire un message d’accueil et choisir la carte affichée par défaut.'],
   ]],
   ['compte', 'Compte et connexion', [
     ['Se connecter', 'Pas de mot de passe : saisissez votre adresse, un lien valable 15 minutes vous est envoyé. La connexion dure ensuite 30 jours sur cet appareil.'],
-    ['Donner l’accès à un collègue', `Écrivez-nous à ${BRAND.contact} avec son adresse e-mail : nous ouvrons son accès.`],
+    ['Donner l’accès à un collègue', 'Rubrique Agents, « Donner accès à un agent » : son adresse e-mail professionnelle et, si vous voulez, un nom affiché. Il reçoit un e-mail qui lui dit où se connecter. 20 agents au plus par espace.'],
+    ['Un agent quitte la mairie', 'Rubrique Agents, « Retirer l’accès » : il ne peut plus se connecter, même sur un appareil où il l’était déjà. Ce qu’il a publié reste en ligne.'],
+    ['Retirer son propre accès', 'Ce n’est pas possible depuis votre compte, pour que la mairie ne se retrouve jamais sans accès : demandez-le à un collègue, ou écrivez-nous.'],
     ['Photos et droits', 'N’envoyez que des photos dont la commune a les droits. Si une personne est reconnaissable, il faut son accord : la case à cocher au moment de l’envoi le rappelle.'],
   ]],
 ]
@@ -379,21 +501,31 @@ async function vueAide(vue: HTMLElement) {
   vue.innerHTML = `<div class="m-aide">
     <section class="m-card" aria-labelledby="t-demarrer">
       <h2 id="t-demarrer">Bien démarrer</h2>
-      <p class="m-small m-muted">${faits === 5 ? 'Les cinq étapes sont faites : votre carte est prête à montrer aux habitants.' : `Cinq étapes pour une carte prête à montrer aux habitants. ${faits ? `<strong>${faits} sur 5</strong> ${faits > 1 ? 'sont faites' : 'est faite'}.` : 'Commencez par celle que vous voulez.'}`}</p>
-      <progress class="m-progres" max="5" value="${faits}" aria-label="Étapes faites">${faits} sur 5</progress>
+      <p class="m-small m-muted">${faits === e.length ? 'Toutes les étapes sont faites : votre carte est prête à montrer aux habitants.' : `${e.length === 5 ? 'Cinq' : 'Quatre'} étapes pour une carte prête à montrer aux habitants. ${faits ? `<strong>${faits} sur ${e.length}</strong> ${faits > 1 ? 'sont faites' : 'est faite'}.` : 'Commencez par celle que vous voulez.'}`}</p>
+      <progress class="m-progres" max="${e.length}" value="${faits}" aria-label="Étapes faites">${faits} sur ${e.length}</progress>
       <ol class="m-etapes">${e.map((x, i) => `<li class="${x.fait ? 'fait' : ''}"><span class="m-etape-num" aria-hidden="true">${x.fait ? ic('check') : i + 1}</span>
         <div class="t"><strong>${x.titre}</strong><span class="m-sr">${x.fait ? ' (fait)' : ' (à faire)'}</span><span class="m-small m-muted">${x.texte}</span></div>
         <button class="m-btn small${x.fait ? '' : ' primary'}" type="button" data-aller="${x.k}">${x.fait ? 'Revoir' : 'Commencer'}<span class="m-sr"> : ${x.titre}</span></button></li>`).join('')}</ol>
-      ${faits < 5 ? `<label class="m-check"><input type="checkbox" id="m-demarrer-non"${localStorage.getItem(cle) === 'non' ? ' checked' : ''} /> Ouvrir l’espace sur les messages plutôt que sur cette page</label>` : ''}
+      ${faits < e.length ? `<label class="m-check"><input type="checkbox" id="m-demarrer-non"${localStorage.getItem(cle) === 'non' ? ' checked' : ''} /> Ouvrir l’espace sur les messages plutôt que sur cette page</label>` : ''}
     </section>
     <section aria-labelledby="t-faq">
       <h2 id="t-faq">Questions fréquentes</h2>
-      ${AIDE.map(([k, titre, qs]) => `<div class="m-card m-faq"><h3 id="aide-${k}" tabindex="-1">${titre}</h3>
+      ${AIDE.filter(([k]) => ongletOuvert(k)).map(([k, titre, qs]) => `<div class="m-card m-faq"><h3 id="aide-${k}" tabindex="-1">${titre}</h3>
         ${qs.filter(([q]) => ctx.osm_envoi || !q.includes('OpenStreetMap')).map(([q, r]) => `<details${aideCible === k ? ' open' : ''}><summary>${q}</summary><p>${esc(r)}</p></details>`).join('')}</div>`).join('')}
     </section>
     <p class="m-small m-muted">Une question sans réponse ? Écrivez à <a href="mailto:${esc(BRAND.contact)}?subject=${encodeURIComponent('Espace mairie : question')}">${esc(BRAND.contact)}</a>.</p>
   </div>`
-  $$<HTMLButtonElement>('[data-aller]', vue).forEach(b => (b.onclick = () => { onglet = b.dataset.aller as typeof onglet; rendre(); $<HTMLButtonElement>(`#tab-${onglet}`).focus() }))
+  $$<HTMLButtonElement>('[data-aller]', vue).forEach(b => (b.onclick = async () => {
+    const k = b.dataset.aller!, aFaire = !etapes().find(x => x.k === k)?.fait
+    onglet = k as typeof onglet; rendre(); $<HTMLButtonElement>(`#tab-${onglet}`).focus()
+    // « Rédiger un message », « Publier un premier événement » : le formulaire s'ouvre aussitôt, la rubrique une fois chargée
+    if (!aFaire || (k !== 'messages' && k !== 'evenements')) return
+    for (let i = 0; i < 30; i++) {
+      const nouveau = document.querySelector<HTMLButtonElement>('#m-vue [data-nouveau]')
+      if (nouveau) return nouveau.click()
+      await new Promise(r => setTimeout(r, 100))
+    }
+  }))
   const non = $<HTMLInputElement>('#m-demarrer-non', vue)
   if (non) non.onchange = () => (non.checked ? localStorage.setItem(cle, 'non') : localStorage.removeItem(cle))
   // ouverte depuis le lien « Aide » d'une rubrique : ses questions, dépliées
@@ -444,7 +576,7 @@ const IMPORTS: Record<TypeImporte, { cle: 'evenements' | 'balades' | 'travaux'; 
   },
   balade: {
     cle: 'balades', h2: 'Balades reprises des offices de tourisme et d’OpenStreetMap', avant: true,
-    intro: nom => `Ces balades, qui partent de ${nom}, viennent des offices de tourisme (DATAtourisme) et des itinéraires balisés d’OpenStreetMap. Masquez celles qui ne doivent pas apparaître. « Mettre en avant » les place avec vos parcours, présentées comme conseillées par la mairie.`,
+    intro: nom => `Ces balades, qui partent ${deNom(nom)}, viennent des offices de tourisme (DATAtourisme) et des itinéraires balisés d’OpenStreetMap. Masquez celles qui ne doivent pas apparaître. « Mettre en avant » les place avec vos parcours, présentées comme conseillées par la mairie.`,
     vide: ['trace', 'Aucune balade reprise des offices de tourisme ou d’OpenStreetMap ne part de la commune.'],
     exemple: 'Ex. : le chemin est fermé, le départ est ailleurs, le balisage a changé.',
     detail: x => `${x.usage === 'velo' ? 'À vélo' : 'À pied'}${x.trace && x.metres ? ' · ' + kmImp(x.metres) : ' · point de départ seul, sans tracé'}`,
@@ -602,10 +734,15 @@ function etatMessage(m: Message) {
 
 async function vueMessages(vue: HTMLElement, edition?: Message, ouvert = !!edition) {
   const { messages } = await api<{ messages: Message[] }>(`/communes/${commune.slug}/messages`)
+  // un message publié, terminé ou supprimé : le compteur de la rubrique suit sans redessiner la page
+  enCours = messages.filter(m => m.debut <= auj() && m.fin >= auj()).length
+  const compteur = document.querySelector<HTMLElement>('#tab-messages small')
+  if (compteur?.lastChild) { compteur.lastChild.textContent = enCours ? `${enCours} en cours` : 'aucun en cours'; compteur.classList.toggle('chaud', enCours > 0) }
   const actifs = messages.filter(m => m.fin >= auj()), passes = messages.filter(m => m.fin < auj()).slice(0, 10)
   const item = (m: Message) => {
     const [cls, lab] = etatMessage(m)
     return `<li class="m-item"><div class="t"><span class="m-badge ${cls}">${lab}</span>${m.gravite === 'perturbation' ? '<span class="m-badge warn">Perturbation</span>' : m.gravite === 'alerte' ? '<span class="m-badge danger">Alerte</span>' : ''}
+      ${m.notifie ? '<span class="m-badge">Notification envoyée</span>' : ''}
       <strong>${esc(m.titre)}</strong><span class="m-small m-muted">du ${fmtDate(m.debut)} au ${fmtDate(m.fin)}${m.lignes.length ? ` · ligne(s) ${m.lignes.map(esc).join(', ')}` : ''}${m.arrets.length ? ` · ${m.arrets.map(esc).join(', ')}` : ''}</span>
       ${m.texte ? `<div class="m-small">${esc(m.texte)}</div>` : ''}</div>
       <div class="m-actions"><button class="m-btn small" data-edit="${m.id}">Modifier<span class="m-sr"> « ${esc(m.titre)} »</span></button>${m.fin >= auj() ? `<button class="m-btn small" data-stop="${m.id}">Terminer aujourd'hui<span class="m-sr"> « ${esc(m.titre)} »</span></button>` : ''}<button class="m-btn small danger" data-del="${m.id}">Supprimer<span class="m-sr"> « ${esc(m.titre)} »</span></button></div></li>`
@@ -616,12 +753,13 @@ async function vueMessages(vue: HTMLElement, edition?: Message, ouvert = !!editi
       <h2 id="t-form">${edition?.id ? 'Modifier le message' : 'Nouveau message'}</h2>
       <p class="m-small m-muted">${estAgglo() ? 'Affiché dans l’encart de chacune de vos communes actives' : 'Affiché dans l\'encart de votre site'}, dans la rubrique Transports › Info trafic de la carte et sur les fiches des lignes et arrêts choisis, du premier au dernier jour inclus.</p>
       <div class="m-compose"><form id="f-msg">
-        <label class="m-field"><span>Titre <small>(90 caractères au plus)</small></span><input type="text" name="titre" maxlength="90" required placeholder="${estAgglo() ? 'Ex. : Grève sur le réseau jeudi' : 'Ex. : Arrêt Fruitière déplacé pendant les travaux'}" /></label>
+        <label class="m-field"><span>Titre <small>(90 caractères au plus)</small></span><input type="text" name="titre" maxlength="90" required placeholder="${estAgglo() ? 'Ex. : Grève sur le réseau jeudi' : 'Ex. : Arrêt de la Poste déplacé pendant les travaux'}" /></label>
         <label class="m-field"><span>Détail <small>(facultatif, 600 caractères au plus)</small></span><textarea name="texte" maxlength="600" placeholder="Ex. : l'arrêt provisoire se trouve 50 m plus loin, devant la pharmacie."></textarea></label>
         <fieldset><legend>Type</legend><div class="m-radio">
           <label><input type="radio" name="gravite" value="perturbation" checked /> Perturbation (travaux, déviation, arrêt déplacé)</label>
           <label><input type="radio" name="gravite" value="info" /> Information (marché, événement, nouveauté)</label>
           <label><input type="radio" name="gravite" value="alerte" /> Alerte (vigilance météo, coupure d'eau, consigne de sécurité) : en tête de la carte, 31 jours au plus</label></div></fieldset>
+        <div class="m-notif" id="notif-msg"></div>
         <div class="m-row">
           <label class="m-field"><span>Premier jour</span><input type="date" name="debut" required /></label>
           <label class="m-field"><span>Dernier jour</span><input type="date" name="fin" required /></label>
@@ -654,16 +792,44 @@ async function vueMessages(vue: HTMLElement, edition?: Message, ouvert = !!editi
     $('#apercu-msg', vue).innerHTML = `<div class="w-msg${fd.get('gravite') === 'alerte' ? ' danger' : fd.get('gravite') === 'perturbation' ? ' warn' : ''}"><strong>${fd.get('gravite') === 'alerte' ? 'Alerte · ' : ''}${esc(titre || 'Titre du message')}</strong>${texte ? `<span>${esc(texte)}</span>` : ''}</div>`
   }
   f.addEventListener('input', apercu); apercu()
+  // « Prévenir les abonnés » : alertes et perturbations seulement, une fois par message, nombre d'abonnés concernés
+  const notif = $('#notif-msg', vue)
+  let attente = 0, envoyerNotif = false
+  const majNotif = () => {
+    const fd = new FormData(f), g = String(fd.get('gravite'))
+    if (edition?.notifie) { notif.innerHTML = `<p class="m-small m-muted">${ic('check')} Notification envoyée le ${esc(fmtDate(edition.notifie.slice(0, 10)))} : une modification ne la renvoie pas.</p>`; return }
+    if (g === 'info') { envoyerNotif = false; notif.innerHTML = ''; return }
+    if (!notif.firstElementChild) notif.innerHTML = `<label class="m-check-ligne"><input type="checkbox" name="notifier" /> <span><strong>Prévenir les abonnés par notification</strong>
+      <small class="m-muted" id="notif-compte" aria-live="polite">Calcul des abonnés concernés…</small></span></label>`
+    const box = $<HTMLInputElement>('input[name=notifier]', notif)
+    box.checked = envoyerNotif
+    box.onchange = () => { envoyerNotif = box.checked }
+    clearTimeout(attente)
+    attente = window.setTimeout(async () => {
+      const q = new URLSearchParams({ gravite: g, lignes: fd.getAll('lignes').join(','), arrets: fd.getAll('arrets').join('|') })
+      try {
+        const r = await api<{ abonnes: number; restants: number; par_jour: number }>(`/communes/${commune.slug}/notif?${q}`)
+        const n = r.abonnes ? `${r.abonnes} abonné${r.abonnes > 1 ? 's' : ''} concerné${r.abonnes > 1 ? 's' : ''}` : 'Aucun abonné concerné pour l’instant'
+        const cible = g === 'perturbation' && (fd.getAll('lignes').length || fd.getAll('arrets').length) ? ' (ceux qui suivent ces lignes ou arrêts)' : ' (habitants abonnés aux alertes)'
+        $('#notif-compte', vue).textContent = r.restants ? `${n}${r.abonnes ? cible : ''} · encore ${r.restants} envoi${r.restants > 1 ? 's' : ''} possible${r.restants > 1 ? 's' : ''} aujourd'hui sur ${r.par_jour}` : `Limite de ${r.par_jour} notifications atteinte aujourd'hui`
+        box.disabled = !r.restants
+        if (!r.restants) { box.checked = envoyerNotif = false }
+      } catch { $('#notif-compte', vue).textContent = 'Nombre d’abonnés indisponible.' }
+    }, 300)
+  }
+  f.addEventListener('change', e => { if ((e.target as HTMLInputElement).name !== 'notifier') majNotif() }); majNotif()
   const fermer = () => { fermerTiroir(); vueMessages(vue) }
   const annuler = $('#b-annuler', vue); if (annuler) annuler.onclick = () => { if (quitterPanneau()) fermer() }
   f.onsubmit = async ev => {
     ev.preventDefault()
     const fd = new FormData(f)
     const body: Message = { titre: String(fd.get('titre')), texte: String(fd.get('texte')), debut: String(fd.get('debut')), fin: String(fd.get('fin')),
-      gravite: fd.get('gravite') as Message['gravite'], lignes: fd.getAll('lignes').map(String), arrets: fd.getAll('arrets').map(String), lien: String(fd.get('lien')).trim() }
+      gravite: fd.get('gravite') as Message['gravite'], lignes: fd.getAll('lignes').map(String), arrets: fd.getAll('arrets').map(String), lien: String(fd.get('lien')).trim(),
+      notifier: envoyerNotif && fd.get('gravite') !== 'info' }
     try {
-      await api(`/communes/${commune.slug}/messages${edition?.id ? '/' + edition.id : ''}`, { method: edition?.id ? 'PUT' : 'POST', body })
-      statut(edition?.id ? 'Message modifié : visible dans une minute au plus.' : 'Message publié : visible dans une minute au plus.')
+      const r = await api<{ notifies: number }>(`/communes/${commune.slug}/messages${edition?.id ? '/' + edition.id : ''}`, { method: edition?.id ? 'PUT' : 'POST', body })
+      const prevenus = body.notifier ? ` ${r.notifies ? `${r.notifies} abonné${r.notifies > 1 ? 's' : ''} prévenu${r.notifies > 1 ? 's' : ''} par notification.` : 'Aucun abonné à prévenir.'}` : ''
+      statut((edition?.id ? 'Message modifié : visible dans une minute au plus.' : 'Message publié : visible dans une minute au plus.') + prevenus)
       panneauModifie = false; focusApres ||= '[data-nouveau]'; fermer()
     } catch (err) { statut((err as Error).message) }
   }
@@ -823,7 +989,7 @@ async function vueEvenements(vue: HTMLElement, edition?: Evenement, ouvert = !!e
           <label class="m-field"><span>Choisir un lieu de la commune <small>(facultatif)</small></span><select id="lieu-choix"><option value="">— Autre lieu : saisir le nom et l'adresse —</option>${choix.map((c, i) => `<option value="${i}">${esc(c.nom)}</option>`).join('')}</select></label>
           <label class="m-field"><span>Nom du lieu</span><input type="text" name="lieu" maxlength="90" required placeholder="Ex. : Salle René Lavergne" /></label>
           <div class="m-field m-adr"><label for="adresse">Adresse <small>(à ${esc(ctx.nom)} : choisissez une suggestion)</small></label>
-            <input type="text" id="adresse" name="adresse" maxlength="160" placeholder="Ex. : 12 rue de Genève" autocomplete="off"
+            <input type="text" id="adresse" name="adresse" maxlength="160" placeholder="Ex. : 12 rue de la Mairie" autocomplete="off"
               role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="adr-liste" aria-describedby="geo" />
             <ul id="adr-liste" class="m-sugg" role="listbox" aria-label="Adresses suggérées" hidden></ul>
             <span id="adr-nb" class="m-sr" aria-live="polite"></span></div>
@@ -922,7 +1088,7 @@ async function vueCouches(vue: HTMLElement, ouvrir?: OuvrirCouches) {
     api<{ couches: CoucheLibre[] }>(`/communes/${commune.slug}/couches`), api<{ ajouts: Lieu[] }>(`/communes/${commune.slug}/lieux`)])
   const points = (c: CoucheLibre) => ajouts.filter(l => l.cat === `couche-${c.id}`).sort((a, b) => a.nom.localeCompare(b.nom, 'fr'))
   const actifs = travaux.filter(t => t.fin >= auj())
-  const itemT = (t: Travaux) => `<li class="m-item"><div class="t"><span>${t.debut <= auj() ? '<span class="m-badge ok">En cours</span>' : '<span class="m-badge">À venir</span>'}<span class="m-badge">${esc(t.gene_label ?? t.gene)}</span></span>
+  const itemT = (t: Travaux) => `<li class="m-item"><div class="t"><span>${t.debut <= auj() ? '<span class="m-badge ok">En cours</span>' : '<span class="m-badge">À venir</span>'}<span class="m-badge">${esc(t.gene_label ?? t.gene)}</span>${t.troncon && t.gene !== 'pietons' ? '<span class="m-badge">Tronçon tracé</span>' : ''}</span>
       <strong>${esc(t.titre)}</strong><span class="m-small m-muted">${esc(quandTravaux(t))}${t.adresse ? ' · ' + esc(t.adresse) : ''}</span>${doublon(t.doublon)}</div>
       <div class="m-actions"><button class="m-btn small" data-edit-t="${t.id}">Modifier<span class="m-sr"> « ${esc(t.titre)} »</span></button><button class="m-btn small danger" data-del-t="${t.id}">Supprimer<span class="m-sr"> « ${esc(t.titre)} »</span></button></div></li>`
   const itemM = (m: Marche) => `<li class="m-item"><div class="t"><strong>${esc(m.nom)}</strong><span class="m-small m-muted">${esc(quandMarche(m))}${m.adresse ? ' · ' + esc(m.adresse) : ''}</span>${doublon(m.doublon)}</div>
@@ -948,11 +1114,25 @@ async function vueCouches(vue: HTMLElement, ouvrir?: OuvrirCouches) {
     <h2>Travaux <span class="m-count">${actifs.length}</span></h2>
     ${actifs.length ? `<ul class="m-list m-card">${actifs.map(itemT).join('')}</ul>` : vide('chantier', 'Aucuns travaux en cours ni à venir. Une route barrée, une circulation alternée ? Signalez-les : ils s’afficheront sur la carte jusqu’à leur dernier jour.')}
     <div id="m-imports-travaux"></div>
+    <section class="m-card" aria-labelledby="t-waze">
+      <h2 id="t-waze">Vos travaux dans Waze et Google Maps</h2>
+      <p>Les travaux dont vous tracez le tronçon peuvent aussi s’afficher dans Waze et Google Maps : les conducteurs sont prévenus, et une route barrée y est évitée. ${(n => n ? `${n} ${n > 1 ? 'travaux sont prêts' : 'chantier est prêt'} à partir.` : 'Aucun pour l’instant : tracez le tronçon en signalant des travaux.')(actifs.filter(t => t.troncon && t.gene !== 'pietons').length)}</p>
+      <ol>
+        <li>Inscrivez la mairie au programme gratuit <a href="https://www.waze.com/partners/wazeforcities" target="_blank" rel="noopener">Waze for Cities<span class="m-sr"> (nouvel onglet)</span></a>, avec une adresse e-mail de la mairie.</li>
+        <li>Dans l’espace partenaire de Waze, ajoutez un flux de fermetures de routes et collez cette adresse :</li>
+      </ol>
+      <div class="m-copie"><input type="text" id="waze-url" readonly aria-label="Adresse du flux pour Waze" value="${esc(`${location.origin}/contenus/${ctx.territoire}/waze-${commune.slug}.json`)}" /><button class="m-btn small" type="button" id="b-waze">Copier l’adresse</button></div>
+      <p class="m-small m-muted">Waze vérifie le flux, puis le relit toutes les quelques minutes. Les travaux sans tronçon et les passages piétons fermés n’y figurent pas ; les travaux terminés en sortent seuls.</p>
+    </section>
     <h2>Marchés <span class="m-count">${marches.length}</span></h2>
     ${marches.length ? `<ul class="m-list m-card">${marches.map(itemM).join('')}</ul>` : vide('pin', 'Aucun marché pour l’instant. Indiquez ses jours et ses heures : la carte dira aux habitants s’il se tient en ce moment.')}
     <h2>Vos couches <span class="m-count">${couches.length}</span></h2>
     ${couches.length ? couches.map(itemC).join('') : vide('pin', 'Composteurs partagés, boîtes à livres, bancs, fontaines… Ce que la carte ne connaît pas, regroupez-le dans une couche : chaque point aura sa fiche et l’itinéraire pour s’y rendre.')}`
   if (!estAgglo()) sectionImports($('#m-imports-travaux', vue), 'travaux')
+  $('#b-waze', vue).onclick = async () => {
+    const champ = $<HTMLInputElement>('#waze-url', vue)
+    try { await navigator.clipboard.writeText(champ.value); statut('Adresse du flux pour Waze copiée.') } catch { champ.select(); statut('Copie impossible : l’adresse est sélectionnée, copiez-la à la main.') }
+  }
   const fermer = () => { fermerTiroir(); vueCouches(vue) }
   $('#b-travaux', vue).onclick = () => ouvrirDepuis('#b-travaux', () => vueCouches(vue, { type: 'travaux' }))
   $('#b-vers-lieux', vue).onclick = () => { $<HTMLButtonElement>('#tab-lieux').click(); $<HTMLButtonElement>('#tab-lieux').focus() }
@@ -1036,7 +1216,7 @@ async function formCouche(vue: HTMLElement, panneau: HTMLElement, fermer: () => 
 const blocPosition = (titre: string) => `<fieldset><legend>${titre}</legend>
           <p class="m-small m-muted" id="pos-aide">Indiquez une adresse puis « Placer sur la carte », ou cliquez directement sur la carte ; le point bleu se déplace aussi à la souris.</p>
           <div class="m-row">
-            <label class="m-field"><span>Adresse ou lieu <small>(affichée aux habitants)</small></span><input type="text" name="adresse" maxlength="160" placeholder="Ex. : rue de Genève, entre la mairie et l’école" /></label>
+            <label class="m-field"><span>Adresse ou lieu <small>(affichée aux habitants)</small></span><input type="text" name="adresse" maxlength="160" placeholder="Ex. : rue de la Mairie, entre la mairie et l’école" /></label>
             <div class="m-actions c-pos-actions"><button class="m-btn small" type="button" id="c-placer">Placer sur la carte</button></div>
           </div>
           <div id="c-carte" class="c-carte" role="application" aria-label="Carte : emplacement" aria-describedby="pos-aide"></div>
@@ -1057,7 +1237,11 @@ async function brancherPosition(vue: HTMLElement, f: HTMLFormElement, initiale: 
   }
   const zone = $('#c-carte', vue)
   const bouge = (lon: number, lat: number) => { pos = [lon, lat]; texte.textContent = 'Position choisie.' }
-  import('./mairieCarte').then(({ pointCarte }) => { if (zone.isConnected) carteLieu = pointCarte(zone, depart!, null, bouge) })
+  // attendue : le formulaire des travaux y dessine aussitôt le tronçon déjà enregistré
+  try {
+    const { pointCarte } = await import('./mairieCarte')
+    if (zone.isConnected) carteLieu = pointCarte(zone, depart!, null, bouge)
+  } catch { texte.textContent = 'Carte indisponible : placez une adresse.' }
   $('#c-placer', vue).onclick = async () => {
     const q = (f.elements.namedItem('adresse') as HTMLInputElement).value.trim()
     if (!q) { texte.textContent = 'Saisissez d’abord une adresse.'; return }
@@ -1084,6 +1268,20 @@ async function formTravaux(vue: HTMLElement, panneau: HTMLElement, fermer: () =>
           <label class="m-field"><span>Dernier jour <small>(un an au plus)</small></span><input type="date" name="fin" required /></label>
         </div>
         ${blocPosition('Où ?')}
+        <fieldset class="m-troncon" id="t-troncon">
+          <legend>Tronçon de route <small>(facultatif)</small></legend>
+          <p class="m-small m-muted" id="t-aide">Tracé sur la carte des habitants et, si la mairie est inscrite à Waze for Cities, envoyé à Waze et Google Maps. Choisissez le début et la fin sur la même rue : le tracé suit la route.</p>
+          <div class="m-actions"><button class="m-btn small" type="button" id="b-t-carte" aria-describedby="t-aide">${ic('trace')}Pointer le début et la fin sur la carte</button><button class="m-btn small" type="button" id="b-t-effacer" hidden>Effacer le tronçon</button></div>
+          <details><summary>Ou tracer à partir de deux adresses</summary>
+            <div class="m-row">
+              <label class="m-field"><span>Début</span><input type="text" name="t_debut" maxlength="160" placeholder="Ex. : 2 rue de la Mairie" /></label>
+              <label class="m-field"><span>Fin</span><input type="text" name="t_fin" maxlength="160" placeholder="Ex. : 40 rue de la Mairie" /></label>
+            </div>
+            <div class="m-actions"><button class="m-btn small" type="button" id="b-t-adresses">Tracer</button></div>
+          </details>
+          <label class="m-field" id="t-rue" hidden><span>Nom de la rue <small>(Waze demande une seule rue par tronçon)</small></span><input type="text" name="rue" maxlength="120" /></label>
+          <p id="t-etat" class="m-geo" aria-live="polite"></p>
+        </fieldset>
         <label class="m-field"><span>Précisions <small>(facultatif, 600 caractères au plus)</small></span><textarea name="texte" maxlength="600" placeholder="Ex. : déviation par la rue des Écoles ; accès riverains maintenu ; feux de chantier de 8 h à 17 h."></textarea></label>
         <label class="m-field"><span>Lien <small>(facultatif, https://)</small></span><input type="url" name="lien" placeholder="https://…" /></label>
         <div class="m-actions"><button class="m-btn primary" type="submit">${ic('check')}Publier</button><button class="m-btn" type="button" id="b-annuler">Annuler</button></div>
@@ -1095,12 +1293,75 @@ async function formTravaux(vue: HTMLElement, panneau: HTMLElement, fermer: () =>
   else el('debut').value = auj()
   $('#b-annuler', vue).onclick = () => { if (quitterPanneau()) fermer() }
   const position = await brancherPosition(vue, f, e ? [e.lon, e.lat] : null)
+  // tronçon : deux bouts sur la même rue, tracé par le moteur de chemins en voiture (c'est ce tracé que lit Waze)
+  let troncon: [number, number][] | null = e?.troncon ?? null
+  let bouts: [number, number][] = troncon ? [troncon[0], troncon[troncon.length - 1]] : []
+  const tEtat = $('#t-etat', vue)
+  if (e?.rue) el('rue').value = e.rue
+  const afficherT = () => {
+    $('#t-rue', vue).hidden = !troncon
+    $('#b-t-effacer', vue).hidden = !troncon && !bouts.length
+    carteLieu?.troncon(troncon, bouts)
+  }
+  const longueur = (m: number) => m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1).replace('.', ',')} km`
+  const tracer = async () => {
+    tEtat.textContent = 'Calcul du tracé…'
+    try {
+      const r = await api<{ coords: [number, number][]; metres: number; rues: { nom: string; metres: number }[] }>(`/communes/${commune.slug}/trace`, { body: { usage: 'voiture', a: bouts[0], b: bouts[1] } })
+      troncon = r.coords
+      el('rue').value = r.rues[0]?.nom ?? ''
+      const autres = r.rues.slice(1).map(x => x.nom)
+      tEtat.textContent = `Tronçon de ${longueur(r.metres)}${r.rues[0] ? `, ${r.rues[0].nom}` : ''}.`
+        + (autres.length ? ` Il passe aussi par ${autres.join(', ')} : Waze demande une seule rue, découpez-le en plusieurs travaux si besoin.` : '')
+        + (r.rues[0] ? '' : ' Indiquez le nom de la rue.')
+    } catch (err) { troncon = null; tEtat.textContent = `Tracé impossible : ${(err as Error).message}.` }
+    afficherT()
+  }
+  const majGene = () => { $('#t-troncon', vue).hidden = (f.elements.namedItem('gene') as RadioNodeList).value === 'pietons' }
+  f.querySelectorAll<HTMLInputElement>('input[name="gene"]').forEach(r => (r.onchange = majGene))
+  majGene()
+  afficherT()
+  $('#b-t-carte', vue).onclick = () => {
+    if (!carteLieu) { tEtat.textContent = 'Carte indisponible : tracez à partir de deux adresses.'; return }
+    troncon = null; bouts = []; afficherT()
+    tEtat.textContent = 'Cliquez sur la carte au début du tronçon.'
+    $('#c-carte', vue).scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+    carteLieu.capter((lon, lat) => {
+      bouts.push([lon, lat]); afficherT()
+      if (bouts.length === 1) { tEtat.textContent = 'Cliquez maintenant à la fin du tronçon.'; return }
+      carteLieu?.capter(null); tracer()
+    })
+  }
+  let occupe = false // le service d'adresses peut mettre plusieurs secondes : un seul calcul à la fois
+  $('#b-t-adresses', vue).onclick = async () => {
+    const qa = el('t_debut').value.trim(), qb = el('t_fin').value.trim()
+    if (!qa || !qb) { tEtat.textContent = 'Saisissez l’adresse du début et celle de la fin.'; el(qa ? 't_fin' : 't_debut').focus(); return }
+    if (occupe) return
+    occupe = true
+    tEtat.textContent = 'Recherche des adresses…'
+    try {
+      const [[a], [b]] = await Promise.all([chercherAdresses(qa, 1), chercherAdresses(qb, 1)])
+      if (!a || !b) { tEtat.textContent = `Adresse ${a ? 'de la fin' : 'du début'} introuvable à ${ctx.nom} : pointez plutôt sur la carte.`; return }
+      carteLieu?.capter(null)
+      bouts = [a.geometry.coordinates, b.geometry.coordinates]
+      await tracer()
+    } catch { tEtat.textContent = 'Service d’adresses indisponible : pointez sur la carte.' } finally { occupe = false }
+  }
+  $('#b-t-effacer', vue).onclick = () => {
+    carteLieu?.capter(null); troncon = null; bouts = []; el('rue').value = ''; afficherT()
+    tEtat.textContent = 'Tronçon effacé.'; $<HTMLButtonElement>('#b-t-carte', vue).focus()
+  }
   f.onsubmit = async ev => {
     ev.preventDefault()
-    const p = position()
+    const sansPieton = (f.elements.namedItem('gene') as RadioNodeList).value !== 'pietons'
+    const t = sansPieton ? troncon : null
+    // sans point choisi, celui du milieu du tronçon
+    const p = position() ?? (t ? t[Math.floor(t.length / 2)] : null)
     if (!p) { statut('Indiquez où ont lieu les travaux : cliquez sur la carte, ou placez une adresse.'); el('adresse').focus(); return }
+    if (t && !el('rue').value.trim()) { statut('Indiquez le nom de la rue du tronçon.'); el('rue').focus(); return }
     const fd = new FormData(f), v = (k: string) => String(fd.get(k) ?? '').trim()
-    const body = { titre: v('titre'), gene: v('gene'), debut: v('debut'), fin: v('fin'), adresse: v('adresse'), texte: v('texte'), lien: v('lien'), lon: p[0], lat: p[1] }
+    const body = { titre: v('titre'), gene: v('gene'), debut: v('debut'), fin: v('fin'), adresse: v('adresse'), texte: v('texte'), lien: v('lien'), lon: p[0], lat: p[1],
+      ...(t ? { troncon: t, rue: v('rue') } : {}) }
     try {
       await api(`/communes/${commune.slug}/travaux${e?.id ? '/' + e.id : ''}`, { method: e?.id ? 'PUT' : 'POST', body })
       statut(`« ${body.titre} » est publié : visible dans une minute au plus.`)
@@ -1165,6 +1426,9 @@ async function vueLieux(vue: HTMLElement, edition?: Lieu, ouvert = !!edition, co
   fermerCarteLieu()
   const { ajouts, osm, orphelines } = await api<{ ajouts: Lieu[]; osm: Osm[]; orphelines: (Correction & { cle: string })[] }>(`/communes/${commune.slug}/lieux`)
   const catLabel = (c: string) => [...ctx.categories, ...ctx.couches].find(x => x.id === c)?.label ?? c
+  // dans l'ordre des catégories (mairie et services publics d'abord), puis par nom
+  const rang = (c: string) => { const i = ctx.categories.findIndex(x => x.id === c); return i < 0 ? ctx.categories.length : i }
+  osm.sort((a, b) => rang(a.correction?.cat ?? a.cat) - rang(b.correction?.cat ?? b.cat) || (a.correction?.nom ?? a.nom).localeCompare(b.correction?.nom ?? b.nom, 'fr'))
   const { liste, panneau } = volets(vue, ouvert, 'Lieux utiles', `<button class="m-btn primary" type="button" data-nouveau>${ic('plus')}Ajouter un lieu</button>`)
   liste.innerHTML = `
     <p class="m-intro">Les lieux utiles apparaissent sur la carte, dans sa recherche et dans l'encart « Comment venir ». Ils viennent d'OpenStreetMap et des annuaires publics (Service-Public.fr, éducation, santé), mis à jour chaque semaine ; ajoutez ici ceux qui manquent et masquez ceux qui ne doivent pas apparaître.</p>
@@ -1252,7 +1516,7 @@ async function formLieu(vue: HTMLElement, panneau: HTMLElement, fermer: () => vo
           <label class="m-field"><span>Catégorie</span><select name="cat" required>${ctx.categories.map(c => `<option value="${esc(c.id)}">${esc(c.label)}</option>`).join('')}${ctx.couches.length ? `<optgroup label="Vos couches">${ctx.couches.map(c => `<option value="${esc(c.id)}">${esc(c.label)}</option>`).join('')}</optgroup>` : ''}</select></label>
         </div>
         <div class="m-field m-adr"><label for="adresse">Adresse <small>(à ${esc(ctx.nom)} : choisissez une suggestion)</small></label>
-          <input type="text" id="adresse" name="adresse" maxlength="160" placeholder="Ex. : 12 rue de Genève" autocomplete="off"
+          <input type="text" id="adresse" name="adresse" maxlength="160" placeholder="Ex. : 12 rue de la Mairie" autocomplete="off"
             role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="adr-liste" aria-describedby="geo" />
           <ul id="adr-liste" class="m-sugg" role="listbox" aria-label="Adresses suggérées" hidden></ul>
           <span id="adr-nb" class="m-sr" aria-live="polite"></span></div>
@@ -1265,6 +1529,7 @@ async function formLieu(vue: HTMLElement, panneau: HTMLElement, fermer: () => vo
         <label class="m-field"><span>Site <small>(facultatif, https://)</small></span><input type="url" name="web" placeholder="https://…" /></label>
         <label class="m-field"><span>Description courte <small>(facultatif, 300 caractères au plus)</small></span><textarea name="description" maxlength="300" placeholder="Ex. : sous la halle, entrée par la place de l’église."></textarea></label>
         ${blocNouveau(e?.nouveau_jusqu)}
+        ${blocSalle(e)}
         ${blocPhoto()}
         <div class="m-actions"><button class="m-btn primary" type="submit">${e?.id ? 'Enregistrer' : couche ? 'Ajouter le point' : 'Ajouter le lieu'}</button>${e?.id || couche ? '<button class="m-btn" type="button" id="b-annuler">Annuler</button>' : ''}</div>
       </form>
@@ -1284,7 +1549,7 @@ async function formLieu(vue: HTMLElement, panneau: HTMLElement, fermer: () => vo
     if (!ph.verifier()) return
     const fd = new FormData(f)
     const body = { ...Object.fromEntries(['nom', 'cat', 'adresse', 'horaires', 'tel', 'web', 'lat', 'lon', 'description'].map(k => [k, String(fd.get(k) ?? '').trim()])),
-      ...ph.champs(String(fd.get('photo_credit') ?? '').trim()), nouveau_jusqu: nouveau() }
+      ...ph.champs(String(fd.get('photo_credit') ?? '').trim()), nouveau_jusqu: nouveau(), ...champsSalle(fd) }
     try {
       await api(`/communes/${commune.slug}/lieux${e?.id ? '/' + e.id : ''}`, { method: e?.id ? 'PUT' : 'POST', body })
       const nom = String(fd.get('nom') ?? '').trim()
@@ -1371,6 +1636,35 @@ function blocNouveau(jusqu = '') {
     <label class="m-check"><input type="checkbox" name="nouveau" ${actif ? 'checked' : ''} /> Signaler comme nouveau : commerce, association ou service ouvert récemment</label>
     <label class="m-field"><span>Jusqu’au <small>(un an au plus ; ensuite le badge disparaît seul)</small></span><input type="date" name="nouveau_jusqu" value="${actif ? jusqu : dans(91)}" min="${auj()}" max="${dans(366)}" ${actif ? '' : 'disabled'} /></label></fieldset>`
 }
+/** Salle louée par la commune : replié tant qu'il est vide (la plupart des lieux ne sont pas des salles). */
+function blocSalle(v: ChampsSalle = {}) {
+  const loue = !!(v.a_louer || v.capacite || v.tarifs || v.reglement || v.reservation || v.equipements?.length)
+  // option « Salles à louer » retirée : rien à saisir, mais ce qui était saisi est gardé tel quel
+  if (!option('salles')) return (['capacite', 'tarifs', 'reglement', 'reservation'] as const).map(k => `<input type="hidden" name="${k}" value="${esc(v[k] || '')}" />`).join('')
+    + (loue ? '<input type="hidden" name="a_louer" value="on" />' : '') + (v.equipements ?? []).map(x => `<input type="hidden" name="equipements" value="${esc(x)}" />`).join('')
+  const eq = Object.entries(ctx.equipements_salle ?? {})
+  return `<div class="m-salle">
+    <label class="m-check-ligne"><input type="checkbox" name="a_louer"${loue ? ' checked' : ''} /> <span><strong>Cette salle se loue</strong>
+      <small class="m-muted">La fiche entre dans la liste « Salles à louer » de la carte. Les détails ci-dessous sont facultatifs.</small></span></label>
+    <div class="m-salle-detail">
+      <p class="m-small m-muted">Affiché sur la fiche, sous « Louer cette salle ». La réservation se fait sur votre site ou celui de votre prestataire.</p>
+      <div class="m-row">
+        <label class="m-field"><span>Capacité <small>(personnes)</small></span><input type="number" name="capacite" min="1" max="20000" inputmode="numeric" value="${v.capacite || ''}" /></label>
+        <label class="m-field"><span>Lien de réservation <small>(https://)</small></span><input type="url" name="reservation" placeholder="https://…" value="${esc(v.reservation ?? '')}" /></label>
+      </div>
+      <label class="m-field"><span>Tarifs <small>(300 caractères au plus)</small></span><textarea name="tarifs" maxlength="300" placeholder="Ex. : habitants 150 € le week-end, extérieurs 300 € ; gratuit pour les associations de la commune.">${esc(v.tarifs ?? '')}</textarea></label>
+      <label class="m-field"><span>Règlement de la salle <small>(lien https:// vers le document)</small></span><input type="url" name="reglement" placeholder="https://…/reglement.pdf" value="${esc(v.reglement ?? '')}" /></label>
+      ${eq.length ? `<fieldset><legend>Équipements <small class="m-muted">(facultatif)</small></legend><div class="m-pills">
+        ${eq.map(([id, nom]) => `<label class="m-check"><input type="checkbox" name="equipements" value="${esc(id)}"${v.equipements?.includes(id) ? ' checked' : ''} /> ${esc(nom)}</label>`).join('')}</div></fieldset>` : ''}
+    </div>
+  </div>`
+}
+const champsSalle = (fd: FormData) => {
+  const t = (k: string) => String(fd.get(k) ?? '').trim()
+  const aLouer = fd.get('a_louer') === 'on'
+  return { a_louer: aLouer, capacite: t('capacite'), tarifs: t('tarifs'), reglement: t('reglement'), reservation: t('reservation'), equipements: fd.getAll('equipements').map(String) }
+}
+
 function brancherNouveau(f: HTMLFormElement) {
   const c = f.elements.namedItem('nouveau') as HTMLInputElement, d = f.elements.namedItem('nouveau_jusqu') as HTMLInputElement
   c.onchange = () => { d.disabled = !c.checked }
@@ -1395,7 +1689,7 @@ async function formCorrection(vue: HTMLElement, panneau: HTMLElement, p: Osm, fe
           <p class="m-small m-muted" id="pos-aide">Faites glisser le point bleu, cliquez sur la carte ou indiquez une adresse. Le petit rond gris marque la position d’origine.</p>
           <div id="c-carte" class="c-carte" role="application" aria-label="Carte : position du lieu" aria-describedby="pos-aide"></div>
           <div class="m-row">
-            <label class="m-field"><span>Placer à une adresse <small>(facultatif)</small></span><input type="text" id="c-adr" maxlength="160" placeholder="Ex. : 12 rue de Genève" /></label>
+            <label class="m-field"><span>Placer à une adresse <small>(facultatif)</small></span><input type="text" id="c-adr" maxlength="160" placeholder="Ex. : 12 rue de la Mairie" /></label>
             <div class="m-actions c-pos-actions"><button class="m-btn small" type="button" id="c-placer">Placer à cette adresse</button><button class="m-btn small" type="button" id="c-origine">Position d’origine</button></div>
           </div>
           <p id="c-pos" class="m-geo" aria-live="polite"></p>
@@ -1407,6 +1701,7 @@ async function formCorrection(vue: HTMLElement, panneau: HTMLElement, p: Osm, fe
         <label class="m-field"><span>Site <small>(facultatif, https://)</small></span><input type="url" name="web" placeholder="https://…" /></label>
         <label class="m-field"><span>Description courte <small>(facultatif, 300 caractères au plus)</small></span><textarea name="description" maxlength="300" placeholder="Ex. : accueil du public au rez-de-chaussée, parking à l’arrière."></textarea></label>
         ${blocNouveau(c.nouveau_jusqu)}
+        ${blocSalle(c)}
         ${blocPhoto()}
         <div class="m-actions"><button class="m-btn primary" type="submit">${ic('check')}Enregistrer</button><button class="m-btn" type="button" id="c-annuler">Annuler</button>${p.correction ? '<button class="m-btn danger" type="button" id="c-retour">Revenir à la fiche d’origine</button>' : ''}</div>
       </form>
@@ -1452,7 +1747,7 @@ async function formCorrection(vue: HTMLElement, panneau: HTMLElement, p: Osm, fe
     const t = (k: string) => String(fd.get(k) ?? '').trim()
     // horaires d'origine laissés tels quels (affichés en clair) : renvoyés au format d'origine, pour continuer de suivre la source
     const horaires = t('horaires') === horairesClairs(p.horaires) ? p.horaires : t('horaires')
-    const body = { cle: p.cle, nom: t('nom'), cat: t('cat'), lat: pos[1], lon: pos[0], horaires, tel: t('tel'), web: t('web'), description: t('description'), ...ph.champs(t('photo_credit')), nouveau_jusqu: nouveau() }
+    const body = { cle: p.cle, nom: t('nom'), cat: t('cat'), lat: pos[1], lon: pos[0], horaires, tel: t('tel'), web: t('web'), description: t('description'), ...ph.champs(t('photo_credit')), nouveau_jusqu: nouveau(), ...champsSalle(fd) }
     try {
       await api(`/communes/${commune.slug}/corrections`, { body })
       statut(`« ${body.nom} » est corrigé : visible dans une minute au plus.`)
@@ -1561,25 +1856,113 @@ async function vueStats(vue: HTMLElement, mois = auj().slice(0, 7)) {
   const next = (() => { const [y, m] = mois.split('-').map(Number); return iso(new Date(y, m, 1)).slice(0, 7) })()
   vue.innerHTML = `
     <div class="m-monthnav" style="margin-top:14px"><button class="m-btn small" id="b-prev">← <span class="m-sr">Mois précédent : </span>${fmtMois(prev)}</button><strong>${fmtMois(mois)}</strong>${next <= auj().slice(0, 7) ? `<button class="m-btn small" id="b-next"><span class="m-sr">Mois suivant : </span>${fmtMois(next)} →</button>` : ''}</div>
+    ${blocConsultations(s, mois)}
+    <h2>L’encart sur votre site</h2>
     <div class="m-kpis">
       <div class="m-kpi">${ic('eye')}<strong>${total}</strong><span>affichages de l'encart</span></div>
       <div class="m-kpi">${ic('click')}<strong>${h?.clics ?? 0}</strong><span>ouvertures de la carte depuis l'encart</span></div>
       <div class="m-kpi">${ic('percent')}<strong>${total ? (((h?.clics ?? 0) * 100) / total).toFixed(1).replace('.', ',') : '0'} %</strong><span>des affichages suivis d'un clic</span></div>
     </div>
     ${total ? '' : `<div style="margin-top:12px">${vide('chart', 'Pas encore d’affichage ce mois-ci : les chiffres apparaissent dès que l’encart est en place sur votre site.')}</div>`}
-    <h2>Par jour</h2>
+    <h3>Par jour</h3>
     <div class="m-bars" role="img" aria-label="Affichages par jour en ${fmtMois(mois)}, de 0 à ${max}">${s.jours.map(j => `<div class="${j.affichages ? '' : 'zero'}" style="height:${(j.affichages / max) * 100}%" title="${fmtDate(j.jour)} : ${j.affichages}"></div>`).join('')}</div>
     <div class="m-axis"><span>1er</span><span>${s.jours.length}</span></div>
-    <h2>Six derniers mois</h2>
+    <h3>Six derniers mois</h3>
     <div class="m-card m-table" tabindex="0" role="region" aria-label="Six derniers mois"><table><thead><tr><th>Mois</th><th class="n">Affichages</th><th class="n">Clics vers la carte</th></tr></thead>
       <tbody>${s.historique.slice().reverse().map(x => `<tr><td>${fmtMois(x.mois)}</td><td class="n">${x.affichages}</td><td class="n">${x.clics}</td></tr>`).join('')}</tbody></table></div>
-    ${s.formats.length ? `<h2>Où l'encart est vu</h2><div class="m-card m-table" tabindex="0" role="region" aria-label="Où l'encart est vu"><table><tbody>
+    ${s.formats.length ? `<h3>Où l'encart est vu</h3><div class="m-card m-table" tabindex="0" role="region" aria-label="Où l'encart est vu"><table><tbody>
       ${s.sites.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${v}</td></tr>`).join('')}
       <tr><th colspan="2">Formats</th></tr>${s.formats.map(([k, v]) => `<tr><td>${esc({ complet: 'Complet', compact: 'Compact', venir: 'Comment venir', agenda: 'Agenda', grille: 'Agenda en grille' }[k] ?? k)}</td><td class="n">${v}</td></tr>`).join('')}
       <tr><th colspan="2">Appareils</th></tr>${s.appareils.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${v}</td></tr>`).join('')}</tbody></table></div>` : ''}
-    <p class="m-small m-muted">Ce sont des affichages, pas des personnes : le service ne collecte ni adresse IP ni cookie. Les robots sont exclus.</p>`
+    <p class="m-small m-muted">Ce sont des affichages, pas des personnes : le service ne collecte ni adresse IP ni cookie. Les robots sont exclus.</p>
+    <section class="m-card" id="m-mesure" aria-labelledby="t-mesure"></section>`
+  sectionMesureAudience($('#m-mesure', vue))
   $('#b-prev', vue).onclick = () => vueStats(vue, prev)
   const n = $('#b-next', vue); if (n) n.onclick = () => vueStats(vue, next)
+}
+
+type MesureAudience = { outil?: 'matomo' | 'ga'; url?: string; site?: number; id?: string }
+/** Outil de mesure d'audience de la mairie (ADR-038) : Matomo, transmis par le serveur sans cookie ; Google Analytics,
+ *  chargé seulement après l'accord de l'habitant (bandeau sur la carte), jamais dans les encarts. */
+async function sectionMesureAudience(el: HTMLElement) {
+  let m: MesureAudience
+  try { m = (await api<{ mesure: MesureAudience }>(`/communes/${commune.slug}/mesure-audience`)).mesure ?? {} } catch { return }
+  if (!el.isConnected) return
+  const outil = m.outil ?? ''
+  el.innerHTML = `
+    <h2 id="t-mesure">${ic('chart')}Votre outil de mesure d’audience</h2>
+    <p class="m-intro">Facultatif : recevez la fréquentation de la carte de la commune dans l’outil que vous utilisez déjà pour votre site.</p>
+    <form id="f-mesure" novalidate>
+      <fieldset><legend>Outil</legend><div class="m-radio">
+        <label><input type="radio" name="outil" value=""${outil ? '' : ' checked'} /> Aucun <small class="m-muted">(le bilan ci-dessus suffit)</small></label>
+        <label><input type="radio" name="outil" value="matomo"${outil === 'matomo' ? ' checked' : ''} /> Matomo <small class="m-muted">(sans cookie, sans bandeau pour les habitants)</small></label>
+        <label><input type="radio" name="outil" value="ga"${outil === 'ga' ? ' checked' : ''} /> Google Analytics <small class="m-muted">(avec l’accord de chaque habitant)</small></label>
+      </div></fieldset>
+      <div class="m-mesure-matomo"${outil === 'matomo' ? '' : ' hidden'}>
+        <div class="m-row">
+          <label class="m-field"><span>Adresse de votre Matomo <small>(https://)</small></span><input type="url" name="url" inputmode="url" spellcheck="false" maxlength="200" placeholder="https://stats.ma-commune.fr" value="${esc(m.url ?? '')}" /></label>
+          <label class="m-field"><span>Numéro du site <small>(idSite)</small></span><input type="number" name="site" min="1" max="99999" inputmode="numeric" placeholder="3" value="${m.site ?? ''}" /></label>
+        </div>
+        <p class="m-small m-muted">Matomo reçoit les ouvertures de la carte, les affichages de vos encarts et les fiches consultées (lieux, événements, balades, « Comment y aller », recherches sans résultat). C’est notre serveur qui les transmet : rien n’est installé chez l’habitant, ni cookie, ni adresse IP, ni identifiant. Chaque page vue compte comme une visite. Si votre Matomo n’accepte que certaines adresses, ajoutez <code>carte.filanea.fr</code> aux adresses du site.</p>
+      </div>
+      <div class="m-mesure-ga"${outil === 'ga' ? '' : ' hidden'}>
+        <label class="m-field"><span>Identifiant de mesure <small>(commence par G-)</small></span><input type="text" name="id" spellcheck="false" autocomplete="off" maxlength="14" placeholder="G-AB12CD34EF" value="${esc(m.id ?? '')}" /></label>
+        <p class="m-small m-muted">Google Analytics dépose des cookies et transmet les données à Google : la carte de la commune affiche donc un bandeau, et rien n’est mesuré chez un habitant qui refuse ou qui a activé « Ne pas pister » dans son navigateur. Il mesure les écrans de la carte, pas les encarts : il y faudrait un second bandeau sur votre site. Pensez à le mentionner dans la politique de confidentialité de votre site.</p>
+      </div>
+      <p id="mesure-etat" class="m-small" role="status"></p>
+      <div class="m-actions"><button class="m-btn primary" type="submit">${ic('check')}Enregistrer</button></div>
+    </form>`
+  const f = $<HTMLFormElement>('#f-mesure', el)
+  const montrer = () => {
+    const v = (f.elements.namedItem('outil') as RadioNodeList).value
+    $('.m-mesure-matomo', f).hidden = v !== 'matomo'
+    $('.m-mesure-ga', f).hidden = v !== 'ga'
+  }
+  f.onchange = montrer
+  f.onsubmit = async ev => {
+    ev.preventDefault()
+    const v = (f.elements.namedItem('outil') as RadioNodeList).value
+    const champ = (n: string) => (f.elements.namedItem(n) as HTMLInputElement).value.trim()
+    const corps = v === 'matomo' ? { outil: v, url: champ('url'), site: Number(champ('site')) } : v === 'ga' ? { outil: v, id: champ('id') } : {}
+    try {
+      await api(`/communes/${commune.slug}/mesure-audience`, { method: 'PUT', body: corps })
+      $('#mesure-etat', el).textContent = ''
+      statut(v === 'matomo' ? 'Matomo enregistré : la fréquentation y arrive dans les minutes qui suivent.' : v === 'ga' ? 'Google Analytics enregistré : la carte demandera l’accord des habitants.' : 'Plus aucun outil de mesure n’est branché.')
+    } catch (err) {
+      $('#mesure-etat', el).innerHTML = `<span class="m-badge danger">Refusé</span> ${esc((err as Error).message)}`
+      statut((err as Error).message)
+    }
+  }
+}
+
+/** Bilan d'usage : fiches ouvertes, « Comment y aller », recherches sans résultat, sur la carte ouverte sur la commune. */
+function blocConsultations(s: Stats, mois: string): string {
+  const c = s.consultations
+  if (!c || !('top' in c)) return ''
+  const t = c.totaux
+  const ouvertures = t.lieu + t.evenement + t.balade
+  const table = (titre: string, lignes: [string, number][], unite: string, videTxt: string) => `
+    <h3>${titre}</h3>
+    ${lignes.length ? `<div class="m-card m-table" tabindex="0" role="region" aria-label="${esc(titre)}"><table><thead><tr><th>${titre.startsWith('Recherches') ? 'Recherche' : 'Nom'}</th><th class="n">${unite}</th></tr></thead>
+      <tbody>${lignes.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${v}</td></tr>`).join('')}</tbody></table></div>` : `<p class="m-muted m-small">${videTxt}</p>`}`
+  return `
+    <h2>Ce que consultent les habitants</h2>
+    <p class="m-intro">Sur la carte ouverte sur ${esc(ctx.nom)} (lien de votre site, encart, application installée), en ${fmtMois(mois)}.</p>
+    <div class="m-kpis">
+      <div class="m-kpi">${ic('pin')}<strong>${t.lieu}</strong><span>${t.lieu > 1 ? 'fiches de lieux ouvertes' : 'fiche de lieu ouverte'}</span></div>
+      <div class="m-kpi">${ic('agenda')}<strong>${t.evenement}</strong><span>${t.evenement > 1 ? 'événements consultés' : 'événement consulté'}</span></div>
+      <div class="m-kpi">${ic('trace')}<strong>${t.balade}</strong><span>${t.balade > 1 ? 'balades consultées' : 'balade consultée'}</span></div>
+      <div class="m-kpi">${ic('bus')}<strong>${t.itineraire}</strong><span>« Comment y aller » ${t.itineraire > 1 ? 'demandés' : 'demandé'}</span></div>
+    </div>
+    ${ouvertures || t.itineraire || t.recherche ? `
+      ${table('Lieux les plus consultés', c.top.lieu, 'Ouvertures', 'Aucune fiche de lieu ouverte ce mois-ci.')}
+      ${table('Événements les plus consultés', c.top.evenement, 'Ouvertures', 'Aucun événement consulté ce mois-ci.')}
+      ${c.top.balade.length ? table('Balades les plus consultées', c.top.balade, 'Ouvertures', '') : ''}
+      ${table('Destinations de « Comment y aller »', c.top.itineraire, 'Demandes', 'Aucun itinéraire demandé depuis une fiche ce mois-ci.')}
+      ${table('Recherches sans résultat', c.top.recherche, 'Fois', t.recherche ? `Aucune recherche sans résultat faite au moins ${c.seuil_recherche} fois.` : 'Aucune recherche sans résultat ce mois-ci.')}
+      <p class="m-small m-muted">Une recherche sans résultat revient souvent ? C’est peut-être un lieu à ajouter dans l’onglet Lieux, ou un nom que les habitants emploient autrement.</p>`
+    : `<div style="margin-top:12px">${vide('chart', 'Pas encore de consultation comptée ce mois-ci.')}</div>`}
+    <p class="m-small m-muted">Des ouvertures, pas des personnes : l’application n’envoie aucun identifiant, rien n’est enregistré sur le téléphone des habitants, et chaque élément n’est compté qu’une fois par visite. Les recherches sont réduites à des mots (sans chiffres) et ne s’affichent qu’à partir de ${c.seuil_recherche} fois.</p>`
 }
 
 // ------------------------------------------------------------------ code de l'encart

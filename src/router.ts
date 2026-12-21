@@ -67,11 +67,14 @@ function connectionsFor(net: Network, date: string, opt: RouterOptions, tripDate
   return conns
 }
 
-const cache = new Map<string, { conns: Conn[]; tripDates: Map<number, string> }>()
+// un cache par réseau : deux territoires chargés dans la même page ne partagent pas leurs connexions
+const caches = new WeakMap<Network, Map<string, { conns: Conn[]; tripDates: Map<number, string> }>>()
 
 function getConnections(net: Network, date: string, opt: RouterOptions) {
   const tadOk = opt.includeTad && tadBookable(net, date, opt.now)
   const key = `${date}|${opt.includeScolaire}|${tadOk}|${opt.includeTrain !== false}`
+  let cache = caches.get(net)
+  if (!cache) caches.set(net, cache = new Map())
   let c = cache.get(key)
   if (!c) {
     const tripDates = new Map<number, string>()
@@ -91,7 +94,11 @@ function nearStops(net: Network, p: Point, maxWalk: number): [number, number, nu
 }
 
 /** Un passage CSA : itinéraire arrivant au plus tôt en partant après `t0`. */
-function scan(net: Network, conns: Conn[], tripDates: Map<number, string>, origin: Point, dest: Point, t0: number, maxWalk: number, allowDirectWalk = true): Journey | null {
+/**
+ * `transitOnly` : le trajet doit emprunter au moins une course (la marche directe est proposée à part) ;
+ * sans lui, un bus qui arrive quelques minutes après le piéton n'était jamais trouvé.
+ */
+function scan(net: Network, conns: Conn[], tripDates: Map<number, string>, origin: Point, dest: Point, t0: number, maxWalk: number, allowDirectWalk = true, transitOnly = false): Journey | null {
   const n = net.stops.length
   const S = new Float64Array(n).fill(Infinity)
   const byVehicle = new Uint8Array(n)
@@ -106,8 +113,11 @@ function scan(net: Network, conns: Conn[], tripDates: Map<number, string>, origi
   for (const [s, sec] of nearStops(net, dest, maxWalk)) egress.set(s, sec)
 
   const directM = distance(origin.lat, origin.lon, dest.lat, dest.lon)
-  let best = allowDirectWalk && directM <= 2500 ? t0 + walkSeconds(directM) : Infinity
+  let best = !transitOnly && allowDirectWalk && directM <= 2500 ? t0 + walkSeconds(directM) : Infinity
   let bestStop = -1
+  // arrivée la plus tôt déjà atteinte par une course (et la marche finale) : les connexions plus tardives n'y changent rien
+  let bound = Infinity
+  const reach = (s: number, t: number) => { const eg = egress.get(s); if (eg != null && t + eg < bound) bound = t + eg }
 
   // première connexion partant après t0 (recherche dichotomique)
   let lo = 0, hi = conns.length
@@ -115,7 +125,7 @@ function scan(net: Network, conns: Conn[], tripDates: Map<number, string>, origi
 
   for (let i = lo; i < conns.length; i++) {
     const c = conns[i]
-    if (c.dep >= best) break
+    if (c.dep >= best || c.dep >= bound) break
     const onTrip = boarded.has(c.trip)
     if (!onTrip) {
       const isTrain = net.routes[net.trips[c.trip % net.trips.length].route].kind === 'train'
@@ -129,13 +139,15 @@ function scan(net: Network, conns: Conn[], tripDates: Map<number, string>, origi
       byVehicle[c.to] = 1
       byBooking[c.to] = net.trips[c.trip % net.trips.length].booking ? 1 : 0
       J[c.to] = { k: 'ride', board: boarded.get(c.trip)!, alight: i }
+      reach(c.to, c.arr)
       for (const [to, sec] of net.foot[c.to]) {
-        if (c.arr + sec < S[to]) { S[to] = c.arr + sec; byVehicle[to] = 0; byBooking[to] = byBooking[c.to]; J[to] = { k: 'walk', from: c.to, sec } }
+        if (c.arr + sec < S[to]) { S[to] = c.arr + sec; byVehicle[to] = 0; byBooking[to] = byBooking[c.to]; J[to] = { k: 'walk', from: c.to, sec }; reach(to, S[to]) }
       }
     }
   }
   // meilleure sortie
   for (const [s, sec] of egress) {
+    if (transitOnly && (!J[s] || J[s].k === 'access')) continue
     if (S[s] + sec < best) { best = S[s] + sec; bestStop = s }
   }
   if (!isFinite(best)) return null
@@ -267,6 +279,16 @@ function finalize(legs: Leg[]): Journey {
   }
 }
 
+/** Marche maximale en dernier recours, quand aucun arrêt desservi n'est à moins de 1,2 km du départ ou de
+ * l'arrivée : adresse hors du territoire, dans une ville dont les bus urbains ne sont pas dans les données. */
+export const REACH_M = 3000
+/** Au plus 2 correspondances : une option qui en demande davantage n'est montrée que faute de mieux. */
+const MAX_CORRESP = 2
+function auPlusDeux(js: Journey[]): Journey[] {
+  return js.some(j => j.transfers <= MAX_CORRESP) ? js.filter(j => j.transfers <= MAX_CORRESP) : js
+}
+const LONGUE_MARCHE = "Aucun arrêt desservi à moins de 1,2 km : cette option commence ou finit par une longue marche. Les bus et métros des villes hors du territoire ne sont pas couverts."
+
 /** Plusieurs options : on relance le scan juste après le premier embarquement de l'option précédente. */
 export function plan(net: Network, origin: Point, dest: Point, date: string, t0: number, opt: RouterOptions): PlanResult {
   if (opt.maxWalk != null) return planWalk(net, origin, dest, date, t0, opt, opt.maxWalk)
@@ -275,6 +297,10 @@ export function plan(net: Network, origin: Point, dest: Point, date: string, t0:
   const SHORT = 500, LONG = 1200, GAIN = 15 * 60
   const a = planWalk(net, origin, dest, date, t0, opt, SHORT)
   const b = planWalk(net, origin, dest, date, t0, opt, LONG)
+  if (!b.journeys.length && !b.directWalk) {
+    const c = planWalk(net, origin, dest, date, t0, opt, REACH_M)
+    if (c.journeys.length) return { ...c, notes: [...c.notes, LONGUE_MARCHE] }
+  }
   const keys = new Set(a.journeys.map(j => j.key))
   const extra = b.journeys.filter(j => !keys.has(j.key) && a.journeys.every(o => o.arr > j.arr + GAIN))
   return {
@@ -284,10 +310,21 @@ export function plan(net: Network, origin: Point, dest: Point, date: string, t0:
   }
 }
 
+/** L'option à pied passe avant les transports : courte (≤ 15 min) ou nettement plus rapide (10 min d'avance). */
+export function walkFirst(walk: Journey | undefined, journeys: Journey[]): boolean {
+  if (!walk) return false
+  if (!journeys.length) return true
+  return walk.arr - walk.dep <= 15 * 60 || walk.arr + 600 <= Math.min(...journeys.map(j => j.arr))
+}
+
 function planWalk(net: Network, origin: Point, dest: Point, date: string, t0: number, opt: RouterOptions, maxWalk: number): PlanResult {
   const notes: string[] = []
   const journeys: Journey[] = []
-  let directWalk: Journey | undefined
+  // marche directe (≤ 2,5 km) : proposée à côté des transports, sans les remplacer
+  const directM = distance(origin.lat, origin.lon, dest.lat, dest.lon)
+  const directWalk: Journey | undefined = directM <= 2500
+    ? finalize([{ type: 'walk', from: origin, to: dest, dep: t0, arr: t0 + walkSeconds(directM), meters: Math.round(directM * 1.25) }])
+    : undefined
   const seen = new Set<string>()
   let t = t0
   // on peut chercher sur le jour J et, si rien, sur J+1
@@ -296,10 +333,10 @@ function planWalk(net: Network, origin: Point, dest: Point, date: string, t0: nu
     const base = d === date ? 0 : 86400
     t = d === date ? t0 : 0
     for (let k = 0; k < 8 && journeys.length < 4; k++) {
-      const j = scan(net, conns, tripDates, origin, dest, t, maxWalk)
+      const j = scan(net, conns, tripDates, origin, dest, t, maxWalk, false, true)
       if (!j) break
-      if (j.key === 'walk') { directWalk = directWalk ?? shift(j, base); break }
-      const first = j.legs.find(l => l.type === 'ride')!
+      const first = j.legs.find(l => l.type === 'ride')
+      if (!first) break
       if (!seen.has(j.key)) { seen.add(j.key); journeys.push(shift(j, base)) }
       t = first.dep + 60
     }
@@ -326,7 +363,14 @@ function planWalk(net: Network, origin: Point, dest: Point, date: string, t0: nu
   }
   // à arrivée voisine (≤ 10 min), on écarte l'option qui fait marcher nettement plus (≥ 300 m)
   const walkier = (o: Journey, j: Journey) => o.arr <= j.arr + 600 && o.transfers <= j.transfers && o.walkMeters + 300 <= j.walkMeters
-  const kept = journeys.filter(j => !journeys.some(o => o !== j && (dominates(o, j) || walkier(o, j))))
+  // face à la marche directe : inutile si l'on marche autant, ou si l'on arrive bien après le piéton
+  // (on tolère un retard égal à la durée de la marche, au moins 15 min : attendre assis vaut mieux que marcher)
+  const useful = (j: Journey) => !directWalk || (j.walkMeters < directWalk.walkMeters &&
+    j.arr <= directWalk.arr + Math.max(15 * 60, directWalk.arr - directWalk.dep))
+  // détour : partir plus tôt pour n'arriver que 10 min avant au plus, au prix d'au moins une heure de trajet en plus
+  // (ex. Annonay → Saint-Rambert par Valence en 2 h 50, quand car + TER direct met 1 h 10 et arrive 5 min après)
+  const detour = (o: Journey, j: Journey) => o.arr <= j.arr + 600 && o.transfers <= j.transfers && (j.arr - j.dep) >= (o.arr - o.dep) + 3600
+  const kept = auPlusDeux(journeys.filter(j => useful(j) && !journeys.some(o => o !== j && (dominates(o, j) || walkier(o, j) || detour(o, j)))))
   return { journeys: kept.sort((a, b) => a.arr - b.arr || b.dep - a.dep).slice(0, 6), directWalk, notes }
 }
 
@@ -370,7 +414,7 @@ export function planArriveBy(net: Network, origin: Point, dest: Point, date: str
       const PER_TRANSFER = 20 * 60
       // à arrivée garantie, on préfère partir tard et avec peu de correspondances
       // une option qui part avant la marche directe (elle aussi à l'heure) ne sert à rien
-      const kept = found.filter(j => !(walk && walk.dep >= j.dep))
+      const kept = auPlusDeux(found).filter(j => !(walk && walk.dep >= j.dep))
         .filter((j, _, all) => !all.some(o => o !== j && o.dep >= j.dep && o.transfers <= j.transfers && (o.dep > j.dep || o.transfers < j.transfers)))
         .sort((a, b) => (b.dep - PER_TRANSFER * b.transfers) - (a.dep - PER_TRANSFER * a.transfers))
         .slice(0, 4)
@@ -378,6 +422,10 @@ export function planArriveBy(net: Network, origin: Point, dest: Point, date: str
     }
     // la marche suffit : chercher des bus encore plus tôt ne donnerait que des options inutiles (bus de nuit…)
     if (aPied) break
+  }
+  if (!walk && opt.maxWalk == null) {
+    const r = planArriveBy(net, origin, dest, date, deadline, { ...opt, maxWalk: REACH_M })
+    if (r.journeys.length) return { ...r, notes: [LONGUE_MARCHE] }
   }
   return { journeys: [], directWalk: walk, notes: walk ? [] : ["Aucun trajet n'arrive à l'heure demandée ce jour-là."] }
 }

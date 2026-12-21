@@ -2,7 +2,7 @@
 import { useMemo } from 'preact/hooks'
 import { distance, parAuteur, type Network, type Travaux } from '../net'
 import { normalize } from '../search'
-import { Bloc, DistanceVous, Header, Icon } from '../ui'
+import { Bloc, DistanceVous, Header, Icon, ReportLink } from '../ui'
 import { PlaceCard } from './explore'
 
 const dateLongue = (d: string, mois = true) =>
@@ -51,14 +51,14 @@ export function TravauxView({ net, t, now, pos, onBack, onPlace, onGo }: {
   const lieu = t.adresse || t.titre
   return (
     <div class="sheet-body">
-      <Header title={t.titre} onBack={onBack} sub={<>Travaux{t.commune_nom ? ` · ${t.commune_nom}` : ''}</>} />
+      <Header title={t.titre} onBack={onBack} icon="alert" sub={<>Travaux{t.commune_nom ? ` · ${t.commune_nom}` : ''}</>} />
       <p class={`travaux-gene gene-${t.gene}`}><span class="travaux-marque" aria-hidden="true">!</span><strong>{t.gene_label}</strong></p>
       <p class="evt-quand"><Icon name="calendar" size={18} /><strong>{periodeTravaux(t, now.date)}</strong></p>
       {t.adresse && normalize(t.adresse) !== normalize(t.titre) && <p class="evt-lieu"><Icon name="pin" size={18} /><span>{t.adresse}</span></p>}
       <DistanceVous pos={pos} lat={t.lat} lon={t.lon} />
       {t.texte && <p class="evt-texte">{t.texte}</p>}
       <button class="btn primary evt-go" onClick={() => onGo({ lat: t.lat, lon: t.lon, name: lieu })}><Icon name="route" size={18} /> Comment y aller</button>
-      {t.lien && <p><a href={t.lien} target="_blank" rel="noopener" class="link">{t.source === 'DiaLog' ? 'Voir l’arrêté' : 'Plus d’informations'} <Icon name="external" size={14} /><span class="sr-only"> (nouvel onglet)</span></a></p>}
+      {t.lien && <p><a href={t.lien} target="_blank" rel="noopener" class="link lien-seul">{t.source === 'DiaLog' ? 'Voir l’arrêté' : 'Plus d’informations'} <Icon name="external" size={14} /><span class="sr-only"> (nouvel onglet)</span></a></p>}
       {stops.length > 0 && (
         <section>
           <h3 class="section-title"><Icon name="bus" size={16} /> Arrêts près des travaux</h3>
@@ -69,6 +69,9 @@ export function TravauxView({ net, t, now, pos, onBack, onPlace, onGo }: {
       <p class="muted small">{t.source
         ? <>Information reprise de {t.source}{t.source_detail ? ` (${t.source_detail})` : ''}.</>
         : <>Information publiée par {parAuteur(t.commune_nom, t.agglo)}.</>} Les dates peuvent changer selon l’avancement du chantier.</p>
+      <ReportLink subject={`Signalement — chantier ${t.titre}`} libelle="Signaler un problème sur ce chantier"
+        exemples="chantier terminé ou pas commencé, passage piéton bloqué, signalisation absente, dates fausses"
+        context={`Chantier : ${t.titre}${t.adresse ? `, ${t.adresse}` : ''}${t.commune_nom ? ` (${t.commune_nom})` : ''}\n${periodeTravaux(t, now.date)}\nSource : ${t.source || parAuteur(t.commune_nom, t.agglo)}\nRéférence : ${t.id}`} />
     </div>
   )
 }

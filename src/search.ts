@@ -1,6 +1,7 @@
 // Recherche : arrêts, lignes et lieux utiles (OpenStreetMap) en local, adresses via la Base Adresse Nationale (BAN).
 import { COMMUNE } from './tenant'
 import { Network, Pois, distance, distinctRoutes, stationLabel, type Evenement, type Parcours } from './net'
+import { REACH_M } from './router'
 
 export interface Suggestion {
   kind: 'place' | 'route' | 'address' | 'station' | 'poi'
@@ -29,19 +30,33 @@ export function searchLocal(net: Network, q: string, near?: { lat: number; lon: 
   const words = all.some(w => !STOP.has(w)) ? all.filter(w => !STOP.has(w)) : all
   const out: (Suggestion & { score: number })[] = []
   for (const p of net.places) {
-    const n = normalize(p.name)
-    if (!words.every(w => n.includes(w))) continue
+    // un pôle regroupe des arrêts de noms différents (« Gare Routière » et « Gare Routière Faya ») :
+    // on cherche aussi dans leurs noms, et on affiche celui qui correspond
+    let label = p.name, n = normalize(p.name)
+    if (!words.every(w => n.includes(w))) {
+      const autre = p.stops.map(i => net.stops[i].name).find(nom => words.every(w => normalize(nom).includes(w)))
+      if (!autre) continue
+      label = autre; n = normalize(autre)
+    }
     const d = near ? distance(near.lat, near.lon, p.lat, p.lon) : 0
-    const score = (n.startsWith(nq) ? 0 : 1) + d / 20000 + (p.routes.length ? 0 : 2)
-    const lines = distinctRoutes(net, p.routes).slice(0, 5).map(r => net.routes[r].short).join(' · ')
+    // l'éloignement compte, mais plafonné : une grande gare lointaine (« Lyon ») reste proposée ;
+    // à nom égal, le pôle le plus desservi passe devant (« Genève » : Cornavin avant l'aéroport)
+    const score = (n.startsWith(nq) ? 0 : 1) + Math.min(d / 20000, 1) + (p.routes.length ? 0 : 2) - Math.min(p.routes.length, 30) / 60 - (/\bgare\b/.test(n) && p.feeds.some(f => f.startsWith('train')) ? 0.3 : 0)
+    const lines = [...new Set(distinctRoutes(net, p.routes).map(r => net.routes[r].short))].slice(0, 5).join(' · ')
     const rail = p.feeds.length > 0 && p.feeds.every(f => f.startsWith('train'))
-    out.push({ kind: 'place', label: p.name, detail: `${rail ? 'Gare' : 'Arrêt'} · ${lines}${d > 15000 ? ` · ${Math.round(d / 1000)} km` : ''}`, lat: p.lat, lon: p.lon, id: p.i, score, rail })
+    out.push({ kind: 'place', label, detail: `${p.feeds.some(f => f.startsWith('train')) ? 'Gare' : 'Arrêt'} · ${lines}${d > 15000 ? ` · ${Math.round(d / 1000)} km` : ''}`, lat: p.lat, lon: p.lon, id: p.i, score, rail })
   }
   for (const st of net.stations) {
     const n = normalize(`gare ${st.name}`)
     if (!words.every(w => n.includes(w))) continue
     const lines = distinctRoutes(net, [...new Set(st.links.flatMap(([pl]) => net.places[pl].routes))]).slice(0, 5).map(r => net.routes[r].short).join(' · ')
     out.push({ kind: 'station', label: stationLabel(st.name), detail: `Gare SNCF · correspondance ${lines}`, lat: st.lat, lon: st.lon, id: st.i, score: -0.5 })
+  }
+  // une gare trouvée remplace les quais du même nom (« Gare de Saint-Étienne Bellevue » et « Saint-Étienne Bellevue »)
+  const gares = out.filter(s => s.kind === 'station')
+  for (let k = out.length - 1; k >= 0; k--) {
+    const s = out[k]
+    if (s.kind === 'place' && s.rail && gares.some(g => distance(g.lat!, g.lon!, s.lat!, s.lon!) <= 400)) out.splice(k, 1)
   }
   // plusieurs réseaux de bus sur le territoire : le nom du réseau distingue deux lignes de même numéro
   const multi = new Set(net.routes.filter(r => r.kind !== 'train').map(r => r.agency)).size > 1
@@ -111,10 +126,16 @@ export function searchParcours(ps: Parcours[], q: string, limit = 3): (Parcours 
     .sort((a, b) => a.score - b.score).slice(0, limit)
 }
 
-const ADDRESS_RADIUS_M = 60_000
+/** Adresse atteignable : dans le cadre du territoire (marge d'environ 5 km), ou à distance de marche
+ * d'un arrêt desservi (cars et trains vont au-delà du territoire : grande ville, gare). */
+function atteignable(net: Network, lat: number, lon: number): boolean {
+  const b = net.tenant.bbox
+  if (b?.length === 4 && lon >= b[0] - 0.07 && lat >= b[1] - 0.05 && lon <= b[2] + 0.07 && lat <= b[3] + 0.05) return true
+  return net.stops.some(s => net.tripsAt[s.i].length > 0 && Math.abs(s.lat - lat) < 0.03 && distance(lat, lon, s.lat, s.lon) <= REACH_M)
+}
 
 /** Recherche d'adresses (BAN). Renvoie null si la requête a été annulée (frappe suivante). */
-export async function searchAddress(q: string, near: { lat: number; lon: number }, signal?: AbortSignal): Promise<Suggestion[] | null> {
+export async function searchAddress(q: string, near: { lat: number; lon: number }, signal: AbortSignal | undefined, net: Network): Promise<Suggestion[] | null> {
   if (q.trim().length < 3) return []
   const base = `https://data.geopf.fr/geocodage/search?q=${encodeURIComponent(q)}&autocomplete=1`
   const lire = async (url: string): Promise<any[]> => {
@@ -130,15 +151,14 @@ export async function searchAddress(q: string, near: { lat: number; lon: number 
     ])
     const vus = new Set<string>()
     return [...ici, ...autour]
-      .filter((f: any) => distance(near.lat, near.lon, f.geometry.coordinates[1], f.geometry.coordinates[0]) <= ADDRESS_RADIUS_M)
+      .filter((f: any) => atteignable(net, f.geometry.coordinates[1], f.geometry.coordinates[0]))
       .filter((f: any) => (vus.has(f.properties.id) ? false : (vus.add(f.properties.id), true)))
-      .slice(0, 5).map((f: any) => ({
-        kind: 'address' as const,
-        label: f.properties.name,
-        detail: `${f.properties.postcode ?? ''} ${f.properties.city ?? ''}`.trim(),
-        lon: f.geometry.coordinates[0],
-        lat: f.geometry.coordinates[1],
-      }))
+      .slice(0, 5).map((f: any) => {
+        const [lon, lat] = f.geometry.coordinates, d = distance(near.lat, near.lon, lat, lon)
+        // une adresse lointaine dit sa distance, comme les arrêts : « Chemin de la boulangerie » à 40 km ne surprend plus
+        return { kind: 'address' as const, label: f.properties.name, lon, lat,
+          detail: `${f.properties.postcode ?? ''} ${f.properties.city ?? ''}`.trim() + (d > 15000 ? ` · ${Math.round(d / 1000)} km` : '') }
+      })
   } catch (e) {
     return (e as Error)?.name === 'AbortError' ? null : []
   }

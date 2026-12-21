@@ -1,6 +1,6 @@
 // Fiche d'un lieu de la carte : infos pratiques, ce qui s'y passe, balades qui y passent, arrêts proches, « comment y aller ».
 import { useMemo } from 'preact/hooks'
-import { distance, estNouveau, parAuteur, lieuPrecis, etatOuverture, hoursLabel, POI_SOURCES, type Evenement, type Network, type Parcours, type Poi, type Pois } from '../net'
+import { constatsAcces, distance, EQUIPEMENTS_SALLE, estNouveau, FICHE_ACCESLIBRE, parAuteur, lieuPrecis, etatOuverture, hoursLabel, POI_SOURCES, semaineOsm, type Evenement, type Network, type Parcours, type Poi, type Pois } from '../net'
 import { normalize } from '../search'
 import { PoiBadge } from '../poiIcons'
 import { DistanceVous, Header, Icon } from '../ui'
@@ -31,10 +31,18 @@ export function LieuView({ net, poi, pois, evenements, parcours, now, pos, onBac
   const balades = useMemo(() => parcours.map(p => ({ p, d: auTrace(p, poi).d })).filter(x => x.d <= 150).sort((a, b) => a.d - b.d).slice(0, 3), [parcours, poi])
   const arrets = useMemo(() => net.places.map(p => ({ i: p.i, d: distance(p.lat, p.lon, poi.lat, poi.lon) })).filter(s => s.d <= 500).sort((a, b) => a.d - b.d).slice(0, 3), [net, poi])
   const heures = poi.hours ? hoursLabel(poi.hours) : []
+  // semaine lisible jour par jour ; à côté, seules les exceptions (dates, jours fériés) gardent leur libellé
+  const semaine = poi.hours ? semaineOsm(poi.hours, now.date) : null
+  const exceptions = semaine ? heures.filter(l => /\d{4}|jours fériés/.test(l)) : heures
+  // fauteuil (OpenStreetMap) d'abord, puis ce que déclare acceslibre
+  const constats = [
+    ...(poi.access ? [{ texte: { yes: 'Accessible en fauteuil roulant', limited: 'Accès en fauteuil limité', no: 'Non accessible en fauteuil roulant' }[poi.access], attention: poi.access !== 'yes' }] : []),
+    ...(poi.acces ? constatsAcces(poi.acces.constats) : []),
+  ]
   const etat = poi.hours ? etatOuverture(poi.hours, now.date, now.sec) : null
   return (
     <div class="sheet-body lieu">
-      <Header title={poi.name} onBack={onBack} sub={<>{poi.type}{poi.commune ? ` · ${poi.commune}` : ''}</>} />
+      <Header title={poi.name} onBack={onBack} icon="pin" sub={<>{poi.type}{poi.commune ? ` · ${poi.commune}` : ''}</>} />
       {poi.photo && <figure class="lieu-photo"><img src={poi.photo} alt={`Photo : ${poi.name}`} loading="lazy" />{poi.photoCredit && <figcaption>Photo : {poi.photoCredit}</figcaption>}</figure>}
       <div class="lieu-tete">
         <PoiBadge cat={poi.cat} color={cat?.color} size={40} />
@@ -50,14 +58,49 @@ export function LieuView({ net, poi, pois, evenements, parcours, now, pos, onBac
         {poi.phone && <a class="btn" href={`tel:${poi.phone.replace(/[^+\d]/g, '')}`}><Icon name="phone" size={18} /> Appeler</a>}
         {poi.web && <a class="btn" href={poi.web} target="_blank" rel="noopener noreferrer"><Icon name="external" size={18} /> Site<span class="sr-only"> (nouvel onglet)</span></a>}
       </div>
-      {(heures.length > 0 || poi.access || poi.details?.length) && (
+      {(heures.length > 0 || poi.details?.length) && (
         <section aria-labelledby="lieu-infos">
           <h3 class="section-title" id="lieu-infos"><Icon name="clock" size={16} /> Infos pratiques</h3>
-          {heures.length > 0 && <ul class="lieu-heures">{heures.map((l, k) => <li key={k}>{l}</li>)}</ul>}
+          {semaine && (
+            <table class="lieu-semaine">
+              <caption class="sr-only">Horaires d’ouverture</caption>
+              <tbody>{semaine.map(l => <tr key={l.jours} class={l.auj ? 'auj' : undefined}><th scope="row">{l.jours}{l.auj && <span class="sr-only"> (aujourd’hui)</span>}</th><td>{l.plages.split(', ').map((x, k) => <>{k > 0 && ', '}<span class="plage">{x}</span></>)}</td></tr>)}</tbody>
+            </table>
+          )}
+          {exceptions.length > 0 && <ul class="lieu-heures">{exceptions.map((l, k) => <li key={k}>{l}</li>)}</ul>}
+          {heures.length > 0 && <p class="muted small lieu-heures-src">{poi.hoursSrc === 'mairie' ? `Horaires donnés par ${parAuteur(poi.mairie, poi.mairieAgglo)}.`
+            : `Horaires : ${poi.hoursSrc === 'osm' ? 'OpenStreetMap' : poi.hoursSrc ? POI_SOURCES[poi.hoursSrc] ?? 'annuaire public' : `OpenStreetMap ou ${POI_SOURCES[poi.src!] ?? 'annuaire public'}`}, à vérifier auprès du lieu en cas de doute.`}</p>}
           {poi.details?.length ? <ul class="lieu-details">{poi.details.map((l, k) => <li key={k}>{l}</li>)}</ul> : null}
-          {poi.access === 'yes' && <p class="lieu-acces">Accessible en fauteuil roulant</p>}
-          {poi.access === 'limited' && <p class="lieu-acces">Accès en fauteuil limité</p>}
-          {poi.access === 'no' && <p class="lieu-acces">Non accessible en fauteuil roulant</p>}
+        </section>
+      )}
+      {constats.length > 0 && (
+        <section aria-labelledby="lieu-access">
+          <h3 class="section-title" id="lieu-access"><Icon name="acces" size={16} /> Accessibilité</h3>
+          {constats.length > 0 && (
+            <ul class="lieu-constats">
+              {constats.map(c => <li key={c.texte} class={c.attention ? 'attention' : undefined}><Icon name={c.attention ? 'alert' : 'check'} size={16} /> {c.texte}</li>)}
+            </ul>
+          )}
+          {poi.acces && <p class="muted small">Déclaré sur acceslibre. <a href={FICHE_ACCESLIBRE(poi.acces.id)} target="_blank" rel="noopener noreferrer">Voir le détail<span class="sr-only"> de l’accessibilité sur acceslibre (nouvel onglet)</span></a></p>}
+        </section>
+      )}
+      {poi.salle && (
+        <section aria-labelledby="lieu-salle" class="lieu-salle">
+          <h3 class="section-title" id="lieu-salle"><Icon name="home" size={16} /> Louer cette salle</h3>
+          {poi.salle.capacite && <p><strong>Jusqu’à {poi.salle.capacite.toLocaleString('fr-FR')} personne{poi.salle.capacite > 1 ? 's' : ''}</strong></p>}
+          {poi.salle.tarifs && <p class="lieu-tarifs">{poi.salle.tarifs}</p>}
+          {poi.salle.equipements && (
+            <ul class="lieu-equipements" aria-label="Équipements">
+              {poi.salle.equipements.map(x => <li key={x}><Icon name="check" size={16} /> {EQUIPEMENTS_SALLE[x]}</li>)}
+            </ul>
+          )}
+          {(poi.salle.reservation || poi.salle.reglement) && (
+            <div class="lieu-actions">
+              {poi.salle.reservation && <a class="btn" href={poi.salle.reservation} target="_blank" rel="noopener noreferrer"><Icon name="calendar" size={18} /> Réserver<span class="sr-only"> la salle (nouvel onglet)</span></a>}
+              {poi.salle.reglement && <a class="btn" href={poi.salle.reglement} target="_blank" rel="noopener noreferrer"><Icon name="external" size={18} /> Règlement<span class="sr-only"> de la salle (nouvel onglet)</span></a>}
+            </div>
+          )}
+          {!poi.salle.reservation && <p class="muted small">Pour réserver, contactez {parAuteur(poi.mairie, poi.mairieAgglo)}{poi.phone ? ' (bouton « Appeler » ci-dessus)' : ''}.</p>}
         </section>
       )}
       {ici.length > 0 && (

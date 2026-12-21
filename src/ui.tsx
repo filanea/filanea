@@ -5,15 +5,19 @@ import { useContext, useState } from 'preact/hooks'
 import { Network, Route, fmtHM, fmtDay, addDays, parisNow, RANG_GRAVITE, distance, parAuteur, walkSeconds, type IdentiteCommune, type MairieMessage } from './net'
 import { storageKey } from './tenant'
 import type { BusStatus } from './busRealtime'
+import { choisir, redemander, useAudience } from './audience'
 
 const PATHS: Record<string, string> = {
   map: 'M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2Zm0 0v14m6-12v14',
+  acces: 'M16 3a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm2 16 1-7-6 1M5 8l3-3 5.5 3-2.36 3.5M4.24 14.5a5 5 0 0 0 6.88 6M13.76 17.5a5 5 0 0 0-6.88-6',
   search: 'm21 21-4.3-4.3M10.5 18a7.5 7.5 0 1 1 0-15 7.5 7.5 0 0 1 0 15Z',
   route: 'M6 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm12-10a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM6 15V9a4 4 0 0 1 4-4h4m-4 14h4a4 4 0 0 0 4-4V9',
   alert: 'M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z',
   star: 'm12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9L12 3Z',
   user: 'M20 21a8 8 0 1 0-16 0m8-10a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z',
   back: 'M15 18l-6-6 6-6',
+  list: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01',
+  megaphone: 'm3 11 18-5v12L3 14v-3Zm8.6 5.8a3 3 0 1 1-5.8-1.6',
   swap: 'M7 4v16m0 0-3-3m3 3 3-3M17 20V4m0 0-3 3m3-3 3 3',
   locate: 'M12 2v3m0 14v3M2 12h3m14 0h3m-10 7a7 7 0 1 0 0-14 7 7 0 0 0 0 14Zm0-4a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z',
   walk: 'M13 4a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Zm-2.5 4.5L8 21m2.5-12.5L14 11l3 1m-6.5-3.5L13 6l-3 1-2 3m5 4 2 7',
@@ -66,17 +70,19 @@ export function Pill({ route, small }: { route: Route; small?: boolean }) {
   )
 }
 
-/** Heure de passage : relative si proche, absolue sinon, préfixée du jour si ce n'est pas aujourd'hui. */
+/** Heure de passage : relative si proche, absolue sinon, préfixée du jour si ce n'est pas aujourd'hui (« demain »,
+ *  « lundi » : nom du jour seul, les départs montrés restant dans la semaine ; la date complète est dans le title). */
 export function When({ abs, now, theoretical = true }: { abs: number; now: { date: string; sec: number }; theoretical?: boolean }) {
   const diff = Math.round((abs - now.sec) / 60)
   const dayOffset = Math.floor(abs / 86400)
+  const jour = dayOffset ? fmtDay(addDays(now.date, dayOffset), now.date) : ''
   let text: string
   if (diff <= 0) text = 'maintenant'
   else if (diff < 60) text = `${diff} min`
   else if (dayOffset === 0) text = fmtHM(abs)
-  else text = `${fmtDay(addDays(now.date, dayOffset), now.date)} ${fmtHM(abs)}`
+  else text = `${dayOffset < 7 ? jour.split(' ')[0] : jour} ${fmtHM(abs)}`
   return (
-    <span class={`when${diff < 60 && dayOffset === 0 ? ' soon' : ''}`}>
+    <span class={`when${diff < 60 && dayOffset === 0 ? ' soon' : ''}`} title={jour ? `${jour} à ${fmtHM(abs)}` : undefined}>
       {theoretical && <span class="dot-theo" title="Horaire théorique" aria-label="horaire théorique">○</span>}
       {text}
     </span>
@@ -112,10 +118,14 @@ export function DistanceVous({ pos, lat, lon, depart }: { pos: { lat: number; lo
   )
 }
 
-export function Header({ title, onBack, right, sub }: { title: ComponentChildren; onBack?: () => void; right?: ComponentChildren; sub?: ComponentChildren }) {
+/** En-tête d'un écran. `icon` et `couleur` : bandeau de fiche de la piste B (pictogramme de la rubrique, couleur de la
+ *  rubrique ou de la ligne) ; l'interface actuelle les ignore. */
+export function Header({ title, onBack, right, sub, icon, couleur }: { title: ComponentChildren; onBack?: () => void; right?: ComponentChildren; sub?: ComponentChildren
+  icon?: string; couleur?: { fond: string; texte: string } }) {
   return (
-    <div class="sheet-header">
+    <div class={`sheet-header${icon ? ' fiche' : ''}`} style={couleur ? { '--fiche-fond': couleur.fond, '--fiche-texte': couleur.texte } : undefined}>
       {onBack && <button class="icon-btn" onClick={onBack} aria-label="Retour"><Icon name="back" /></button>}
+      {icon && <span class="fiche-ic" aria-hidden="true"><Icon name={icon} size={20} /></span>}
       <div class="sheet-title">
         <h2>{title}</h2>
         {sub && <div class="sub">{sub}</div>}
@@ -126,16 +136,56 @@ export function Header({ title, onBack, right, sub }: { title: ComponentChildren
 }
 
 /** En-tête d'une rubrique (Près d'ici, Lieux, Agenda…) : grand pictogramme à sa couleur, nom, ligne de contexte. */
-export function RubriqueTete({ icon, titre, surtitre, sous }: { icon: string; titre: string; surtitre?: string; sous?: ComponentChildren }) {
+export function RubriqueTete({ icon, titre, surtitre, sous, beta }: { icon: string; titre: string; surtitre?: string; sous?: ComponentChildren; beta?: boolean }) {
+  const [info, setInfo] = useState(false)
   return (
     <div class="rubrique-tete">
       <span class="rubrique-ic" aria-hidden="true"><Icon name={icon} size={24} /></span>
       <div class="rubrique-txt">
         {surtitre && <p class="rubrique-sur">{surtitre}</p>}
-        <h2>{titre}</h2>
+        <div class="rubrique-titre">
+          <h2>{titre}</h2>
+          {beta && <button class="badge-beta" aria-expanded={info} aria-controls="beta-info" onClick={() => { setInfo(v => !v); document.querySelector<HTMLElement>('.sheet.replie .handle-bar')?.click() }}>
+            Bêta<span class="sr-only"> : en savoir plus</span></button>}
+        </div>
         {sous && <p class="rubrique-sous">{sous}</p>}
+        {beta && info && <BetaInfo />}
       </div>
     </div>
+  )
+}
+
+/** Version bêta : ce que cela veut dire, et où signaler un problème (e-mail à l'éditeur, sans formulaire ni traceur). */
+function BetaInfo() {
+  const a = useAudience()
+  return (
+    <div id="beta-info" class="beta-info">
+      <p>{BRAND.name} est en version bêta : une information peut manquer ou être imprécise, et l'information officielle du réseau
+        fait foi. <a href={`mailto:${BRAND.contact}?subject=${encodeURIComponent(`${BRAND.name} bêta : signaler un problème`)}`}>Signaler un problème</a></p>
+      {a.gaId && a.choix && (
+        <p>Mesure d'audience de {parAuteur(a.nom)} (Google Analytics) : {a.choix === 'oui' ? 'acceptée' : 'refusée'}.{' '}
+          <button type="button" class="link" onClick={redemander}>Changer mon choix</button></p>
+      )}
+    </div>
+  )
+}
+
+/** Accord pour la mesure d'audience Google Analytics choisie par la mairie : refuser aussi simple qu'accepter,
+ *  rien n'est chargé avant l'accord, la carte marche pareil dans les deux cas. Jamais affiché sans Google Analytics. */
+export function BandeauMesure() {
+  const a = useAudience()
+  if (!a.gaId || a.choix) return null
+  return (
+    <section class="bandeau-mesure" aria-labelledby="bm-titre">
+      <h2 id="bm-titre" class="bm-titre">Mesure d'audience</h2>
+      <p>{parAuteur(a.nom, false, true)} souhaite mesurer la fréquentation de cette carte avec Google Analytics, qui dépose des
+        cookies et transmet ces données à Google. Vous pouvez refuser : la carte marche de la même façon.{' '}
+        <a href="./a-propos.html#mesure">En savoir plus</a></p>
+      <div class="bm-actions">
+        <button type="button" class="btn" onClick={() => choisir('non')}>Refuser</button>
+        <button type="button" class="btn" onClick={() => choisir('oui')}>Accepter</button>
+      </div>
+    </section>
   )
 }
 
@@ -167,12 +217,15 @@ export function Empty({ icon = 'info', title, children }: { icon?: string; title
   )
 }
 
-/** Lien « Signaler un problème » : courriel pré-rempli au réseau (s'il publie une adresse), copie à l'éditeur ; sinon à l'éditeur seul. */
-export function ReportLink({ email, subject, context }: { email?: string; subject: string; context: string }) {
-  const body = `Bonjour,\n\nJe souhaite signaler un problème :\n\n(décrivez ici : horaire erroné, arrêt déplacé, information manquante…)\n\n---\n${context}\nSignalé depuis ${BRAND.name} le ${new Date().toLocaleString('fr-FR')}.`
+/** Lien « Signaler un problème » : courriel pré-rempli à l'éditeur seul. Jamais directement au réseau ni à son
+ *  exploitant : Filanea trie les signalements et transmet lui-même ce qui le concerne. */
+export function ReportLink({ subject, context, libelle = 'Signaler un problème sur cette fiche', exemples = 'horaire erroné, arrêt déplacé, information manquante' }: {
+  subject: string; context: string; libelle?: string; exemples?: string
+}) {
+  const body = `Bonjour,\n\nJe souhaite signaler un problème :\n\n(décrivez ici : ${exemples}…)\n\n---\n${context}\nSignalé depuis ${BRAND.name} le ${new Date().toLocaleString('fr-FR')}.`
   return (
-    <a class="report-link" href={`mailto:${email ?? BRAND.contact}?${email ? `cc=${BRAND.contact}&` : ''}subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`}>
-      <Icon name="alert" size={16} /> Signaler un problème sur cette fiche
+    <a class="report-link" href={`mailto:${BRAND.contact}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`}>
+      <Icon name="alert" size={16} /> {libelle}
     </a>
   )
 }
@@ -235,19 +288,20 @@ export function MessageAccueil({ identite }: { identite: IdentiteCommune }) {
   )
 }
 
-export function MairieMessages({ messages, title }: { messages: MairieMessage[]; title?: string }) {
+export function MairieMessages({ messages, title, dansBloc = false }: { messages: MairieMessage[]; title?: string
+  /** dans un bloc qui porte déjà le titre : pas de seconde région nommée */ dansBloc?: boolean }) {
   if (!messages.length) return null
   const today = parisNow().date
   const fmt = (d: string) => new Date(d + 'T12:00:00Z').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'UTC' })
   const sorted = [...messages].sort((a, b) => (a.debut > today ? 1 : 0) - (b.debut > today ? 1 : 0) || (RANG_GRAVITE[a.gravite] ?? 2) - (RANG_GRAVITE[b.gravite] ?? 2) || a.debut.localeCompare(b.debut))
   return (
-    <section class="mairie-msgs" aria-label={title ?? 'Messages des mairies'}>
+    <section class="mairie-msgs" aria-label={dansBloc ? undefined : title ?? 'Messages des mairies'}>
       {title && <h3 class="section-title">{title}</h3>}
       {sorted.map(m => {
         const upcoming = m.debut > today
         return (
           <article key={m.id} class={`card static alert-card mairie-msg${m.gravite === 'alerte' ? ' danger' : m.gravite === 'perturbation' ? ' warn' : ''}`}>
-            <Icon name={m.gravite === 'info' ? 'data' : 'alert'} />
+            <Icon name={m.gravite === 'info' ? 'megaphone' : 'alert'} />
             <div>
               <strong>{m.gravite === 'alerte' && <span class="msg-type">Alerte · </span>}{m.titre}</strong>
               {m.texte && <div class="small">{m.texte}</div>}

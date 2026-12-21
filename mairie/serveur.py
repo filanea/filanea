@@ -28,6 +28,7 @@ import base64
 import collections
 import datetime as dt
 import hashlib
+import io
 import html
 import ipaddress
 import json
@@ -35,6 +36,7 @@ import math
 import os
 import re
 import secrets
+import socket
 import smtplib
 import sqlite3
 import subprocess
@@ -42,6 +44,7 @@ import sys
 import threading
 import time
 import unicodedata
+import zipfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -127,8 +130,13 @@ def init_db():
           CREATE TABLE IF NOT EXISTS identites (commune TEXT PRIMARY KEY, data TEXT, modifie TEXT, auteur TEXT);
           CREATE TABLE IF NOT EXISTS sources_agenda (commune TEXT PRIMARY KEY, url TEXT, modifie TEXT, auteur TEXT);
           CREATE TABLE IF NOT EXISTS agendas_membres (agglo TEXT, insee TEXT, url TEXT, modifie TEXT, auteur TEXT, PRIMARY KEY (agglo, insee));
+          CREATE TABLE IF NOT EXISTS abonnements (endpoint TEXT PRIMARY KEY, territoire TEXT, commune TEXT, alertes INTEGER,
+                                                  perturbations INTEGER, lignes TEXT, arrets TEXT, cree TEXT, modifie TEXT);
+          CREATE TABLE IF NOT EXISTS envois (jour TEXT, espace TEXT, message TEXT, abonnes INTEGER, ts TEXT);
           CREATE TABLE IF NOT EXISTS notes_osm (note INTEGER PRIMARY KEY, commune TEXT, cle TEXT, texte TEXT, envoye TEXT, auteur TEXT,
                                                 statut TEXT, ferme TEXT, verifie TEXT);
+          CREATE TABLE IF NOT EXISTS consultations (mois TEXT, territoire TEXT, commune TEXT, type TEXT, cle TEXT, libelle TEXT,
+                                                    n INTEGER, PRIMARY KEY (mois, territoire, commune, type, cle));
         """)
 
 
@@ -219,6 +227,71 @@ def ical(evts, nom_cal, origin, territoire, slug):
     return "\r\n".join(ical_plier(x) for x in l) + "\r\n"
 
 
+# ------------------------------------------------------------------ export des contenus d'une commune (réversibilité)
+TABLES_EXPORT = ("messages", "evenements", "lieux", "parcours", "travaux", "marches", "couches")
+LISEZMOI_EXPORT = """Contenus de {nom} dans Filanea, exportés le {quand}.
+
+Formats ouverts, lisibles sans Filanea :
+- messages.json, evenements.json, lieux.json, balades.json, travaux.json, marches.json, couches.json :
+  tout ce que la mairie a saisi, avec dates de création et de modification et adresse de l'agent auteur ;
+- evenements.ics : les événements, à importer dans un agenda (iCalendar) ;
+- lieux.geojson, balades.geojson : lieux ajoutés et tracés des balades, à ouvrir dans un SIG (QGIS, uMap…) ;
+- corrections.json, masques.json, choix-imports.json : corrections et masquages des lieux et contenus repris ;
+- identite.json, agenda-du-site.json : couleurs, logo, carte d'accueil, outil de mesure, adresse de l'agenda du site ;
+- photos/, logos/ : les images envoyées par la mairie, nommées comme dans les fichiers JSON.
+
+Les coordonnées sont en degrés (WGS 84), longitude puis latitude dans les fichiers GeoJSON.
+Les lieux repris d'OpenStreetMap et des annuaires publics n'y sont pas : seules les données de la mairie le sont.
+"""
+
+
+def export_commune(slug, territoire):
+    """Archive ZIP de tout ce que la commune a saisi (restitution en fin de contrat, ou à tout moment)."""
+    with db() as c:
+        lignes = {t_: [dict(json.loads(r["data"]), id=r["id"], cree=r["cree"], modifie=r["modifie"], auteur=r["auteur"])
+                       for r in c.execute(f"SELECT * FROM {t_} WHERE commune=? ORDER BY cree", (slug,))] for t_ in TABLES_EXPORT}
+        corrections = [dict(json.loads(r["data"]), cle=r["cle"], modifie=r["modifie"], auteur=r["auteur"])
+                       for r in c.execute("SELECT * FROM corrections WHERE commune=?", (slug,))]
+        masques = [r["cle"] for r in c.execute("SELECT cle FROM masques WHERE commune=?", (slug,))]
+        choix = [dict(r) for r in c.execute("SELECT type, id, choix, modifie, auteur FROM choix_imports WHERE commune=?", (slug,))]
+        r = c.execute("SELECT data FROM identites WHERE commune=?", (slug,)).fetchone()
+        identite = json.loads(r["data"]) if r else {}
+        r = c.execute("SELECT url, modifie FROM sources_agenda WHERE commune=?", (slug,)).fetchone()
+        agenda = dict(r) if r else {}
+    nom = communes().get(slug, {}).get("nom", slug)
+    def geo(objets, geometrie):
+        return {"type": "FeatureCollection", "features": [
+            {"type": "Feature", "id": o["id"], "geometry": g, "properties": {k: v for k, v in o.items() if k not in ("coords", "troncons", "profil")}}
+            for o in objets if (g := geometrie(o))]}
+    point = lambda o: {"type": "Point", "coordinates": [o["lon"], o["lat"]]} if isinstance(o.get("lat"), (int, float)) and isinstance(o.get("lon"), (int, float)) else None
+    ligne = lambda o: {"type": "LineString", "coordinates": o["coords"]} if isinstance(o.get("coords"), list) and len(o["coords"]) > 1 else None
+    images = set(re.findall(r"[0-9a-f]{16}\.(?:jpg|png)", json.dumps([lignes, corrections, identite])))
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        ecrit = lambda nom_, doc: z.writestr(nom_, json.dumps(doc, ensure_ascii=False, indent=1))
+        z.writestr("LISEZMOI.txt", LISEZMOI_EXPORT.format(nom=nom, quand=dt.datetime.now(PARIS).strftime("%d/%m/%Y à %H h %M")))
+        for t_ in TABLES_EXPORT:
+            ecrit(("balades" if t_ == "parcours" else t_) + ".json", lignes[t_])
+        ecrit("corrections.json", corrections)
+        ecrit("masques.json", masques)
+        ecrit("choix-imports.json", choix)
+        ecrit("identite.json", identite)
+        ecrit("agenda-du-site.json", agenda)
+        ecrit("lieux.geojson", geo(lignes["lieux"], point))
+        ecrit("balades.geojson", geo(lignes["parcours"], ligne))
+        try:
+            evts = [dict(e, commune_nom=nom) for e in lignes["evenements"] if e.get("debut") and e.get("fin") and "lat" in e]
+            z.writestr("evenements.ics", ical(evts, f"Agenda de {nom}", ORIGIN, territoire, slug))
+        except (KeyError, ValueError, TypeError) as e:  # un événement incomplet ne prive pas du reste de l'export
+            log("export", slug, "agenda iCal non produit", repr(e))
+        for dossier in ("photos", "logos"):
+            for f in sorted(images):
+                chemin = os.path.join(CONTENUS_DIR, territoire, dossier, f)
+                if os.path.isfile(chemin):
+                    z.write(chemin, f"{dossier}/{f}")
+    return buf.getvalue()
+
+
 def ecrire_texte(path, texte):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path + ".tmp", "w", encoding="utf-8", newline="") as fh:
@@ -279,6 +352,59 @@ def communes_du_compte(compte):
     return {s: toutes[s] for s in compte.get("communes", []) if s in toutes}
 
 
+# ------------------------------------------------------------------ options de chaque espace
+# Un cœur commun pour toutes les communes, et des options activées espace par espace (commune ou intercommunalité),
+# selon son contrat ; actives par défaut, sauf celles marquées "defaut": False (fonction faite pour un client, à
+# proposer aux autres). Retirée, une option enlève sa rubrique de l'espace et ses contenus de
+# la carte et de l'encart, sans rien effacer : la réactiver les remet en ligne. Réglées par l'équipe Filanea seule.
+MODULES = [
+    {"id": "evenements", "nom": "Agenda", "detail": "Événements, agenda du site de la mairie repris chaque jour, calendrier auquel s’abonner"},
+    {"id": "parcours", "nom": "Balades", "detail": "Parcours à pied et à vélo dessinés dans l’espace"},
+    {"id": "couches", "nom": "Travaux, marchés et couches", "detail": "Travaux sur la carte et vers Waze, marchés, couches libres (composteurs, boîtes à livres…)"},
+    {"id": "salles", "nom": "Salles à louer", "detail": "Capacité, tarifs et réservation sur la fiche des salles"},
+]
+# rubrique de l'API → option dont elle dépend
+RUBRIQUE_MODULE = {"evenements": "evenements", "agenda-site": "evenements", "parcours": "parcours", "trace": "parcours",
+                   "travaux": "couches", "marches": "couches", "couches": "couches"}
+CHAMPS_SALLE = ("a_louer", "capacite", "tarifs", "reglement", "reservation", "equipements")
+# équipements d'une salle à louer (identifiant → libellé) ; mêmes libellés dans l'application (src/net.ts)
+EQUIPEMENTS_SALLE = {"fauteuil": "Accessible en fauteuil roulant", "cuisine": "Cuisine équipée", "sono": "Sonorisation",
+                     "videoprojecteur": "Vidéoprojecteur", "tables": "Tables et chaises", "exterieur": "Espace extérieur",
+                     "parking": "Parking"}
+
+
+def modules_file():
+    return os.path.join(ESPACE_DIR, "modules.json")
+
+
+def modules(slug):
+    """Options de l'espace : {id: active}. Le fichier ne garde que les écarts à la valeur par défaut de chaque option."""
+    ecarts = lire_json(modules_file(), {"espaces": {}}).get("espaces", {}).get(slug, {})
+    return {m["id"]: ecarts.get(m["id"], m.get("defaut", True)) for m in MODULES}
+
+
+def regler_modules(slug, d):
+    """Nouvel état des options de l'espace ({id: bool}, options du catalogue seulement) ; renvoie {id: active}."""
+    actifs = d.get("modules")
+    if not isinstance(actifs, dict) or any(k not in {m["id"] for m in MODULES} or not isinstance(v, bool) for k, v in actifs.items()):
+        raise Refus(400, "options invalides")
+    doc = lire_json(modules_file(), {"espaces": {}})
+    esp = doc.setdefault("espaces", {})
+    etat = modules(slug) | actifs
+    ecarts = {m["id"]: etat[m["id"]] for m in MODULES if etat[m["id"]] != m.get("defaut", True)}
+    if ecarts:
+        esp[slug] = ecarts
+    else:
+        esp.pop(slug, None)
+    ecrire_json(modules_file(), doc)
+    return etat
+
+
+def est_filanea(compte):
+    """Compte de l'équipe Filanea (toutes les communes) : seul à régler les options des espaces."""
+    return "*" in compte.get("communes", [])
+
+
 # ------------------------------------------------------------------ publication des fichiers statiques
 
 def publier(territoire):
@@ -304,6 +430,17 @@ def publier(territoire):
         couches = [dict(json.loads(r["data"]), id=r["id"], commune=r["commune"]) for r in c.execute(f"SELECT * FROM couches WHERE commune IN ({q}) ORDER BY json_extract(data,'$.nom')", slugs)]
         sources = {r["commune"]: r["url"] for r in c.execute(f"SELECT commune, url FROM sources_agenda WHERE commune IN ({q})", slugs)}
         par_agglo = {s_: {r["insee"]: r["url"] for r in c.execute("SELECT insee, url FROM agendas_membres WHERE agglo=?", (s_,))} for s_ in ag}
+    # options retirées à un espace : ses contenus restent enregistrés, mais ne sortent plus (carte, encart, calendrier, Waze)
+    retirees = {s_: {k for k, v in modules(s_).items() if not v} for s_ in slugs}
+    actif = lambda x, mod: mod not in retirees.get(x["commune"], ())
+    point_couche = lambda x: str(x.get("cat", "")).startswith("couche-")
+    photos_hors = {x["photo"] for x in ajouts if x.get("photo") and point_couche(x) and not actif(x, "couches")}  # gardées
+    ajouts = [x for x in ajouts if actif(x, "couches") or not point_couche(x)]
+    travaux, marches, couches = ([x for x in l_ if actif(x, "couches")] for l_ in (travaux, marches, couches))
+    for x in ajouts + corrections:
+        if not actif(x, "salles"):
+            for k in CHAMPS_SALLE:
+                x.pop(k, None)
     # contenus repris des offices de tourisme et d'OpenStreetMap : masqués par la mairie (l'application les retire),
     # ou mis en avant (ajoutés à ses propres listes : en tête dans l'application, dans son encart et son calendrier)
     masques_imports = [{"type": x["type"], "id": x["id"], "commune": x["commune"]} for x in choix if x["choix"] == "masque"]
@@ -344,8 +481,10 @@ def publier(territoire):
     if avant:
         parcours += [dict(b, commune=avant[("balade", b["id"])], commune_nom=noms.get(avant[("balade", b["id"])], ""), avant=True)
                      for b in importes(territoire)[1] if ("balade", b["id"]) in avant]
+    parcours = [p for p in parcours if actif(p, "parcours")]
     # événements publiés et pas encore terminés, du plus proche au plus lointain
     photos_evts = {e["photo"] for e in evts if e.get("photo")}  # brouillons compris : leurs photos restent
+    evts = [e for e in evts if actif(e, "evenements")]
     evts_bruts = evts
     evts = sorted(({k: v for k, v in e.items() if k not in ("publie", "photo_droits", "_cree")} | {"commune_nom": noms.get(e["commune"], ""), "cat_label": e.get("cat_label") or EVT_CATEGORIES.get(e["cat"], "")}
                    for e in evts if e["publie"] and e["fin"] >= jour), key=lambda e: (e["debut"], e["heure_debut"] or "00:00", e["titre"]))
@@ -370,6 +509,10 @@ def publier(territoire):
                      ical([e for e in tous_evts if e["commune"] == s_], f"Agenda {'d’' if nom[:1].lower() in 'aeiouyhéèêâîô' else 'de '}{nom}", ORIGIN, territoire, s_))
     ecrire_json(os.path.join(CONTENUS_DIR, territoire, "messages.json"), {"version": 1, "generated_at": gen, "messages": msgs})
     ecrire_json(os.path.join(CONTENUS_DIR, territoire, "travaux.json"), {"version": 1, "generated_at": gen, "travaux": travaux})
+    # un flux Waze par espace : ses travaux et ceux qu'il partage avec une autre commune (« aussi »)
+    for s_ in slugs:
+        ecrire_json(os.path.join(CONTENUS_DIR, territoire, f"waze-{s_}.json"),
+                    flux_waze([x for x in travaux if x["commune"] == s_ or s_ in {a["commune"] for a in x.get("aussi", [])}]))
     # corrections des lieux OpenStreetMap (ODbL, ADR-032) : seuls les champs changés, réappliqués à chaque mise à jour par la clé du lieu
     for x in corrections:
         x["commune_nom"] = noms.get(x["commune"], x["commune"])
@@ -384,7 +527,7 @@ def publier(territoire):
     # (une photo envoyée attend l'enregistrement de sa fiche)
     dossier = os.path.join(CONTENUS_DIR, territoire, "photos")
     if os.path.isdir(dossier):
-        gardees = {x["photo"] for x in corrections + ajouts if x.get("photo")} | photos_parcours_ | photos_evts
+        gardees = {x["photo"] for x in corrections + ajouts if x.get("photo")} | photos_parcours_ | photos_evts | photos_hors
         for nom_ in os.listdir(dossier):
             p_ = os.path.join(dossier, nom_)
             if nom_ not in gardees and time.time() - os.path.getmtime(p_) > 3600:
@@ -394,14 +537,16 @@ def publier(territoire):
     # adresses des agendas des sites des communes : lues par le pipeline (build_agenda.py) à chaque mise à jour des données
     ecrire_json(os.path.join(CONTENUS_DIR, territoire, "sources-agenda.json"), {"version": 1, "generated_at": gen, "sources": [
         {"commune": s_, "commune_nom": noms[s_], "commune_ban": esp[s_].get("commune_osm") or noms[s_], "url": sources[s_]}
-        for s_ in slugs if sources.get(s_) and s_ not in ag] + [
+        for s_ in slugs if sources.get(s_) and s_ not in ag and "evenements" not in retirees[s_]] + [
         # agendas des sites des communes membres pas encore actives, enregistrés par leur intercommunalité (« membre » : code INSEE) :
         # événements repris au nom de la commune ; une commune active tient elle-même son agenda
         {"commune": s_, "membre": m["insee"], "commune_nom": m["nom"], "commune_ban": m["nom"], "url": par_agglo[s_][m["insee"]]}
-        for s_ in ag for m in membres(ag[s_]) if not m["slug"] and par_agglo[s_].get(m["insee"])]})
+        for s_ in ag for m in membres(ag[s_]) if not m["slug"] and par_agglo[s_].get(m["insee"]) and "evenements" not in retirees[s_]]})
     # identité des communes (logo, couleur) : l'application la reconnaît au nom de la commune, l'encart à son identifiant
+    codes = insee_des_communes()
     ecrire_json(os.path.join(CONTENUS_DIR, territoire, "identites.json"), {"version": 1, "generated_at": gen, "communes": [
-        {"commune": s_, "commune_nom": noms[s_], **{k: v for k, v in identites[s_].items() if v}} for s_ in slugs if s_ in identites]})
+        {"commune": s_, "commune_nom": noms[s_], **({"insee": codes[s_]} if codes.get(s_) else {}), **{k: v for k, v in identites[s_].items() if v}}
+        for s_ in slugs if s_ in identites]})
     dossier = os.path.join(CONTENUS_DIR, territoire, "logos")
     if os.path.isdir(dossier):
         gardes = {x.get("logo") for x in identites.values()}
@@ -527,15 +672,20 @@ def importes_commune(ctx, choix):
             sorted(w, key=lambda x: (x["debut"], x["titre"])))
 
 
+def insee_des_communes():
+    """Code INSEE de chaque commune cliente (slug → code, vide si inconnu) : celui de son registre s'il y figure, sinon le
+    registre des communes de l'application ([INSEE, nom, codes postaux, territoire, …]), par territoire et nom."""
+    insee = {(c[3], sans_accent(c[1])): c[0] for c in lire_json(os.path.join(DONNEES_DIR, "communes.json"), {}).get("communes", [])
+             if isinstance(c, list) and len(c) > 3}
+    return {s_: e.get("insee") or insee.get((e["territoire"], sans_accent(e.get("commune_osm") or e["nom"])), "")
+            for s_, e in communes().items()}
+
+
 def publier_index():
     """contenus/communes.json : communes clientes (identifiant, nom, territoire, code INSEE) et ouverture de l'application.
     Lu par l'extension WordPress : la mairie choisit sa commune dans une liste, sans identifiant à recopier."""
-    # code INSEE : registre des communes de l'application ([INSEE, nom, codes postaux, territoire, …]), par territoire et nom
-    insee = {(c[3], sans_accent(c[1])): c[0] for c in lire_json(os.path.join(DONNEES_DIR, "communes.json"), {}).get("communes", [])
-             if isinstance(c, list) and len(c) > 3}
-    liste = [{"commune": s_, "nom": e["nom"], "territoire": e["territoire"],
-              "insee": insee.get((e["territoire"], sans_accent(e.get("commune_osm") or e["nom"])), "")}
-             for s_, e in communes().items()]
+    codes = insee_des_communes()
+    liste = [{"commune": s_, "nom": e["nom"], "territoire": e["territoire"], "insee": codes[s_]} for s_, e in communes().items()]
     ecrire_json(os.path.join(CONTENUS_DIR, "communes.json"), {
         "version": 1, "generated_at": dt.datetime.now(PARIS).isoformat(timespec="seconds"),
         "application_publique": APPLI_PUBLIQUE, "communes": sorted(liste, key=lambda c: (sans_accent(c["nom"]), c["commune"]))})
@@ -612,6 +762,33 @@ def valider_message(d, ctx):
             "gravite": gravite, "lignes": lignes, "arrets": arrets, "lien": lien(d, "lien")}
 
 
+def champs_salle(d):
+    """Salle louée par la commune (facultatif) : la case « salle à louer » suffit pour la liste des salles ; capacité,
+    tarifs en clair, liens vers le règlement et la réservation, équipements. La réservation elle-même reste sur le site
+    de la mairie ou de son prestataire. Case décochée : rien n'est gardé. Sans la case (ancienne saisie) : salle à louer
+    dès qu'un champ est rempli."""
+    vide = {"a_louer": False, "capacite": 0, "tarifs": "", "reglement": "", "reservation": "", "equipements": []}
+    if d.get("a_louer") is False:
+        return vide
+    v = d.get("capacite")
+    if v in (None, "", 0):
+        capacite = 0
+    else:
+        try:
+            capacite = int(v)
+        except (TypeError, ValueError):
+            raise Refus(400, "capacité : un nombre de personnes")
+        if not 1 <= capacite <= 20000:
+            raise Refus(400, "capacité : entre 1 et 20 000 personnes")
+    eq = d.get("equipements") or []
+    if not isinstance(eq, list) or any(x not in EQUIPEMENTS_SALLE for x in eq):
+        raise Refus(400, "équipement de salle inconnu")
+    out = {"capacite": capacite, "tarifs": texte(d, "tarifs", 300, requis=False), "reglement": lien(d, "reglement"),
+           "reservation": lien(d, "reservation"), "equipements": [x for x in EQUIPEMENTS_SALLE if x in eq]}
+    a_louer = d.get("a_louer") is True or any(out.values())
+    return dict(out, a_louer=True) if a_louer else vide
+
+
 def valider_lieu(d, ctx, photos_dir):
     cat = d.get("cat")
     if cat not in CATEGORIES and cat not in {c["id"] for c in ctx["couches"]}:
@@ -626,7 +803,7 @@ def valider_lieu(d, ctx, photos_dir):
     return {"nom": texte(d, "nom", 90), "cat": cat, "lat": round(lat, 6), "lon": round(lon, 6),
             "adresse": texte(d, "adresse", 160, requis=False), "horaires": texte(d, "horaires", 200, requis=False),
             "tel": texte(d, "tel", 30, requis=False), "web": lien(d, "web"), "description": texte(d, "description", 300, requis=False),
-            "photo": nom_photo(d, photos_dir), "nouveau_jusqu": date_nouveau(d)}
+            "photo": nom_photo(d, photos_dir), "nouveau_jusqu": date_nouveau(d)} | champs_salle(d)
 
 
 def nom_photo(d, photos_dir):
@@ -651,7 +828,7 @@ def droits_photo(doc, d, ancien, email, now, nom_commune):
     doc["photo_credit"] = texte(d, "photo_credit", 80, requis=False) or f"Mairie {'d’' if nom_commune[:1].lower() in 'aeiouyhéèêâîô' else 'de '}{nom_commune}"
 
 
-CORRIGEABLES = ("nom", "cat", "lat", "lon", "horaires", "tel", "web", "description", "photo", "nouveau_jusqu")
+CORRIGEABLES = ("nom", "cat", "lat", "lon", "horaires", "tel", "web", "description", "photo", "nouveau_jusqu") + CHAMPS_SALLE
 DEPLACEMENT_MAX_M = 1500
 PHOTO_MAX = 600 * 1024
 
@@ -670,9 +847,10 @@ def valider_correction(d, origine, photos_dir):
     photo = nom_photo(d, photos_dir)
     v = {"nom": texte(d, "nom", 90), "cat": cat, "lat": lat, "lon": lon, "horaires": texte(d, "horaires", 200, requis=False),
          "tel": texte(d, "tel", 30, requis=False), "web": lien(d, "web"), "description": texte(d, "description", 300, requis=False), "photo": photo,
-         "nouveau_jusqu": date_nouveau(d)}
+         "nouveau_jusqu": date_nouveau(d)} | champs_salle(d)
     avant = {"nom": origine["nom"], "cat": origine["cat"], "lat": round(origine["lat"], 6), "lon": round(origine["lon"], 6),
-             "horaires": origine.get("horaires", ""), "tel": origine.get("tel", ""), "web": origine.get("web", ""), "description": "", "photo": "", "nouveau_jusqu": ""}
+             "horaires": origine.get("horaires", ""), "tel": origine.get("tel", ""), "web": origine.get("web", ""), "description": "", "photo": "", "nouveau_jusqu": "",
+             "a_louer": False, "capacite": 0, "tarifs": "", "reglement": "", "reservation": "", "equipements": []}
     # une position à moins de 2 m de l'origine n'est pas un déplacement
     if metres((avant["lon"], avant["lat"]), (lon, lat)) < 2:
         v["lat"], v["lon"] = avant["lat"], avant["lon"]
@@ -750,6 +928,78 @@ def valider_identite(d, logos_dir):
 
 
 ACCUEIL_MAX = 200
+
+
+# ------------------------------------------------------------------ mesure d'audience choisie par la mairie
+# Matomo : aucun script chez l'habitant ; le serveur transmet les pages vues à l'outil de la mairie, sans cookie, sans
+# identifiant ni adresse IP de l'habitant (dispensé de consentement). Google Analytics : chargé dans le navigateur, et
+# seulement après l'accord de l'habitant (bandeau de l'application) ; jamais dans les encarts (ADR-038).
+GA_ID = re.compile(r"G-[A-Z0-9]{4,12}")
+
+
+def hote_public(hote):
+    """Nom d'hôte qui désigne un serveur public (ni local, ni réseau privé) : vérifié au moment de l'envoi aussi."""
+    if not hote or "." not in hote or hote == "localhost" or hote.endswith((".localhost", ".local", ".internal", ".lan", ".home", ".arpa")):
+        return False
+    try:
+        return ipaddress.ip_address(hote.strip("[]")).is_global
+    except ValueError:
+        return True
+
+
+def valider_mesure_audience(d):
+    """{} (aucune), {"outil": "matomo", "url": "https://stats.ma-commune.fr", "site": 3} ou {"outil": "ga", "id": "G-…"}."""
+    if not d or not isinstance(d, dict) or not d.get("outil"):
+        return {}
+    if d["outil"] == "ga":
+        id_ = d.get("id").strip().upper() if isinstance(d.get("id"), str) else ""
+        if not GA_ID.fullmatch(id_):
+            raise Refus(400, "identifiant Google Analytics invalide : il commence par G-, par exemple G-AB12CD34EF")
+        return {"outil": "ga", "id": id_}
+    if d["outil"] != "matomo":
+        raise Refus(400, "outil de mesure inconnu")
+    url = d.get("url").strip() if isinstance(d.get("url"), str) else ""
+    url = re.sub(r"/(matomo|piwik)\.(php|js)$", "", url).rstrip("/")
+    u = urllib.parse.urlsplit(url)
+    try:
+        hote, port = (u.hostname or "").rstrip(".").lower(), u.port
+    except ValueError:
+        raise Refus(400, "adresse Matomo invalide") from None
+    if u.scheme != "https" or u.username or u.password or u.query or len(url) > 200 or re.search(r"[\s<>\"']", url):
+        raise Refus(400, "adresse Matomo invalide : indiquez l’adresse https:// de votre Matomo, par exemple https://stats.ma-commune.fr")
+    if port not in (None, 443) or not hote_public(hote):
+        raise Refus(400, "adresse Matomo refusée : seul un serveur public est accepté")
+    site = d.get("site")
+    try:
+        site = int(site)
+    except (TypeError, ValueError):
+        site = 0
+    if not 1 <= site <= 99999:
+        raise Refus(400, "numéro de site Matomo invalide (un nombre, par exemple 3)")
+    return {"outil": "matomo", "url": urllib.parse.urlunsplit(u._replace(fragment="")), "site": site}
+
+
+def envoyer_matomo(cfg, vues):
+    """Pages vues transmises au Matomo de la mairie : une visite par page, sans identifiant réutilisé, sans IP de
+    l'habitant (Matomo ne voit que le serveur). En tâche de fond : un Matomo lent ne retarde pas l'habitant."""
+    def tache():
+        hote = urllib.parse.urlsplit(cfg["url"]).hostname or ""
+        try:  # adresse vérifiée au moment de l'envoi (le nom a pu changer de cible depuis l'enregistrement)
+            if not all(ipaddress.ip_address(a[4][0].split("%")[0]).is_global for a in socket.getaddrinfo(hote, 443)):
+                return
+        except (OSError, ValueError):
+            return
+        for v in vues[:30]:
+            q = {"idsite": str(cfg["site"]), "rec": "1", "apiv": "1", "send_image": "0", "new_visit": "1", "_id": secrets.token_hex(8),
+                 "url": v["url"][:500], "action_name": v.get("titre", "")[:150]}
+            if v.get("recherche") is not None:
+                q.update(search=v["recherche"][:100], search_count="0")
+            try:
+                urllib.request.urlopen(urllib.request.Request(cfg["url"] + "/matomo.php?" + urllib.parse.urlencode(q),
+                                                              headers={"User-Agent": "Filanea (mesure de la mairie)"}), timeout=5).close()
+            except (OSError, ValueError):
+                return
+    threading.Thread(target=tache, daemon=True).start()
 
 
 def valider_accueil(a):
@@ -950,8 +1200,59 @@ def valider_travaux(d, ctx):
     if dt.date.fromisoformat(fin) > today() + dt.timedelta(days=366):
         raise Refus(400, "date de fin trop lointaine : un an au plus (les travaux peuvent être prolongés ensuite)")
     lat, lon = position(d, ctx, "indiquez où ont lieu les travaux")
+    # tronçon facultatif, tracé le long de la route : dessiné sur la carte et envoyé à Waze (pas pour un passage piéton)
+    troncon = d.get("troncon")
+    if troncon and gene != "pietons":
+        if not isinstance(troncon, list) or not 2 <= len(troncon) <= 2000:
+            raise Refus(400, "tronçon invalide")
+        troncon = simplifier([point(x, ctx) for x in troncon])
+        longueur = sum(metres(a, b) for a, b in zip(troncon, troncon[1:]))
+        if longueur < 30:
+            raise Refus(400, "tronçon trop court : 30 m au moins entre le début et la fin")
+        if longueur > 20000:
+            raise Refus(400, "tronçon trop long : 20 km au plus, découpez-le")
+        if not texte(d, "rue", 120, requis=False):
+            raise Refus(400, "indiquez le nom de la rue du tronçon")
+        troncon = {"troncon": troncon, "rue": texte(d, "rue", 120)}
     return {"titre": texte(d, "titre", 90), "texte": texte(d, "texte", 600, requis=False), "gene": gene, "gene_label": GENES[gene],
-            "debut": debut, "fin": fin, "lat": lat, "lon": lon, "adresse": texte(d, "adresse", 160, requis=False), "lien": lien(d, "lien")}
+            "debut": debut, "fin": fin, "lat": lat, "lon": lon, "adresse": texte(d, "adresse", 160, requis=False), "lien": lien(d, "lien"),
+            **(troncon if isinstance(troncon, dict) else {})}
+
+
+# Flux de Waze for Cities (format CIFS) : la mairie inscrite au programme donne cette adresse à Waze, qui la relit
+# toutes les quelques minutes ; ses travaux s'affichent alors aussi dans Waze et Google Maps. Seule une route barrée
+# ferme la route pour le calcul d'itinéraire ; les autres gênes préviennent les conducteurs.
+WAZE = {"barree": ("ROAD_CLOSED", "ROAD_CLOSED_CONSTRUCTION"), "alternee": ("HAZARD", "HAZARD_ON_ROAD_LANE_CLOSED"),
+        "genee": ("HAZARD", "HAZARD_ON_ROAD_CONSTRUCTION")}
+
+
+def heure_waze(jour, fin):
+    """Journée entière (la mairie saisit des jours, pas des heures), à l'heure de Paris : 2026-12-12T00:00:00+01:00."""
+    return dt.datetime.combine(dt.date.fromisoformat(jour), dt.time(23, 59, 59) if fin else dt.time(0, 0), PARIS).isoformat()
+
+
+def densifier(c, pas=50):
+    """Un point tous les 50 m au plus : Waze recale mieux un tracé à plusieurs points par portion de rue."""
+    out = [c[0]]
+    for a, b in zip(c, c[1:]):
+        n = int(metres(a, b) // pas)
+        out += [[a[0] + (b[0] - a[0]) * k / (n + 1), a[1] + (b[1] - a[1]) * k / (n + 1)] for k in range(1, n + 1)] + [b]
+    return out
+
+
+def flux_waze(travaux):
+    incidents = []
+    for x in travaux:
+        if not x.get("troncon") or x.get("gene") not in WAZE:
+            continue
+        titre = x["titre"]
+        incidents.append({"id": f"filanea-{x['id']}", "type": WAZE[x["gene"]][0], "subtype": WAZE[x["gene"]][1],
+                          "polyline": " ".join(f"{lat:.6f} {lon:.6f}" for lon, lat in densifier(x["troncon"])),
+                          "street": x["rue"], "direction": "BOTH_DIRECTIONS",
+                          "starttime": heure_waze(x["debut"], False), "endtime": heure_waze(x["fin"], True),
+                          # moins de 40 caractères, conseille Waze
+                          "description": titre if len(titre) <= 40 else titre[:39].rstrip() + "…"})
+    return {"incidents": incidents}
 
 
 JOURS_OSM = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
@@ -1010,7 +1311,10 @@ def marche_en_lieu(x):
 
 # Calcul des chemins : moteurs OSRM à nous par territoire (variable CHEMINS, JSON : {"paysdegex": {"pied": "http://…:5000",
 # "velo": "…"}}, voir compose.yml) ; à défaut, serveurs publics de démonstration de FOSSGIS (usage limité, sans garantie).
-ROUTAGE_PUBLIC = {"pied": "https://routing.openstreetmap.de/routed-foot", "velo": "https://routing.openstreetmap.de/routed-bike"}
+ROUTAGE_PUBLIC = {"pied": "https://routing.openstreetmap.de/routed-foot", "velo": "https://routing.openstreetmap.de/routed-bike",
+                  # tronçons de travaux (flux Waze) : le tracé suit les routes ouvertes aux voitures
+                  "voiture": "https://routing.openstreetmap.de/routed-car"}
+OSRM_PROFILS = {"pied": "foot", "velo": "bike", "voiture": "driving"}
 try:
     CHEMINS = json.loads(os.environ.get("CHEMINS") or "{}")
 except ValueError:
@@ -1184,28 +1488,48 @@ def profil_altitude(coords):
     return {"profil": [[round(d), round(v, 1)] for (d, _, _), v in zip(points, z)], "montee": round(montee), "descente": round(descente)}
 
 
+def route_osrm(territoire, profil, a, b):
+    url = f"{moteur(territoire, profil).rstrip('/')}/route/v1/{OSRM_PROFILS[profil]}/{a[0]},{a[1]};{b[0]},{b[1]}?overview=full&geometries=geojson&steps=true"
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "filanea-mairie"}), timeout=10) as rep:
+        return json.loads(rep.read(2_000_000))
+
+
 def suivre_chemins(d, ctx):
     """Tracé par les chemins entre deux points (moteur OSRM du territoire), avec les routes numérotées empruntées.
-    « Les deux » suit le profil vélo : un chemin praticable à vélo l'est presque toujours à pied, l'inverse non (sentiers)."""
-    profil = "pied" if d.get("usage") == "pied" else "velo"
+    « Les deux » suit le profil vélo : un chemin praticable à vélo l'est presque toujours à pied, l'inverse non (sentiers).
+    « voiture » : tronçon de travaux, avec le nom des rues suivies (Waze veut une seule rue par tronçon)."""
+    profil = d.get("usage") if d.get("usage") in ("pied", "voiture") else "velo"
     a, b = point(d.get("a"), ctx), point(d.get("b"), ctx)
-    url = f"{moteur(ctx.get('territoire'), profil).rstrip('/')}/route/v1/{'foot' if profil == 'pied' else 'bike'}/{a[0]},{a[1]};{b[0]},{b[1]}?overview=full&geometries=geojson&steps=true"
+    if profil == "voiture" and metres(a, b) < 30:
+        raise Refus(422, "début et fin trop proches, 30 m au moins : précisez les numéros, ou pointez sur la carte")
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "filanea-mairie"}), timeout=10) as rep:
-            doc = json.loads(rep.read(2_000_000))
+        doc, inverse = route_osrm(ctx.get("territoire"), profil, a, b), False
+        # sens unique : de a vers b, le moteur peut faire le tour du quartier ; le tronçon se lit alors de b vers a
+        if profil == "voiture" and doc["routes"][0]["distance"] > 2 * metres(a, b) + 150:
+            inv = route_osrm(ctx.get("territoire"), profil, b, a)
+            if inv["routes"][0]["distance"] < doc["routes"][0]["distance"]:
+                doc, inverse = inv, True
         route = doc["routes"][0]
         coords = [[round(x, 6), round(y, 6)] for x, y in route["geometry"]["coordinates"]]
-        refs = {}
+        refs, noms = {}, {}
         for s in route["legs"][0]["steps"]:
             for ref in (s.get("ref") or "").split(";"):
                 if re.match(r"^[DNA] ?\d", ref.strip()):
                     refs[ref.strip()] = refs.get(ref.strip(), 0) + s["distance"]
+            if s.get("name"):
+                noms[s["name"]] = noms.get(s["name"], 0) + s["distance"]
         ecarts = [w["distance"] for w in doc["waypoints"]]
     except (OSError, ValueError, KeyError, IndexError, TypeError) as e:
         log("suivi des chemins impossible", repr(e))
         raise Refus(502, "calcul du chemin indisponible")
     if max(ecarts) > 80 or len(coords) < 2:
-        raise Refus(422, "aucun chemin connu à cet endroit")
+        raise Refus(422, "aucune route connue à cet endroit" if profil == "voiture" else "aucun chemin connu à cet endroit")
+    if profil == "voiture":
+        if route["distance"] > 2 * metres(a, b) + 150:
+            raise Refus(422, "le tracé fait un détour : placez le début et la fin sur la même rue, ou découpez le tronçon")
+        coords = simplifier(coords[::-1] if inverse else coords)
+        return {"coords": coords, "metres": round(route["distance"]),
+                "rues": [{"nom": n, "metres": round(m)} for n, m in sorted(noms.items(), key=lambda x: -x[1]) if m >= 20]}
     # simplifié dès maintenant (comme à l'enregistrement) : un long parcours tient dans la limite d'envoi de 64 Ko
     return {"coords": simplifier(coords), "routes": [f"{k} ({round(m / 10) * 10:.0f} m)" for k, m in refs.items() if m >= 30]}
 
@@ -1448,6 +1772,99 @@ def stats(slug, mois):
             "formats": formats.most_common(), "sites": sites.most_common(10), "appareils": appareils.most_common()}
 
 
+# ------------------------------------------------------------------ consultations (bilan d'usage, sans traceur)
+# L'application envoie, par lots, ce qui a été ouvert : fiche d'un lieu, d'un événement, d'une balade, « Comment y aller »,
+# recherche restée sans résultat. Rien n'est lu ni écrit sur l'appareil, aucune adresse IP ni heure n'est gardée :
+# seulement un compteur par mois, territoire, commune de la carte ouverte, type et élément (docs/decisions-techniques.md).
+TYPES_MESURE = ("lieu", "evenement", "balade", "itineraire", "recherche")
+SEUIL_RECHERCHE = 3  # une recherche n'est montrée à la mairie qu'une fois faite 3 fois dans le mois (jamais une recherche isolée)
+_purge = {"mois": ""}
+
+
+def recherche_normalisee(q):
+    """Recherche sans résultat, réduite à des mots : minuscules, sans accent, sans chiffres (numéro de rue, téléphone),
+    3 à 40 caractères ; vide si elle ressemble à une adresse e-mail."""
+    if not isinstance(q, str) or "@" in q:
+        return ""
+    q = re.sub(r"\s+", " ", re.sub(r"[^a-z' -]+", " ", sans_accent(q).lower())).strip(" '-")
+    return q if 3 <= len(q) <= 40 else ""
+
+
+def valider_mesure(d):
+    t = d.get("territoire")
+    if not isinstance(t, str) or not re.fullmatch(r"[a-z0-9-]{1,40}", t) or not os.path.isdir(os.path.join(DONNEES_DIR, t)):
+        raise Refus(400, "territoire inconnu")
+    commune = d.get("commune") or ""
+    if not isinstance(commune, str) or (commune and not re.fullmatch(r"\d[\dAB]\d{3}", commune)):
+        raise Refus(400, "commune inconnue")
+    evts = d.get("evts")
+    if not isinstance(evts, list) or len(evts) > 30:
+        raise Refus(400, "liste attendue (30 au plus)")
+    propre = lambda v: re.sub(r"[\x00-\x1f\x7f]+", " ", v).strip()[:80] if isinstance(v, str) else ""
+    out = []
+    for e in evts:
+        if not isinstance(e, dict) or e.get("type") not in TYPES_MESURE:
+            continue
+        if e["type"] == "recherche":
+            cle = libelle = recherche_normalisee(e.get("cle"))
+        else:
+            cle = propre(e.get("cle"))
+            libelle = propre(e.get("libelle")) or cle
+        if cle:
+            out.append((e["type"], cle, libelle))
+    return t, commune, out
+
+
+def compter(territoire, commune, evts):
+    mois = f"{today():%Y-%m}"
+    with LOCK, db() as c:
+        for typ, cle, libelle in evts:
+            c.execute("INSERT INTO consultations VALUES (?,?,?,?,?,?,1) ON CONFLICT(mois, territoire, commune, type, cle) "
+                      "DO UPDATE SET n = n + 1, libelle = excluded.libelle", (mois, territoire, commune, typ, cle, libelle))
+        if _purge["mois"] != mois:  # 25 mois gardés, comme les statistiques de l'encart
+            _purge["mois"] = mois
+            y, m = today().year, today().month - 25
+            c.execute("DELETE FROM consultations WHERE mois < ?", (f"{y + (m - 1) // 12}-{(m - 1) % 12 + 1:02d}",))
+
+
+LIBELLE_MESURE = {"lieu": "Lieu", "evenement": "Événement", "balade": "Balade", "itineraire": "Comment y aller", "recherche": "Recherche sans résultat"}
+
+
+def relayer_matomo(territoire, insee, evts):
+    """Fiches ouvertes sur la carte d'une commune qui a choisi Matomo : transmises à son outil, comme des pages vues."""
+    if not insee or not evts:
+        return
+    slug = next((s_ for s_, code in insee_des_communes().items() if code == insee and communes().get(s_, {}).get("territoire") == territoire), None)
+    if not slug:
+        return
+    with db() as c:
+        r = c.execute("SELECT data FROM identites WHERE commune=?", (slug,)).fetchone()
+    cfg = json.loads(r["data"]).get("mesure", {}) if r else {}
+    if cfg.get("outil") != "matomo":
+        return
+    base = f"{ORIGIN}/?" + urllib.parse.urlencode({"reseau": territoire, "commune": insee})
+    envoyer_matomo(cfg, [{"url": f"{base}#{typ}", "titre": f"{LIBELLE_MESURE[typ]} / {libelle}", **({"recherche": cle} if typ == "recherche" else {})}
+                         for typ, cle, libelle in evts])
+
+
+def consultations(slug, mois):
+    """Ce qu'ont ouvert les habitants sur la carte de la commune ce mois-là : 10 premiers éléments par type, totaux ;
+    recherches sans résultat seulement à partir de SEUIL_RECHERCHE."""
+    e, insee = communes().get(slug), insee_des_communes().get(slug)
+    if not e or not insee:
+        return {}
+    with db() as c:
+        rows = c.execute("SELECT type, libelle, n FROM consultations WHERE mois=? AND territoire=? AND commune=? ORDER BY n DESC, libelle",
+                         (mois, e["territoire"], insee)).fetchall()
+    top = {t: [] for t in TYPES_MESURE}
+    totaux = collections.Counter()
+    for r in rows:
+        totaux[r["type"]] += r["n"]
+        if (r["type"] != "recherche" or r["n"] >= SEUIL_RECHERCHE) and len(top[r["type"]]) < 10:
+            top[r["type"]].append([r["libelle"], r["n"]])
+    return {"top": top, "totaux": {t: totaux[t] for t in TYPES_MESURE}, "seuil_recherche": SEUIL_RECHERCHE}
+
+
 def affichages_du_mois(mois):
     """Affichages des encarts du mois, par commune (rubrique « Communes » de l'intercommunalité)."""
     n = collections.Counter()
@@ -1501,6 +1918,69 @@ def activer_commune(agglo, insee, email, nom_agent, auteur):
     return ident, m["nom"]
 
 
+# ------------------------------------------------------------------ agents de l'espace, gérés par la mairie elle-même
+AGENTS_MAX = 20  # par espace
+
+
+def agents_de(slug):
+    """Agents d'un espace (hors équipe Filanea) : e-mail et nom affiché."""
+    return sorted(({"email": e, "nom": c.get("nom", "")} for e, c in comptes().items()
+                   if slug in c.get("communes", []) and not est_filanea(c)), key=lambda x: x["email"])
+
+
+def modifier_agents(slug, auteur, ajout=None, retrait=None, nom_agent=""):
+    """Ajoute (ou rattache) un agent à l'espace, ou l'en retire ; un compte sans plus aucun espace est supprimé, et ses
+    sessions tombent aussitôt (le fichier est relu à chaque requête). Jamais soi-même, jamais un compte de l'équipe."""
+    f = os.path.join(ESPACE_DIR, "comptes.json")
+    cpt = lire_json(f, {"comptes": []})
+    liste = cpt.setdefault("comptes", [])
+    trouve = lambda e: next((c for c in liste if c.get("email", "").strip().lower() == e), None)
+    if ajout:
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[a-z]{2,}", ajout) or len(ajout) > 200:
+            raise Refus(400, "adresse e-mail invalide")
+        if len(agents_de(slug)) >= AGENTS_MAX:
+            raise Refus(400, f"{AGENTS_MAX} agents au plus par espace : retirez d’abord un compte qui ne sert plus")
+        c = trouve(ajout)
+        if c and est_filanea(c):
+            raise Refus(400, "ce compte a déjà accès à tous les espaces")
+        if c and slug in c.get("communes", []):
+            raise Refus(409, "cet agent a déjà accès à l’espace")
+        if c:
+            c["communes"] = sorted(set(c.get("communes", [])) | {slug})
+        else:
+            liste.append({"email": ajout, "nom": nom_agent or ajout.split("@")[0], "communes": [slug]})
+        action, qui = "agent ajouté", ajout
+    else:
+        if retrait == auteur:
+            raise Refus(400, "vous ne pouvez pas retirer votre propre compte : demandez-le à un collègue ou à l’équipe Filanea")
+        c = trouve(retrait or "")
+        if not c or est_filanea(c) or slug not in c.get("communes", []):
+            raise Refus(404, "agent inconnu dans cet espace")
+        c["communes"] = [x for x in c["communes"] if x != slug]
+        if not c["communes"]:
+            liste.remove(c)
+        action, qui = "agent retiré", retrait
+    ecrire_json(f, cpt)
+    with db() as c_:
+        journal(c_, auteur, action, f"{slug} compte {qui}")
+
+
+def envoyer_invitation_agent(email, nom_espace, par):
+    """Agent ajouté par un collègue : où se connecter (sans lien de connexion, qui reste demandé par l'agent lui-même)."""
+    msg = EmailMessage()
+    msg["To"] = email
+    nom_service, contact = marque()
+    msg["Subject"] = f"Accès à l’espace mairie {nom_service}"
+    msg.set_content(
+        f"Bonjour,\n\n{par} vous a donné accès à l’espace {nom_espace} sur {nom_service}, pour tenir à jour la carte : "
+        "lieux, messages, événements, travaux, balades.\n\n"
+        f"Pour vous connecter, ouvrez {ORIGIN}/mairie.html et indiquez cette adresse e-mail : "
+        "vous recevrez un lien de connexion, sans mot de passe à retenir.\n\n"
+        f"Si vous ne connaissez pas cette personne, ignorez ce message : sans connexion de votre part, rien ne se passe.\n\n"
+        f"{nom_service} · {contact}\n")
+    envoyer_mail(msg)
+
+
 def agenda_membre(agglo, insee, url, auteur):
     """Adresse de l'agenda du site d'une commune membre non active, enregistrée (ou retirée, url vide) par son intercommunalité."""
     m = next((x for x in membres(agglo) if x["insee"] == insee), None)
@@ -1519,6 +1999,163 @@ def agenda_membre(agglo, insee, url, auteur):
         journal(c, auteur, "agenda d'une commune " + ("enregistré" if url else "retiré"), f"{agglo['slug']} {insee} {url}")
     return url
 
+
+
+# ------------------------------------------------------------------ notifications (Web Push : docs/notifications-push.md)
+# Poussée vide : le service worker de l'appareil (public/sw.js) lit ensuite les messages publics (contenus/<territoire>/
+# messages.json) et affiche ceux qui le concernent ; le service de poussée (Google, Apple, Mozilla) ne voit aucun texte.
+# Seule la signature VAPID (ES256) est nécessaire : confiée à openssl, Python reste sans bibliothèque.
+# Stocké par abonnement : adresse donnée par le navigateur, territoire, commune (INSEE), lignes et arrêts suivis. Ni IP, ni compte.
+NOTIF_PAR_JOUR = 3
+# services de poussée acceptés (le serveur appelle l'adresse fournie : jamais une autre, contre les requêtes détournées)
+NOTIF_HOTES = ("fcm.googleapis.com", ".push.apple.com", ".push.services.mozilla.com", ".notify.windows.com")
+NOTIF_TTL = 86400
+_vapid = {}
+
+
+def b64u(b):
+    return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+
+
+def vapid_cle():
+    """Clé VAPID (P-256) du service, créée au premier besoin dans ESPACE_DIR : (fichier PEM privé, clé publique base64url)."""
+    pem = os.path.join(ESPACE_DIR, "vapid.pem")
+    if _vapid.get("pem") != pem:
+        if not os.path.exists(pem):
+            os.makedirs(ESPACE_DIR, exist_ok=True)
+            tmp = pem + ".tmp"
+            subprocess.run(["openssl", "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", tmp], check=True, capture_output=True)
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, pem)
+        der = subprocess.run(["openssl", "ec", "-in", pem, "-pubout", "-outform", "DER"], check=True, capture_output=True).stdout
+        _vapid.clear()
+        _vapid.update(pem=pem, pub=b64u(der[-65:]), jetons={})  # point public non compressé (65 octets) en fin de SubjectPublicKeyInfo
+    return _vapid["pem"], _vapid["pub"]
+
+
+def der_vers_brut(sig):
+    """Signature ECDSA DER (SEQUENCE de deux INTEGER) → r‖s sur 32 octets chacun, format attendu par JWS (ES256)."""
+    if len(sig) < 8 or sig[0] != 0x30:
+        raise ValueError("signature DER attendue")
+    i, out = (2 if sig[1] < 0x80 else 2 + (sig[1] & 0x7F)), b""
+    for _ in range(2):
+        if sig[i] != 0x02:
+            raise ValueError("entier DER attendu")
+        n = sig[i + 1]
+        v = sig[i + 2:i + 2 + n].lstrip(b"\0")
+        if len(v) > 32:
+            raise ValueError("entier trop long")
+        out += v.rjust(32, b"\0")
+        i += 2 + n
+    return out
+
+
+def jeton_vapid(aud):
+    """En-tête Authorization d'une poussée vers le service `aud` (https://hôte) : jeton signé, gardé une heure."""
+    pem, pub = vapid_cle()
+    garde = _vapid["jetons"].get(aud)
+    if garde and garde[0] > time.time() + 3600 * 11:
+        return garde[1]
+    exp = int(time.time()) + 12 * 3600
+    tete = b64u(json.dumps({"typ": "JWT", "alg": "ES256"}, separators=(",", ":")).encode())
+    corps_ = b64u(json.dumps({"aud": aud, "exp": exp, "sub": f"mailto:{marque()[1]}"}, separators=(",", ":")).encode())
+    sig = subprocess.run(["openssl", "dgst", "-sha256", "-sign", pem], input=f"{tete}.{corps_}".encode(), check=True, capture_output=True).stdout
+    entete = f"vapid t={tete}.{corps_}.{b64u(der_vers_brut(sig))}, k={pub}"
+    _vapid["jetons"][aud] = (exp, entete)
+    return entete
+
+
+def service_accepte(endpoint):
+    u = urllib.parse.urlsplit(endpoint)
+    hote = (u.hostname or "").lower()
+    return (u.scheme == "https" and u.port in (None, 443) and not u.username and not u.password
+            and any(hote.endswith(h) if h.startswith(".") else hote == h for h in NOTIF_HOTES))
+
+
+def valider_abonnement(d):
+    endpoint = d.get("endpoint")
+    if not isinstance(endpoint, str) or len(endpoint) > 1000 or not service_accepte(endpoint):
+        raise Refus(400, "service de notification non pris en charge")
+    t = d.get("territoire")
+    if not isinstance(t, str) or not re.fullmatch(r"[a-z0-9-]{1,40}", t) or not os.path.isdir(os.path.join(DONNEES_DIR, t)):
+        raise Refus(400, "territoire inconnu")
+    commune = d.get("commune") or ""
+    if not isinstance(commune, str) or (commune and not re.fullmatch(r"\d[\dAB]\d{3}", commune)):
+        raise Refus(400, "commune inconnue")
+    liste = lambda k, maxi: [x[:maxi] for x in (d.get(k) if isinstance(d.get(k), list) else []) if isinstance(x, str) and x][:40]
+    v = {"endpoint": endpoint, "territoire": t, "commune": commune, "alertes": d.get("alertes") is True and bool(commune),
+         "perturbations": d.get("perturbations") is True, "lignes": liste("lignes", 40), "arrets": liste("arrets", 120)}
+    if not v["alertes"] and not (v["perturbations"] and (v["lignes"] or v["arrets"])):
+        raise Refus(400, "rien à suivre : choisissez votre commune ou des favoris")
+    return v
+
+
+def espaces_de_commune(territoire, insee):
+    """Espaces dont les messages s'adressent aux habitants de la commune : la commune cliente et ses intercommunalités."""
+    if not insee:
+        return []
+    codes = insee_des_communes()
+    out = [s_ for s_, e in communes().items() if e["territoire"] == territoire and codes.get(s_) == insee]
+    return out + [s_ for s_, a in agglos().items() if a["territoire"] == territoire and any(m["insee"] == insee for m in a.get("membres", []))]
+
+
+def communes_cibles(slug):
+    """Codes INSEE des habitants visés par les messages de l'espace : la commune, ou toutes les membres de l'intercommunalité."""
+    if slug in agglos():
+        return {m["insee"] for m in agglos()[slug].get("membres", [])}
+    code = insee_des_communes().get(slug)
+    return {code} if code else set()
+
+
+def abonnes_concernes(slug, territoire, m):
+    """Adresses des abonnés que le message concerne (même règle que public/sw.js) : une perturbation ciblée va à ceux qui
+    suivent ses lignes ou arrêts ; une alerte ou une perturbation sans cible, aux habitants de la commune abonnés aux alertes."""
+    with db() as c:
+        rows = c.execute("SELECT * FROM abonnements WHERE territoire=?", (territoire,)).fetchall()
+    if m["gravite"] == "perturbation" and (m["lignes"] or m["arrets"]):
+        return [r["endpoint"] for r in rows if r["perturbations"]
+                and (set(json.loads(r["lignes"])) & set(m["lignes"]) or set(json.loads(r["arrets"])) & set(m["arrets"]))]
+    if m["gravite"] in ("alerte", "perturbation"):
+        cibles = communes_cibles(slug)
+        return [r["endpoint"] for r in rows if r["alertes"] and r["commune"] in cibles]
+    return []
+
+
+def envois_restants(slug):
+    with db() as c:
+        n = c.execute("SELECT COUNT(*) FROM envois WHERE jour=? AND espace=?", (today().isoformat(), slug)).fetchone()[0]
+    return max(0, NOTIF_PAR_JOUR - n)
+
+
+class SansRedirection(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
+
+POUSSEE = urllib.request.build_opener(SansRedirection)
+
+
+def pousser(endpoint, urgence="normal"):
+    """Poussée vide vers un abonné ; renvoie le code HTTP du service (0 : injoignable)."""
+    u = urllib.parse.urlsplit(endpoint)
+    req = urllib.request.Request(endpoint, data=b"", method="POST", headers={
+        "TTL": str(NOTIF_TTL), "Urgency": urgence, "Authorization": jeton_vapid(f"{u.scheme}://{u.netloc}")})
+    try:
+        with POUSSEE.open(req, timeout=10) as r:
+            return r.status
+    except urllib.error.HTTPError as e:
+        return e.code
+    except (urllib.error.URLError, OSError):
+        return 0
+
+
+def envoyer_notifications(adresses, urgence):
+    """Envoi en tâche de fond ; un abonnement que le service dit disparu (404, 410) est effacé aussitôt."""
+    perimes = [a for a in adresses if pousser(a, urgence) in (404, 410)]
+    if perimes:
+        with LOCK, db() as c:
+            c.executemany("DELETE FROM abonnements WHERE endpoint=?", [(a,) for a in perimes])
+    log("notifications", len(adresses), "envoyées,", len(perimes), "abonnements périmés effacés")
 
 # ------------------------------------------------------------------ e-mail
 
@@ -1564,9 +2201,11 @@ def envoyer_invitation(email, nom_commune, nom_agglo):
 
 
 def envoyer_mail(msg):
-    nom_service, _ = marque()
+    nom_service, contact = marque()
     if "Date" not in msg:
         msg["Date"] = formatdate(localtime=True)
+    if "Reply-To" not in msg and contact:
+        msg["Reply-To"] = contact  # l'adresse d'envoi n'est pas relevée : les réponses vont au contact du service
     if MAIL == "msmtp":
         if MAIL_FROM:
             msg["From"] = Address(nom_service, addr_spec=MAIL_FROM)
@@ -1617,7 +2256,7 @@ def limiter(cle, n, secondes):
 
 # ------------------------------------------------------------------ HTTP
 
-ROUTES = re.compile(r"^/api/mairie/communes/([a-z0-9-]+)/(contexte|messages|lieux|masques|corrections|photos|stats|parcours|trace|evenements|imports|signalements|identite|logo|travaux|marches|couches|agenda-site|agenda-membre|osm|membres)(?:/([A-Za-z0-9_-]{6,40}))?$")
+ROUTES = re.compile(r"^/api/mairie/communes/([a-z0-9-]+)/(contexte|messages|lieux|masques|corrections|photos|stats|parcours|trace|evenements|imports|signalements|identite|mesure-audience|export|agents|logo|travaux|marches|couches|agenda-site|agenda-membre|osm|membres|modules|notif)(?:/([A-Za-z0-9_-]{6,40}))?$")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1685,6 +2324,14 @@ class Handler(BaseHTTPRequestHandler):
                     with LOCK, db() as cx:
                         cx.execute("DELETE FROM sessions WHERE hash=?", (h(c.value),))
                 return self.envoyer(200, {"ok": True}, [("Set-Cookie", f"{COOKIE}=; Path=/api/mairie; Max-Age=0; HttpOnly; Secure; SameSite=Strict")])
+            if path.startswith("/api/mairie/notif/"):
+                return self.notif_public(methode, path)
+            if path == "/api/mairie/mesure" and methode == "POST":
+                limiter("mesure", 20000, 3600)
+                t_, insee_, evts_ = valider_mesure(self.corps(16 * 1024))
+                compter(t_, insee_, evts_)
+                relayer_matomo(t_, insee_, evts_)
+                return self.envoyer(200, {"ok": True})
             a = self.compte()
             mes = communes_du_compte(a)
             if path == "/api/mairie/moi" and methode == "GET":
@@ -1703,6 +2350,31 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:  # erreur inattendue : jamais de détail technique au navigateur
             log("erreur", methode, path, repr(e))
             self.envoyer(500, {"erreur": "erreur du serveur"})
+
+    def notif_public(self, methode, path):
+        """Abonnement des habitants aux notifications : sans compte ni cookie (docs/notifications-push.md)."""
+        if path == "/api/mairie/notif/cle" and methode == "GET":
+            return self.envoyer(200, {"cle": vapid_cle()[1]})
+        if path == "/api/mairie/notif/abonnement" and methode == "POST":
+            limiter("notif", 3000, 3600)
+            v = valider_abonnement(self.corps())
+            now = dt.datetime.now(PARIS).isoformat(timespec="seconds")
+            with LOCK, db() as c:
+                c.execute("INSERT INTO abonnements VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET territoire=excluded.territoire, "
+                          "commune=excluded.commune, alertes=excluded.alertes, perturbations=excluded.perturbations, lignes=excluded.lignes, "
+                          "arrets=excluded.arrets, modifie=excluded.modifie",
+                          (v["endpoint"], v["territoire"], v["commune"], int(v["alertes"]), int(v["perturbations"]),
+                           json.dumps(v["lignes"], ensure_ascii=False), json.dumps(v["arrets"], ensure_ascii=False), now, now))
+            # espaces dont les messages concernent la commune : le service worker applique la même règle que l'envoi
+            return self.envoyer(200, {"ok": True, "espaces": espaces_de_commune(v["territoire"], v["commune"]), "depuis": now})
+        if path == "/api/mairie/notif/desabonnement" and methode == "POST":
+            limiter("notif", 3000, 3600)
+            endpoint = self.corps().get("endpoint")
+            if isinstance(endpoint, str):
+                with LOCK, db() as c:
+                    c.execute("DELETE FROM abonnements WHERE endpoint=?", (endpoint,))
+            return self.envoyer(200, {"ok": True})
+        raise Refus(404, "inconnu")
 
     def connexion(self, d):
         email = texte(d, "email", 200).lower()
@@ -1777,6 +2449,27 @@ class Handler(BaseHTTPRequestHandler):
         # l'intercommunalité n'a ni encart, ni identité, ni agenda de site, ni contenus importés à trier : ceux des communes
         if agglo and quoi in ("stats", "imports", "agenda-site", "identite", "logo", "osm"):
             raise Refus(404, "rubrique réservée aux communes")
+        if quoi == "modules":
+            if methode == "GET":
+                etat = modules(slug)
+                return self.envoyer(200, {"modules": [m | {"active": etat[m["id"]]} for m in MODULES]})
+            if methode == "PUT":
+                if not est_filanea(a):
+                    raise Refus(403, "les options sont réglées par l’équipe Filanea")
+                d = self.corps()
+                with LOCK, db() as c:
+                    etat = regler_modules(slug, d)
+                    journal(c, a["email"], "options réglées", f"{slug} retirées : {','.join(k for k, v in etat.items() if not v) or 'aucune'}")
+                publier(t)
+                return self.envoyer(200, {"ok": True, "modules": etat})
+        if quoi == "notif" and methode == "GET":
+            # abonnés que toucherait un message (type, lignes, arrêts) et envois encore possibles aujourd'hui
+            m = {"gravite": (query.get("gravite") or ["alerte"])[0], "lignes": [x for x in (query.get("lignes") or [""])[0].split(",") if x],
+                 "arrets": [x for x in (query.get("arrets") or [""])[0].split("|") if x]}
+            return self.envoyer(200, {"abonnes": len(abonnes_concernes(slug, t, m)), "restants": envois_restants(slug), "par_jour": NOTIF_PAR_JOUR})
+        # rubrique d'une option retirée à l'espace : plus rien ne s'y enregistre
+        if (mod := RUBRIQUE_MODULE.get(quoi)) and methode != "GET" and not modules(slug)[mod]:
+            raise Refus(403, "cette option n’est pas comprise dans l’abonnement : écrivez à l’équipe Filanea")
         if quoi == "membres":
             if not agglo:
                 raise Refus(404, "rubrique réservée aux intercommunalités")
@@ -1819,26 +2512,84 @@ class Handler(BaseHTTPRequestHandler):
         if quoi == "contexte" and methode == "GET":
             out = {k: v for k, v in ctx.items() if k not in ("lignes_codes", "arrets_noms", "osm")}
             # osm_envoi : proposition des corrections à OpenStreetMap ouverte sur ce serveur
-            return self.envoyer(200, out | {"progres": progres(slug), "osm_envoi": bool(OSM_API) and ctx["genre"] != "agglo"})
+            # modules : options de l'espace ; filanea : le compte peut les régler
+            return self.envoyer(200, out | {"progres": progres(slug), "osm_envoi": bool(OSM_API) and ctx["genre"] != "agglo",
+                                            "modules": modules(slug), "filanea": est_filanea(a),
+                                            "equipements_salle": EQUIPEMENTS_SALLE})
+        if quoi == "agents":
+            if methode == "GET":
+                return self.envoyer(200, {"agents": agents_de(slug), "moi": a["email"], "max": AGENTS_MAX})
+            if methode == "POST":
+                limiter("agents:" + a["email"], 30, 3600)
+                d = self.corps()
+                ajout = str(d.get("ajouter") or "").strip().lower()
+                retrait = str(d.get("retirer") or "").strip().lower()
+                if bool(ajout) == bool(retrait):
+                    raise Refus(400, "indiquez un agent à ajouter ou à retirer")
+                with LOCK:
+                    modifier_agents(slug, a["email"], ajout=ajout or None, retrait=retrait or None,
+                                    nom_agent=texte(d, "nom", 80, requis=False))
+                invite = False
+                if ajout:
+                    try:
+                        envoyer_invitation_agent(ajout, ctx["nom"], a.get("nom") or a["email"])
+                        invite = True
+                    except Exception as e:
+                        log("invitation impossible", repr(e))
+                return self.envoyer(200, {"ok": True, "invite": invite, "agents": agents_de(slug)})
+        if quoi == "export" and methode == "GET":
+            limiter("export:" + a["email"], 30, 3600)
+            donnees = export_commune(slug, t)
+            with LOCK, db() as c:
+                journal(c, a["email"], "export des contenus", slug)
+            nom_ = f"filanea-{slug}-{today().isoformat()}.zip"
+            self.send_response(200)
+            for k, v in (("Content-Type", "application/zip"), ("Content-Disposition", f'attachment; filename="{nom_}"'),
+                         ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"), ("Content-Length", str(len(donnees)))):
+                self.send_header(k, v)
+            self.end_headers()
+            return self.wfile.write(donnees)
         if quoi == "stats" and methode == "GET":
             mois = (query.get("mois") or [f"{today():%Y-%m}"])[0]
-            return self.envoyer(200, stats(slug, mois))
+            return self.envoyer(200, stats(slug, mois) | {"consultations": consultations(slug, mois)})
         if quoi == "messages":
             if methode == "GET":
                 with db() as c:
                     rows = c.execute("SELECT * FROM messages WHERE commune=? ORDER BY json_extract(data,'$.fin') DESC", (slug,)).fetchall()
                 return self.envoyer(200, {"messages": [dict(json.loads(r["data"]), id=r["id"], modifie=r["modifie"], auteur=r["auteur"]) for r in rows]})
             if methode in ("POST", "PUT"):
-                doc = valider_message(self.corps(), ctx)
+                d = self.corps()
+                doc = valider_message(d, ctx)
+                notifier = d.get("notifier") is True
                 with LOCK, db() as c:
+                    ancien = c.execute("SELECT data FROM messages WHERE id=? AND commune=?", (ident, slug)).fetchone() if methode == "PUT" else None
+                    if methode == "PUT" and not ancien:
+                        raise Refus(404, "message introuvable")
+                    if ancien and json.loads(ancien["data"]).get("notifie"):  # date d'envoi gardée : jamais deux fois
+                        doc["notifie"] = json.loads(ancien["data"])["notifie"]
+                        notifier = False
+                    if notifier:
+                        if doc["gravite"] == "info":
+                            raise Refus(400, "seules les alertes et les perturbations peuvent être notifiées")
+                        if not envois_restants(slug):
+                            raise Refus(429, f"{NOTIF_PAR_JOUR} notifications par jour au plus : décochez « Prévenir les abonnés » pour publier le message")
+                        doc["notifie"] = now
                     if methode == "POST":
                         ident = secrets.token_urlsafe(9)
                         c.execute("INSERT INTO messages VALUES (?,?,?,?,?,?)", (ident, slug, json.dumps(doc, ensure_ascii=False), now, now, a["email"]))
-                    elif not c.execute("UPDATE messages SET data=?, modifie=?, auteur=? WHERE id=? AND commune=?", (json.dumps(doc, ensure_ascii=False), now, a["email"], ident, slug)).rowcount:
-                        raise Refus(404, "message introuvable")
+                    else:
+                        c.execute("UPDATE messages SET data=?, modifie=?, auteur=? WHERE id=? AND commune=?", (json.dumps(doc, ensure_ascii=False), now, a["email"], ident, slug))
                     journal(c, a["email"], f"message {methode}", f"{slug} {ident} {doc['titre']}")
-                publier(t)
-                return self.envoyer(200, {"ok": True, "id": ident})
+                publier(t)  # le message est en ligne avant la poussée : l'appareil le trouve en la recevant
+                n = 0
+                if notifier:
+                    adresses = abonnes_concernes(slug, t, doc)
+                    n = len(adresses)
+                    with LOCK, db() as c:
+                        c.execute("INSERT INTO envois VALUES (?,?,?,?,?)", (today().isoformat(), slug, ident, n, now))
+                        journal(c, a["email"], "notification envoyée", f"{slug} {ident} {n} abonné(s)")
+                    threading.Thread(target=envoyer_notifications, args=(adresses, "high" if doc["gravite"] == "alerte" else "normal"), daemon=True).start()
+                return self.envoyer(200, {"ok": True, "id": ident, "notifies": n})
             if methode == "DELETE" and ident:
                 with LOCK, db() as c:
                     c.execute("DELETE FROM messages WHERE id=? AND commune=?", (ident, slug))
@@ -2068,11 +2819,29 @@ class Handler(BaseHTTPRequestHandler):
             if methode == "PUT":
                 doc = valider_identite(self.corps(), os.path.join(CONTENUS_DIR, t, "logos"))
                 with LOCK, db() as c:
+                    r = c.execute("SELECT data FROM identites WHERE commune=?", (slug,)).fetchone()
+                    if r and json.loads(r["data"]).get("mesure"):  # réglée à part (rubrique Statistiques) : gardée
+                        doc["mesure"] = json.loads(r["data"])["mesure"]
                     c.execute("INSERT INTO identites VALUES (?,?,?,?) ON CONFLICT(commune) DO UPDATE SET data=excluded.data, modifie=excluded.modifie, auteur=excluded.auteur",
                               (slug, json.dumps(doc, ensure_ascii=False), now, a["email"]))
                     journal(c, a["email"], "identité modifiée", f"{slug} {doc['couleur'] or 'sans couleur'}{' avec logo' if doc['logo'] else ''}{' avec message d’accueil' if doc['accueil'] else ''}")
                 publier(t)
                 return self.envoyer(200, {"ok": True, "identite": doc})
+        if quoi == "mesure-audience":
+            if methode == "GET":
+                with db() as c:
+                    r = c.execute("SELECT data FROM identites WHERE commune=?", (slug,)).fetchone()
+                return self.envoyer(200, {"mesure": json.loads(r["data"]).get("mesure", {}) if r else {}})
+            if methode == "PUT":
+                m_ = valider_mesure_audience(self.corps())
+                with LOCK, db() as c:
+                    r = c.execute("SELECT data FROM identites WHERE commune=?", (slug,)).fetchone()
+                    doc = dict(json.loads(r["data"]) if r else {}, mesure=m_)
+                    c.execute("INSERT INTO identites VALUES (?,?,?,?) ON CONFLICT(commune) DO UPDATE SET data=excluded.data, modifie=excluded.modifie, auteur=excluded.auteur",
+                              (slug, json.dumps(doc, ensure_ascii=False), now, a["email"]))
+                    journal(c, a["email"], "mesure d’audience " + ({"matomo": "Matomo", "ga": "Google Analytics"}.get(m_.get("outil"), "retirée")), slug)
+                publier(t)
+                return self.envoyer(200, {"ok": True, "mesure": m_})
         if quoi == "logo" and methode == "POST":
             limiter("logo:" + a["email"], 20, 3600)
             d = self.corps(LOGO_MAX * 4 // 3 + 4096)
@@ -2121,6 +2890,19 @@ class Handler(BaseHTTPRequestHandler):
         self.traiter("DELETE")
 
 
+JOURNAL_MOIS = 12  # journal des publications et signalements des agents : effacés au bout de 12 mois (accord de sous-traitance)
+
+
+def purger_journal(maintenant=None):
+    """Efface le journal des publications et les signalements des agents de plus de 12 mois (adresse e-mail de l'agent,
+    textes libres). Les contenus gardent leur auteur tant qu'ils existent. Renvoie le nombre de lignes effacées."""
+    m = maintenant or dt.datetime.now(PARIS)
+    y, mo = divmod(m.year * 12 + m.month - 1 - JOURNAL_MOIS, 12)
+    limite = m.replace(year=y, month=mo + 1, day=min(m.day, 28)).isoformat(timespec="seconds")
+    with LOCK, db() as c:
+        return c.execute("DELETE FROM journal WHERE ts < ?", (limite,)).rowcount + c.execute("DELETE FROM signalements WHERE ts < ?", (limite,)).rowcount
+
+
 def resume_lieux(heures=24):
     """Résumé du matin pour l'équipe (publier.sh --quotidien, envoyé par alerte.sh) : corrections de lieux qui ne
     s'appliquent plus (fiche d'origine disparue des données) et changements de lieux faits par les mairies depuis la veille."""
@@ -2145,7 +2927,8 @@ def resume_lieux(heures=24):
     if faits:
         sortie.append(f"Lieux changés par les mairies depuis {heures} h :")
         champs = {"nom": "nom", "cat": "catégorie", "lat": "position", "horaires": "horaires", "tel": "téléphone", "web": "site",
-                  "description": "description", "photo": "photo"}
+                  "description": "description", "photo": "photo", "capacite": "capacité", "tarifs": "tarifs",
+                  "reglement": "règlement", "reservation": "réservation"}
         for r in faits:
             slug_, _, reste = r["details"].partition(" ")
             if r["action"] in ("lieu ajouté", "lieu modifié", "lieu supprimé"):
@@ -2166,12 +2949,14 @@ def main():
             print(r)
         return
     init_db()
+    purger_journal()
     publier_tout()
-    # chaque nuit, les messages arrivés à échéance disparaissent des fichiers publiés
+    # chaque nuit, les messages arrivés à échéance disparaissent des fichiers publiés ; le journal de plus de 12 mois aussi
     def nettoyage():
         while True:
             time.sleep(3600)
             try:
+                purger_journal()
                 publier_tout()
                 suivre_notes()
             except Exception as e:

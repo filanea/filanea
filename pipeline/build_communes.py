@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Liste des communes que l'on peut choisir à l'ouverture de l'application (data/communes.json).
 
-Une commune y figure si son centre est à moins de 3 km d'un arrêt de bus, de car ou de transport à la demande d'un
+Une commune y figure si sa mairie ou son centre est à moins de 3 km d'un arrêt de bus, de car ou de transport à la demande d'un
 territoire publié (registre tenants.json, territoires de pipeline/tenants/ seulement). Les gares seules ne comptent pas,
 et la commune doit être dans le cadre du territoire (bbox) : trains et cars régionaux vont bien au-delà.
+Sa position est celle de la mairie (point de départ de l'application quand la position n'est pas partagée).
 Une commune proche de deux territoires est rattachée à celui qui a le plus d'arrêts autour de son centre.
 Source : API Géo (geo.api.gouv.fr, Licence Ouverte). Si elle est injoignable sans cache, l'ancienne liste est gardée.
 
@@ -42,7 +43,7 @@ def main():
             print(f"communes de {t['id']} indisponibles ({e}) : ancienne liste gardée", file=sys.stderr)
             return
         # les cars régionaux vont loin (Lyon, Annecy) : seules comptent les communes du cadre du territoire
-        communes = [c for c in communes if lat0 <= c["lat"] <= lat1 and lon0 <= c["lon"] <= lon1]
+        communes = [c for c in communes if any(lat0 <= la <= lat1 and lon0 <= lo <= lon1 for lo, la in c["points"])]
         for c in communes:
             if c["code"] not in choix or c["arrets"] > choix[c["code"]]["arrets"]:
                 choix[c["code"]] = dict(c, territoire=t["id"])

@@ -16,6 +16,8 @@ interface WData {
   name: string; generated_at: string; window_start: string; window_days: number; valid_until?: string | null; operator_url?: string | null; territory?: string | null
   /** mention de la source de chaque flux affiché (encarts construits depuis décembre 2026) */
   sources?: string[]
+  /** fin des horaires publiés, par type de réseau (encarts construits depuis le 18/12/2026) */
+  fins?: Record<string, string>
   routes: WRoute[]; services: string[]; stops: WStop[]
   /** lieux de la commune (OpenStreetMap) : [nom, catégorie, type, lat, lon] */
   lieux?: [string, string, string, number, number][]
@@ -116,6 +118,19 @@ const linkHtml = (href: string, label: string, cls = 'w-link') =>
 /** Lien vers l'application (ou la page publique de la commune) : rien quand il est masqué (&liens=non). */
 const appli = (href: string, label: string, cls = 'w-link') => (sansLiens ? '' : linkHtml(href, label, cls))
 
+/** Arrêt sans départ parce que les horaires publiés par le réseau s'arrêtent avant demain : la phrase à afficher, sinon
+ *  null (un dimanche sans bus garde « aucun départ »). */
+function nonPublies(data: WData, stop: WStop, date: string): string | null {
+  if (!data.fins) return null
+  const fins = [...new Set(stop.deps.map(d => data.routes[d[2]].kind))].map(k => data.fins![k])
+  if (!fins.length || fins.some(f => !f)) return null
+  const fin = fins.sort().at(-1)!
+  const demain = new Date(date + 'T12:00:00Z'); demain.setUTCDate(demain.getUTCDate() + 1)
+  if (fin >= demain.toISOString().slice(0, 10)) return null
+  const jour = new Date(fin + 'T12:00:00Z').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'UTC' })
+  return `Horaires publiés par le réseau jusqu’au ${jour} ; les suivants ne sont pas encore en ligne.`
+}
+
 /** Bandeau compact (page d'accueil, colonne) : une ligne par arrêt, prochain départ de chaque direction. */
 function renderCompact(data: WData, now: { date: string; sec: number }) {
   const rows = data.stops.map(stop => {
@@ -125,7 +140,7 @@ function renderCompact(data: WData, now: { date: string; sec: number }) {
       const r = data.routes[g.route]
       return `<span class="w-chip">${pill(r)}<span class="sr">vers </span><span class="w-dir">${esc(g.head.replace(/^Genève, gare Cornavin$/, 'Genève Cornavin'))}</span> ${when(g.next[0].wait, g.next[0].at)}</span>`
     })
-    return `<li class="w-crow"><span class="w-cstop">${esc(shortName(data, stop))}</span>${items.length ? items.join('') : '<span class="w-muted">pas de départ avant demain</span>'}</li>`
+    return `<li class="w-crow"><span class="w-cstop">${esc(shortName(data, stop))}</span>${items.length ? items.join('') : `<span class="w-muted">${nonPublies(data, stop, now.date) ? 'horaires pas encore publiés' : 'pas de départ avant demain'}</span>`}</li>`
   }).join('')
   root.innerHTML = `
     <div class="w-ctop"><h1>Prochains bus à ${esc(data.name)}</h1>${appli(lien, 'Itinéraire', 'w-link w-small')}</div>
@@ -148,7 +163,7 @@ function renderVenir(data: WData, now: { date: string; sec: number }) {
     : new URL(`./?reseau=${reseau}&src=encart-venir&commune=${commune}&vers=${lat.toFixed(5)},${lon.toFixed(5)},${encodeURIComponent(nom)}`, location.href).toString()
   const blocks = near.map(({ s, m }) => `<section class="w-stop" aria-label="Arrêt ${esc(s.name)}">
       <h2>${esc(shortName(data, s))} <span class="w-walk">· ${walk(m)} min à pied</span></h2>
-      <ul>${rowsHtml(data, groupsOf(data, s, now), 4) || '<li class="w-muted">Aucun départ dans les prochaines 24 h.</li>'}</ul>
+      <ul>${rowsHtml(data, groupsOf(data, s, now), 4) || `<li class="w-muted">${nonPublies(data, s, now.date) ?? 'Aucun départ dans les prochaines 24 h.'}</li>`}</ul>
     </section>`).join('')
   root.innerHTML = `
     <header class="w-top"><h1>Venir en bus · ${esc(nom)}</h1><p class="w-muted">${esc(type)}</p></header>
@@ -162,10 +177,13 @@ function renderVenir(data: WData, now: { date: string; sec: number }) {
 function render(data: WData) {
   const now = parisNow()
   // données expirées (flux GTFS échu ou fenêtre précalculée dépassée) : on ne fait pas croire qu'il n'y a pas de bus
-  if ((data.valid_until && now.date > data.valid_until) || dayIndex(data.window_start, now.date) >= data.window_days) {
+  // tous les réseaux de l'encart échus (fin connue pour chacun) : message général ; sinon, arrêt par arrêt
+  const fins = data.fins ? data.routes.map(r => data.fins![r.kind]) : []
+  const finTout = !data.fins ? data.valid_until : fins.length && fins.every(Boolean) ? fins.sort().at(-1) : null
+  if ((finTout && now.date > finTout) || dayIndex(data.window_start, now.date) >= data.window_days) {
     root.innerHTML = `
       <header class="w-top"><h1>Prochains départs à ${esc(data.name)}</h1></header>
-      <p class="w-muted">Les horaires sont en cours de mise à jour.${data.operator_url ? ' En attendant, consultez le site du transporteur.' : ''}</p>
+      <p class="w-muted">${finTout && now.date > finTout ? `Les horaires publiés par le réseau s’arrêtaient le ${new Date(finTout + 'T12:00:00Z').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'UTC' })} ; les suivants ne sont pas encore en ligne.` : 'Les horaires sont en cours de mise à jour.'}${data.operator_url ? ' En attendant, consultez le site du transporteur.' : ''}</p>
       ${data.operator_url && /^https:\/\//.test(data.operator_url) ? `<footer class="w-foot"><a class="w-link" href="${esc(data.operator_url)}" target="_blank" rel="noopener">Site du transporteur<span class="sr"> (nouvel onglet)</span> ↗</a></footer>` : ''}`
     root.removeAttribute('aria-busy')
     return
@@ -195,7 +213,7 @@ function render(data: WData) {
     const short = stop.name.replace(new RegExp(`^${data.name},\\s*`, 'i'), '')
     return `<section class="w-stop" aria-label="Arrêt ${esc(stop.name)}">
       <h2>${esc(short)}</h2>
-      ${rows ? `<ul>${rows}</ul>` : '<p class="w-muted">Aucun départ dans les prochaines 24 h.</p>'}
+      ${rows ? `<ul>${rows}</ul>` : `<p class="w-muted">${nonPublies(data, stop, now.date) ?? 'Aucun départ dans les prochaines 24 h.'}</p>`}
     </section>`
   }).join('')
   root.innerHTML = `
@@ -234,8 +252,8 @@ function bannerHtml(data: WData) {
   const active = messages.filter(m => m.debut <= today && m.fin >= today && (m.commune === commune || m.communes?.includes(commune) || m.arrets.some(a => names.has(a))))
     .sort((a, b) => (RANG[a.gravite] ?? 2) - (RANG[b.gravite] ?? 2))
   if (!active.length) return ''
-  return `<div class="w-msgs" role="status">${active.map(m => `<div class="w-msg${m.gravite === 'alerte' ? ' danger' : m.gravite === 'perturbation' ? ' warn' : ''}">
-    <strong>${m.gravite === 'alerte' ? 'Alerte · ' : ''}${esc(m.titre)}</strong>${format !== 'compact' && m.texte ? `<span>${esc(m.texte)}</span>` : ''}${m.lien && format !== 'compact' ? ` <a class="w-link" href="${esc(m.lien)}" target="_blank" rel="noopener">En savoir plus ↗</a>` : ''}</div>`).join('')}</div>`
+  return `<section class="w-msgs" aria-label="Messages de la mairie">${active.map(m => `<div class="w-msg${m.gravite === 'alerte' ? ' danger' : m.gravite === 'perturbation' ? ' warn' : ''}">
+    <strong>${m.gravite === 'alerte' ? 'Alerte · ' : ''}${esc(m.titre)}</strong>${format !== 'compact' && m.texte ? `<span>${esc(m.texte)}</span>` : ''}${m.lien && format !== 'compact' ? ` <a class="w-link" href="${esc(m.lien)}" target="_blank" rel="noopener">En savoir plus ↗</a>` : ''}</div>`).join('')}</section>`
 }
 
 function draw(data: WData) {
@@ -247,7 +265,11 @@ function draw(data: WData) {
 // ------------------------------------------------------------------ agenda de la commune (événements de l'espace mairie)
 
 interface WEvt { id: string; commune: string; commune_nom?: string; aussi?: { commune: string }[]; titre: string; texte: string; cat_label: string; debut: string; fin: string
-  heure_debut: string; heure_fin: string; lieu: string; adresse: string; lat: number; lon: number; prix: string; lien: string }
+  heure_debut: string; heure_fin: string; lieu: string; adresse: string; lat: number; lon: number; prix: string; lien: string
+  /** événements repris des agendas publics (data/<territoire>/agenda.json) : auteur, licence, commune où il a lieu, origine */
+  source?: string; licence?: string; ville?: string; origine?: string; position?: string
+  /** « Aux alentours » : distance au centre de la commune de l'encart */
+  km?: number }
 const MOIS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.']
 const heureFr = (h: string) => h.replace(/^0(?=\d)/, '').replace(':', ' h ').replace(/ h 00$/, ' h')
 const jourFr = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })
@@ -258,16 +280,45 @@ function quandEvt(e: WEvt, today: string) {
 
 async function renderAgenda(grille: boolean) {
   const max = Math.min(20, Math.max(1, Number(params.get('n')) || 6))
-  const [evts, w] = await Promise.all([contenu('evenements.json'), fetch(`./data/${reseau}/widget-${commune}.json`, { cache: 'no-cache' }).then(r => (r.ok ? r.json() : null)).catch(() => null)])
+  const json = (u: string) => fetch(u, { cache: 'no-cache' }).then(r => (r.ok ? r.json() : null)).catch(() => null)
+  const [evts, w, agenda, imports] = await Promise.all([contenu('evenements.json'), json(`./data/${reseau}/widget-${commune}.json`), json(`./data/${reseau}/agenda.json`), contenu('imports.json')])
   const today = parisNow().date
-  const liste: WEvt[] = (Array.isArray(evts?.evenements) ? evts.evenements : []).filter((e: WEvt) => (e.commune === commune || e.aussi?.some(a => a.commune === commune)) && e.fin >= today)
-  const nom = liste[0]?.commune_nom || w?.name || commune
+  const tousMairie: WEvt[] = (Array.isArray(evts?.evenements) ? evts.evenements : []).filter((e: WEvt) => e.fin >= today)
+  const mairie = tousMairie.filter(e => e.commune === commune || e.aussi?.some(a => a.commune === commune))
+  // événements repris des agendas publics (office de tourisme, site de la mairie) qui ont lieu dans la commune, ou que le site de la
+  // mairie relaie ; ni ceux que la mairie a masqués, ni ceux qu'elle a déjà publiés (même jour, et même lieu ou même titre)
+  const cle = (s?: string) => norm(s || '')
+  const mots = (s: string) => new Set(cle(s).split(' ').filter(m => m.length >= 5))
+  const ici = cle(w?.name)
+  const masques = new Set((Array.isArray(imports?.masques) ? imports.masques : []).map((m: { type: string; id: string }) => `${m.type}:${m.id}`))
+  type Pt = { lat: number; lon: number }
+  const metres = (a: Pt, b: Pt) => Math.hypot((a.lat - b.lat) * 111000, (a.lon - b.lon) * 111000 * Math.cos(a.lat * Math.PI / 180))
+  const doublon = (t: WEvt, parmi: WEvt[]) => parmi.some(m => m.id === t.id || (m.debut === t.debut && ((t.position !== 'commune' && metres(m, t) < 300) || [...mots(t.titre)].some(x => mots(m.titre).has(x)))))
+  const reprisTous: WEvt[] = (Array.isArray(agenda?.evenements) ? agenda.evenements : []).filter((e: WEvt) => e.fin >= today && !masques.has(`evenement:${e.id}`))
+  const repris = !ici ? [] : reprisTous.filter(e => (cle(e.ville || e.commune_nom) === ici || (e.origine === 'site' && cle(e.commune_nom) === ici)) && !doublon(e, mairie))
+  const parDate = (a: WEvt, b: WEvt) => a.debut.localeCompare(b.debut) || (a.heure_debut || '99').localeCompare(b.heure_debut || '99') || (a.km ?? 0) - (b.km ?? 0)
+  let liste = [...mairie, ...repris].sort(parDate)
+  // rien de prévu dans la commune : les prochains événements des communes voisines (15 km au plus), plutôt qu'un encart vide
+  let alentours = false
+  if (!liste.length && ici) {
+    const communes = await json('./data/communes.json')
+    const c = (Array.isArray(communes?.communes) ? communes.communes : []).find((x: unknown[]) => x[3] === reseau && cle(String(x[1])) === ici)
+    const centre: Pt | undefined = c ? { lat: Number(c[4]), lon: Number(c[5]) } : w?.stops?.[0]
+    if (centre) {
+      liste = [...tousMairie, ...reprisTous.filter(e => !doublon(e, tousMairie))].filter(e => Number.isFinite(e.lat) && Number.isFinite(e.lon))
+        .map(e => ({ ...e, km: metres(centre, e) / 1000 })).filter(e => e.km <= 15).sort(parDate)
+      alentours = liste.length > 0
+    }
+  }
+  const nom = mairie[0]?.commune_nom || w?.name || commune
   document.title = `Agenda · ${nom}`
   const items = liste.slice(0, max).map(e => {
     const d = new Date((e.debut < today ? today : e.debut) + 'T12:00:00')
     const aller = lienFourni ? lien : new URL(`./?reseau=${reseau}&src=encart-agenda&commune=${commune}&evenement=${encodeURIComponent(e.id)}`, location.href).toString()
     const desc = e.texte ? esc(e.texte.length > 160 ? e.texte.slice(0, 157).trimEnd() + '…' : e.texte) : ''
     const liens = `${appli(aller, `Comment y aller<span class="sr"> : ${esc(e.titre)}</span>`, 'w-link w-small')}${e.lien ? ` ${linkHtml(e.lien, `En savoir plus<span class="sr"> sur ${esc(e.titre)}</span>`, 'w-link w-small')}` : ''}`
+    const ou = `${esc(e.lieu)}${e.km !== undefined ? `, ${esc(e.ville || e.commune_nom || '')} (${e.km < 1 ? 'moins de 1 km' : `${Math.round(e.km)} km`})` : ''}`
+    const source = e.source ? `<p class="w-muted w-source">Source : ${esc(e.source)}${e.licence ? `, ${esc(e.licence)}` : ''}</p>` : ''
     if (grille) {
       // carte « billet » : talon daté (décoratif, la date complète est dans le texte), puis le détail
       const f = new Date(e.fin + 'T12:00:00')
@@ -281,8 +332,9 @@ async function renderAgenda(grille: boolean) {
         ${e.cat_label ? `<p class="w-cat">${esc(e.cat_label)}</p>` : ''}
         <h2>${esc(e.titre)}</h2>
         <p class="w-quand">${esc(quandEvt(e, today))}</p>
-        <p class="w-ou">${esc(e.lieu)}${e.prix ? ` · <span class="w-prix">${esc(e.prix)}</span>` : ''}</p>
+        <p class="w-ou">${ou}${e.prix ? ` · <span class="w-prix">${esc(e.prix)}</span>` : ''}</p>
         ${desc ? `<p class="w-evt-desc">${desc}</p>` : ''}
+        ${source}
         <p class="w-evt-liens">${liens}</p>
       </div>
     </li>`
@@ -291,8 +343,9 @@ async function renderAgenda(grille: boolean) {
       <span class="w-evt-date" aria-hidden="true"><b>${d.getDate()}</b>${MOIS[d.getMonth()]}</span>
       <div class="w-evt-txt">
         <h2>${esc(e.titre)}</h2>
-        <p class="w-muted">${esc(quandEvt(e, today))} · ${esc(e.lieu)}${e.prix ? ` · ${esc(e.prix)}` : ''}</p>
+        <p class="w-muted">${esc(quandEvt(e, today))} · ${ou}${e.prix ? ` · ${esc(e.prix)}` : ''}</p>
         ${desc ? `<p class="w-evt-desc">${desc}</p>` : ''}
+        ${source}
         <p class="w-evt-liens">${liens}</p>
       </div>
     </li>`
@@ -300,10 +353,11 @@ async function renderAgenda(grille: boolean) {
   const ics = new URL(`./contenus/${reseau}/agenda-${commune}.ics`, location.href).toString()
   root.innerHTML = `
     <header class="w-top"><h1>Agenda · ${esc(nom)}</h1>${liste.length > max ? `<p class="w-muted">${max} sur ${liste.length}</p>` : ''}</header>
+    ${alentours ? `<p class="w-alentours">Rien de prévu à ${esc(nom)} pour le moment. <strong>Aux alentours :</strong></p>` : ''}
     ${items ? `<ul class="${grille ? 'w-grille' : 'w-evts'}">${items}</ul>` : '<p class="w-muted w-vide">Aucun événement à venir pour le moment.</p>'}
     <footer class="w-foot">
       ${appli(lien, 'Voir sur la carte', 'w-link')}
-      <p class="w-muted w-credit">Événements publiés par la mairie · <a href="${esc(ics)}" rel="noopener">s’abonner (calendrier iCal)</a> · <a href="./a-propos.html" target="_blank" rel="noopener">${BRAND.name}, service indépendant</a>.</p>
+      <p class="w-muted w-credit">${alentours ? 'Événements publiés par les mairies et repris des agendas publics' : repris.length ? 'Événements publiés par la mairie et repris des agendas publics' : 'Événements publiés par la mairie'} · <a href="${esc(ics)}" rel="noopener">${alentours || repris.length ? 's’abonner aux événements de la mairie' : 's’abonner'} (calendrier iCal)</a> · <a href="./a-propos.html" target="_blank" rel="noopener">${BRAND.name}, service indépendant</a>.</p>
     </footer>`
   root.removeAttribute('aria-busy')
 }

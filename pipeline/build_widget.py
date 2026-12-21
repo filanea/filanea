@@ -72,6 +72,11 @@ def main():
         # fin de validité des flux utilisés par l'encart : au-delà, l'encart annonce une mise à jour
         # au lieu d'afficher « aucun départ »
         "valid_until": min((f["end"] for f in net["feeds"] if f.get("end") and f["kind"] in {r["kind"] for r in routes}), default=None),
+        # fin des horaires publiés par type de réseau : un arrêt dont tous les réseaux sont échus dit « pas encore publiés »
+        "fins": {k: max(f["end"] for f in net["feeds"] if f["kind"] == k and f.get("end"))
+                 for k in {r["kind"] for r in routes}
+                 if all(f.get("end") for f in net["feeds"] if f["kind"] == k)  # une fin inconnue : rien d'annoncé
+                 and any(f["kind"] == k for f in net["feeds"])},
         "operator_url": (net["tenant"].get("links") or {}).get("operator"),
         # sources des horaires affichés : une mention par flux utilisé (l'horaire suisse demande d'être cité)
         "sources": list(dict.fromkeys(f.get("credit") or f"{net['tenant'].get('territory') or f['name']} ({f['licence']})"

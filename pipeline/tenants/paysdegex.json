@@ -59,7 +59,15 @@
       "url": "https://www.data.gouv.fr/api/1/datasets/r/231acea2-40cf-4c06-b2eb-646274e0b853",
       "page": "https://transport.data.gouv.fr/datasets/agregat-oura",
       "licence": "ODbL",
-      "filter": { "exclude_agency_contains": ["transports publics genevois"], "serving_radius_km": 12 }
+      "filter": { "exclude_agency_contains": ["transports publics genevois", "cars région express"], "serving_radius_km": 12 }
+    },
+    {
+      "id": "region-express", "credit": "Région Auvergne-Rhône-Alpes, cars Région Express (ODbL)", "kind": "region", "name": "Cars Région Express",
+      "url": "https://www.data.gouv.fr/api/1/datasets/r/c379471b-c554-4838-9c00-39d7ced7b53a",
+      "page": "https://transport.data.gouv.fr/datasets/reseau-interurbain-cars-region-express",
+      "licence": "ODbL",
+      "filter": { "serving_radius_km": 12 },
+      "stop_names": { "FR:01143:ZE:107251:CARSxREGIONxEXPRESS": "Ancienne Gare" }
     },
     {
       "id": "train", "credit": "SNCF Open Data (ODbL)", "kind": "train", "name": "TER (SNCF) en correspondance",

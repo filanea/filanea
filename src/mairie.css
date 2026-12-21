@@ -64,6 +64,7 @@ h3 { font-size: var(--t-m); margin: var(--s-4) 0 var(--s-1); font-weight: 700; }
   background: color-mix(in srgb, var(--surface) 92%, transparent); backdrop-filter: saturate(1.4) blur(10px); -webkit-backdrop-filter: saturate(1.4) blur(10px); border-bottom: 1px solid var(--line); }
 .m-brand { display: inline-flex; align-items: center; gap: .6rem; font-weight: 800; font-size: 1.25rem; letter-spacing: -.045em; color: var(--brand); white-space: nowrap; }
 .m-mark { width: 1.75rem; height: 1.75rem; flex: none; background: url("/marque/icone-petite.svg") center / contain no-repeat; }
+.m-pilote { font-size: var(--t-xs); font-weight: 700; letter-spacing: 0; color: var(--text); padding: .15rem .55rem; border: 1.5px solid var(--line-strong); border-radius: 999px; }
 .m-brand em { font-style: normal; font-weight: 650; letter-spacing: 0; font-size: var(--t-xs); color: var(--muted); border-left: 1px solid var(--line); padding-left: .7rem; margin-left: .1rem; }
 .m-compte { display: flex; align-items: center; gap: var(--s-2); font-size: var(--t-s); color: var(--muted); flex-wrap: wrap; justify-content: flex-end; min-width: 0; }
 .m-avatar { width: 2.1rem; height: 2.1rem; border-radius: 50%; display: inline-grid; place-items: center; background: var(--nuit); color: #fff; font-weight: 700; font-size: var(--t-s); flex: none; }
@@ -75,6 +76,7 @@ h3 { font-size: var(--t-m); margin: var(--s-4) 0 var(--s-1); font-weight: 700; }
 /* ---------------------------------------------------------------- page : connexion centrée, espace en deux colonnes */
 .m-main { container: appli / inline-size; max-width: 62rem; margin: 0 auto; padding: var(--s-5) max(var(--s-4), env(safe-area-inset-left, 0px)) var(--s-2); }
 .m-foot { max-width: 62rem; margin: var(--s-6) auto var(--s-5); padding: 0 var(--s-4); font-size: var(--t-xs); color: var(--muted); }
+.m-foot a { display: inline-flex; align-items: center; min-height: 44px; }  /* cibles au doigt */
 
 .m-main:has(> .m-rail) { max-width: none; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; }
 .m-vue { container: vue / inline-size; min-width: 0; width: 100%; padding: var(--s-4) max(var(--s-4), env(safe-area-inset-right, 0px)) var(--s-2); }
@@ -167,6 +169,10 @@ input[type=file]::file-selector-button:hover { background: var(--surface-2); }
 .m-actions { display: flex; gap: var(--s-2); flex-wrap: wrap; margin-top: var(--s-3); align-items: center; }
 fieldset { border: 0; padding: 0; margin: var(--s-4) 0; min-width: 0; }
 .m-nouveau { display: grid; gap: var(--s-2); justify-items: start; }
+.m-salle { margin: var(--s-4) 0; display: grid; gap: var(--s-3); }
+/* détails de la salle : seulement si la case « Cette salle se loue » est cochée */
+.m-salle:not(:has(input[name=a_louer]:checked)) .m-salle-detail { display: none; }
+.m-salle-detail { display: grid; gap: var(--s-3); padding-inline-start: var(--s-3); border-inline-start: 3px solid var(--brand-soft); }
 legend { font-weight: 700; font-size: var(--t-s); margin-bottom: var(--s-2); padding: 0; }
 .m-radio { display: flex; gap: var(--s-2); flex-wrap: wrap; }
 .m-radio label { display: inline-flex; align-items: center; gap: .55rem; padding: .6rem .9rem; border: 1px solid var(--line-strong); border-radius: var(--radius-s); background: #fff; cursor: pointer; min-height: 2.875rem; }
@@ -176,6 +182,13 @@ legend { font-weight: 700; font-size: var(--t-s); margin-bottom: var(--s-2); pad
 .m-check { display: inline-flex; align-items: center; gap: .55rem; padding: .4rem .8rem; border: 1px solid var(--line-strong); border-radius: 999px; background: #fff; cursor: pointer; min-height: 2.5rem; font-size: var(--t-s); }
 .m-check:has(input:checked) { border-color: var(--brand); background: var(--brand-soft); box-shadow: inset 0 0 0 1px var(--brand); }
 .m-check input { margin: 0; width: 1.1rem; height: 1.1rem; accent-color: var(--brand); flex: none; }
+/* message : « Prévenir les abonnés » (case sur toute la ligne, cible ≥ 44 px) */
+.m-notif:empty { display: none; }
+.m-check-ligne { display: flex; align-items: flex-start; gap: .7rem; min-height: 2.75rem; padding: .6rem .8rem; border: 1px solid var(--line-strong); border-radius: .75rem; background: #fff; cursor: pointer; }
+.m-check-ligne:has(input:checked) { border-color: var(--brand); background: var(--brand-soft); }
+.m-check-ligne:has(input:disabled) { cursor: default; opacity: .75; }
+.m-check-ligne input { margin: .15rem 0 0; width: 1.2rem; height: 1.2rem; accent-color: var(--brand); flex: none; }
+.m-check-ligne span { display: grid; gap: .15rem; }
 /* case longue (confirmation des droits d'une photo) : bloc, pas pastille */
 fieldset .m-check:last-child { border-radius: var(--radius-s); align-items: flex-start; padding: .7rem .9rem; line-height: 1.45; }
 fieldset .m-check:last-child input { margin-top: .15rem; }
@@ -306,6 +319,11 @@ pre.m-code { background: var(--nuit); color: #e3e7fb; padding: var(--s-3); borde
 /* fiche d'un lieu : carte de placement, photo, alerte des corrections orphelines */
 .c-carte { height: clamp(15rem, 45cqi, 24rem); border-radius: 12px; overflow: hidden; border: 1px solid var(--line); margin: .4rem 0 .6rem; }
 .c-origine { width: 12px; height: 12px; border-radius: 50%; background: #9aa3b5; border: 2px solid #fff; box-shadow: 0 0 0 1px #9aa3b5; }
+.c-bout { width: 26px; height: 26px; border-radius: 50%; background: #c2410c; color: #fff; font-weight: 700; font-size: 13px; line-height: 22px; text-align: center; border: 2px solid #fff; box-shadow: 0 1px 3px rgb(0 0 0 / .35); }
+.m-troncon details { margin-top: 8px; }
+.m-troncon summary { cursor: pointer; padding-block: 11px; color: var(--brand); font-weight: 600; }
+.m-copie { display: flex; gap: 8px; flex-wrap: wrap; }
+.m-copie input { flex: 1 1 18em; min-width: 0; font-family: ui-monospace, monospace; font-size: .85rem; }
 .c-pos-actions { align-self: end; margin-bottom: var(--s-3); }
 .c-photo-vue { display: flex; align-items: flex-end; gap: var(--s-3); flex-wrap: wrap; }
 .c-photo-vue img { width: min(100%, 17rem); aspect-ratio: 3 / 2; border-radius: 12px; object-fit: cover; box-shadow: var(--shadow); }
@@ -376,6 +394,8 @@ pre.m-code { background: var(--nuit); color: #e3e7fb; padding: var(--s-3); borde
 @media (max-width: 35rem) {
   .m-compte .m-email { display: none; }
   .m-brand em { display: none; }
+  .m-pilote-long { display: none; }
+  .m-pilote-mot { display: inline-block; text-transform: capitalize; }
   .m-voir-txt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -407,11 +427,16 @@ pre.m-code { background: var(--nuit); color: #e3e7fb; padding: var(--s-3); borde
 /* écran étroit : la barre tient sur une ligne (le titre répète la rubrique choisie juste au-dessus) */
 @container vue (max-width: 36rem) {
   .m-barre-titre { display: none; }
-  .m-barre .m-actions { flex: 1; flex-wrap: nowrap; }
+  /* une ligne quand elle tient ; sinon les boutons passent à la ligne plutôt que de déborder (4 boutons à 320 px) */
+  .m-barre .m-actions { flex: 1; flex-wrap: wrap; }
   .m-barre .m-btn { flex: 1 1 auto; justify-content: center; min-width: 0; padding-inline: .6rem; gap: .3rem; }
   .m-barre .m-actions { gap: var(--s-1, .35rem); }
   .m-barre .m-lib-long:has(+ .m-lib-court) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .m-barre .m-lib-court { display: inline; }
+}
+/* très étroit : les « + » des boutons d'ajout sautent, le libellé suffit */
+@container vue (max-width: 24rem) {
+  .m-barre .m-btn:not(.m-lien-aide) .ic { display: none; }
 }
 .m-volet-liste > :first-child { margin-top: 0; }
 /* une liste ou un message « vide » ne touche ni son titre ni la section suivante */
@@ -480,3 +505,11 @@ body .m-panneau .m-statut { left: auto; right: var(--s-4); transform: translateY
 .m-etapes .m-btn { min-height: 44px; }
 /* lien « Aide » de la barre d'une rubrique : même hauteur que le bouton principal voisin */
 .m-lien-aide { min-height: 44px; }
+
+/* options de l'espace (équipe Filanea) : une case par option, avec ce qu'elle comprend */
+.m-options fieldset { border: 0; padding: 0; margin: var(--s-4) 0 0; display: grid; gap: var(--s-2); }
+.m-option { display: flex; align-items: flex-start; gap: .7rem; padding: .8rem 1rem; border: 1px solid var(--line-strong); border-radius: var(--radius-s); background: #fff; cursor: pointer; min-height: 44px; line-height: 1.45; }
+.m-option:has(input:checked) { border-color: var(--brand); background: var(--brand-soft); box-shadow: inset 0 0 0 1px var(--brand); }
+.m-option:has(input:focus-visible) { outline: 3px solid var(--brand); outline-offset: 2px; }
+.m-option input { margin: .2rem 0 0; width: 1.2rem; height: 1.2rem; accent-color: var(--brand); flex: none; }
+.m-option > span { display: grid; gap: .15rem; }

@@ -1,0 +1,10 @@
+[Unit]
+Description=Filanea : copie cohérente de la base de l'espace mairie avant la sauvegarde du VPS
+OnFailure=maillage-alerte@%n.service
+
+[Service]
+Type=oneshot
+# en root : /srv/backups appartient à root ; la sauvegarde restic de 4 h 00 l'emporte
+ExecStart=/usr/bin/python3 -I /srv/sites/maillage/depot/demonstrateur/deploy/vps/sauvegarde-espace.py
+TimeoutStartSec=120
+Nice=10

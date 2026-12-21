@@ -4,7 +4,7 @@
 
 # Filanea
 
-La carte d'une commune, reliée à tous ses transports.
+La carte d'une commune, tenue par sa mairie, et comment y aller.
 
 <img src=".github/images/apercu.png" alt="Quatre écrans de Filanea sur téléphone : prochains départs autour de soi sur la carte, fiche d'une ligne avec ses horaires, recherche d'itinéraire porte à porte, encart des prochains départs pour le site d'une mairie" width="100%">
 
@@ -18,7 +18,8 @@ Les horaires viennent des données ouvertes publiées par les réseaux (GTFS). F
 applications : pour les billets, les réservations et le temps réel officiel, il renvoie vers eux.
 
 C'est une page web pensée pour le téléphone, que la commune peut aussi afficher sur son site. Pas d'application à
-installer, pas de compte, pas de cookie ni de traceur.
+installer, pas de compte, pas de cookie ni de traceur (sauf si une mairie choisit Google Analytics pour sa
+carte : il n'est alors chargé qu'avec l'accord de l'habitant).
 
 Le service tourne sur [carte.filanea.fr](https://carte.filanea.fr), sur invitation pendant la phase pilote (les encarts
 et l'espace mairie sont publics). Projet indépendant, sans lien avec les réseaux de transport dont il reprend les

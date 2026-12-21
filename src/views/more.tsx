@@ -1,12 +1,15 @@
 // Onglets Info trafic et Mes trajets (favoris, services, sources des données).
 import { BRAND } from '../brand'
 import { choisirHref } from '../tenant'
-import { Fares, Network, fmtEur, routeKey, useMessages } from '../net'
-import { useState } from 'preact/hooks'
+import { Fares, Network, fmtEur, joursRestants, routeKey, useMessages } from '../net'
+import { useEffect, useState } from 'preact/hooks'
 import { Empty, Header, Icon, MairieMessages, Pill } from '../ui'
 import { LOCATION_META, type LocationKind, type SavedLocation } from '../store'
 import { PlaceInput } from './trip'
 import type { Favorites } from '../store'
+import { COMMUNE } from '../tenant'
+import { redemander, useAudience } from '../audience'
+import { abonner, desabonner, etatNotif, lireConfig, suivreFavoris, type NotifConfig } from '../notif'
 
 const FIX_LABELS: Record<string, string> = {
   temps_de_parcours_negatif_corrige: 'temps de parcours négatifs corrigés',
@@ -24,10 +27,6 @@ const CHECK_LABELS: Record<string, string> = {
 const fmtDate = (s: string | null) => (s ? new Date(s + 'T12:00:00Z').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) : '—')
 
 export function AlertsView({ net }: { net: Network }) {
-  const expiring = net.feeds.filter(f => f.days_left != null && f.days_left < 60)
-  const L = net.tenant.links
-  const official = [L.website && { href: L.website, label: `Site officiel ${net.tenant.territory}` }, L.operator && { href: L.operator, label: "Site de l'exploitant" }]
-    .filter((x): x is { href: string; label: string } => !!x)
   const messages = useMessages()
   return (
     <div class="sheet-body">
@@ -38,20 +37,37 @@ export function AlertsView({ net }: { net: Network }) {
         : <Empty icon="alert" title="Perturbations : voir le réseau">
             Aucun message des mairies en ce moment. Les perturbations du réseau (déviations, grèves) ne sont pas encore reprises dans {BRAND.name} : avant un trajet inhabituel, vérifiez l'info trafic du réseau.
           </Empty>}
-      {official.map(o => <a key={o.href} class="row-btn" href={o.href} target="_blank" rel="noopener"><Icon name="external" size={18} /> {o.label}</a>)}
-      {L.phone && <a class="row-btn" href={`tel:${L.phone.replace(/\s/g, '')}`}><Icon name="phone" size={18} /> Agence mobilité · {L.phone}</a>}
-      {expiring.length > 0 && (
-        <section>
-          <h3 class="section-title">Alertes sur les données</h3>
-          {expiring.map(f => (
-            <div class="card static alert-card" key={f.id}>
-              <Icon name="data" />
-              <div><strong>{f.name}</strong><div class="small">Les horaires publiés par le réseau s'arrêtent le {fmtDate(f.end)}, dans {f.days_left} jours. Ils seront prolongés dès que le réseau publiera les suivants.</div></div>
-            </div>
-          ))}
-        </section>
-      )}
+      <LiensReseau net={net} />
+      <AlertesDonnees net={net} />
     </div>
+  )
+}
+
+/** Site du réseau, de l'exploitant et agence mobilité : là où le réseau publie ses perturbations. */
+export function LiensReseau({ net }: { net: Network }) {
+  const L = net.tenant.links
+  const official = [L.website && { href: L.website, label: `Site officiel ${net.tenant.territory}` }, L.operator && { href: L.operator, label: "Site de l'exploitant" }]
+    .filter((x): x is { href: string; label: string } => !!x)
+  return <>
+    {official.map(o => <a key={o.href} class="row-btn" href={o.href} target="_blank" rel="noopener"><Icon name="external" size={18} /> {o.label}</a>)}
+    {L.phone && <a class="row-btn" href={`tel:${L.phone.replace(/\s/g, '')}`}><Icon name="phone" size={18} /> Agence mobilité · {L.phone}</a>}
+  </>
+}
+
+/** Horaires publiés par le réseau qui arrivent à leur terme (moins de 60 jours). */
+export function AlertesDonnees({ net }: { net: Network }) {
+  const expiring = net.feeds.map(f => ({ ...f, days_left: joursRestants(f) })).filter(f => f.days_left != null && f.days_left < 60)
+  if (!expiring.length) return null
+  return (
+    <section>
+      <h3 class="section-title">Alertes sur les données</h3>
+      {expiring.map(f => (
+        <div class="card static alert-card" key={f.id}>
+          <Icon name="data" />
+          <div><strong>{f.name}</strong><div class="small">Les horaires publiés par le réseau {f.days_left! < 0 ? 's’arrêtaient' : 's’arrêtent'} le {fmtDate(f.end)}{f.days_left! > 1 ? `, dans ${f.days_left} jours` : f.days_left === 1 ? ', demain' : f.days_left === 0 ? ', aujourd’hui' : ''}. Ils seront prolongés dès que le réseau publiera les suivants.</div></div>
+        </div>
+      ))}
+    </section>
   )
 }
 
@@ -81,6 +97,7 @@ export function MeView({ net, fav, near, onPlace, onRoute, onSources, onFares, h
   saveLocation: (l: SavedLocation) => void; removeLocation: (id: string) => void
 }) {
   const [editing, setEditing] = useState<{ kind: LocationKind; id?: string } | null>(null)
+  const audience = useAudience()
   const slots: LocationKind[] = ['home', 'work', 'school']
   const others = fav.locations.filter(l => l.kind === 'other')
   const row = (kind: LocationKind, l?: SavedLocation) => {
@@ -121,6 +138,7 @@ export function MeView({ net, fav, near, onPlace, onRoute, onSources, onFares, h
         {places.map(p => <button key={p.i} class="row-btn" onClick={() => onPlace(p.i)}><Icon name="bus" size={18} /> {p.name}</button>)}
         {routes.length > 0 && <div class="pills-wrap">{routes.map(r => <button key={r.i} class="pill-btn" onClick={() => onRoute(r.i)}><Pill route={r} /></button>)}</div>}
       </section>
+      <Notifications lignes={routes.map(r => r.short)} arrets={places.map(p => p.name)} />
       <section>
         <h3 class="section-title">Services {net.tenant.name}</h3>
         {hasFares && <button class="row-btn" onClick={onFares}><Icon name="ticket" size={18} /> Tarifs et abonnements</button>}
@@ -139,6 +157,7 @@ export function MeView({ net, fav, near, onPlace, onRoute, onSources, onFares, h
       <section>
         <h3 class="section-title">À propos</h3>
         <a class="row-btn" href={BRAND.about}><Icon name="data" size={18} /> Mentions légales, confidentialité, accessibilité</a>
+        {audience.gaId && <button class="row-btn" onClick={redemander}><Icon name="data" size={18} /> Cookies et mesure d’audience <span class="muted small">({audience.choix === 'oui' ? 'acceptés' : audience.choix === 'non' ? 'refusés' : 'à choisir'})</span></button>}
         <a class="row-btn" href={`mailto:${BRAND.contact}?subject=${encodeURIComponent(`${BRAND.name} · ${net.tenant.name}`)}`}><Icon name="external" size={18} /> Contacter l'éditeur de {BRAND.name}</a>
       </section>
       <p class="notice">{BRAND.disclaimer(net.tenant.territory)}</p>
@@ -192,7 +211,7 @@ export function SourcesView({ net, onBack }: { net: Network; onBack: () => void 
         <p class="small"><strong>Horaires des trains</strong> en correspondance (TER, TGV, OUIGO, Intercités ; cars TER exclus) :{' '}
           <a href={net.trainsSource.page} target="_blank" rel="noopener">{net.trainsSource.name}</a> ({net.trainsSource.licence}).</p>
       )}
-      {net.feeds.map(f => (
+      {net.feeds.map(f => ({ ...f, days_left: joursRestants(f) })).map(f => (
         <div class="card static feed" key={f.id}>
           <div class="card-head"><strong>{f.name}</strong><span class={`badge${f.days_left != null && f.days_left < 60 ? ' warn' : ''}`}>{f.days_left != null ? (f.days_left < 0 ? 'expiré' : `${f.days_left} j restants`) : '—'}</span></div>
           <div class="small">Valide du {fmtDate(f.start)} au {fmtDate(f.end)} · {f.licence}</div>
@@ -207,7 +226,7 @@ export function SourcesView({ net, onBack }: { net: Network; onBack: () => void 
         <strong>Non disponibles en open data</strong>
         <ul class="small">{(net.tenant.data_gaps ?? []).map(g => <li key={g}>{g}</li>)}</ul>
       </div>
-      <p class="small muted">Fond de carte et lieux utiles (mairies, écoles, santé, équipements) © contributeurs OpenStreetMap, ODbL (OpenFreeMap pour le fond) ; services publics, établissements scolaires et de santé, déchèteries et offices de tourisme complétés par Service-Public.fr, l'annuaire de l'éducation, FINESS, l'annuaire des déchèteries de l'ADEME et DATAtourisme (Licence Ouverte). Adresses : Base Adresse Nationale. {net.tenant.credits}</p>
+      <p class="small muted">Fond de carte et lieux utiles (mairies, écoles, santé, équipements) © contributeurs OpenStreetMap, ODbL (OpenFreeMap pour le fond) ; services publics, établissements scolaires et de santé, déchèteries et offices de tourisme complétés par Service-Public.fr, l'annuaire de l'éducation, FINESS, l'annuaire des déchèteries de l'ADEME et DATAtourisme, accessibilité des lieux reprise d'acceslibre (Licence Ouverte). Adresses : Base Adresse Nationale. {net.tenant.credits}</p>
     </div>
   )
 }
@@ -235,5 +254,47 @@ export function FaresView({ net, fares, onBack }: { net: Network; fares: Fares; 
       {net.tenant.links.tickets && <a class="btn primary block" href={net.tenant.links.tickets} target="_blank" rel="noopener">Acheter en ligne <Icon name="external" size={14} /></a>}
       <p class="small muted">Source : <a href={fares.source_url} target="_blank" rel="noopener">{fares.source}</a>. {fares.note}</p>
     </div>
+  )
+}
+
+/** Notifications de la mairie : alertes de la commune et perturbations sur les favoris (src/notif.ts). */
+function Notifications({ lignes, arrets }: { lignes: string[]; arrets: string[] }) {
+  const etat = etatNotif()
+  const [cfg, setCfg] = useState<NotifConfig | null>(null)
+  const [alertes, setAlertes] = useState(!!COMMUNE)
+  const [perturbations, setPerturbations] = useState(true)
+  const [occupe, setOccupe] = useState(false)
+  const [statut, setStatut] = useState('')
+  useEffect(() => { lireConfig().then(c => { setCfg(c); if (c) { setAlertes(c.alertes); setPerturbations(c.perturbations) } }).catch(() => {}) }, [])
+  const cle = `${lignes.join('|')}#${arrets.join('|')}`
+  useEffect(() => { if (cfg) suivreFavoris(lignes, arrets).then(() => lireConfig()).then(setCfg).catch(() => {}) }, [cle])
+  const agir = async (f: () => Promise<NotifConfig | null | void>, ok: string) => {
+    setOccupe(true); setStatut('')
+    try { setCfg((await f()) || null); setStatut(ok) } catch (e) { const m = (e as Error).message; setStatut(m.charAt(0).toUpperCase() + m.slice(1) + '.') }
+    setOccupe(false)
+  }
+  const rien = !(alertes && COMMUNE) && !(perturbations && (lignes.length || arrets.length))
+  return (
+    <section aria-labelledby="notif-title">
+      <h3 class="section-title" id="notif-title"><Icon name="alert" size={16} /> Notifications</h3>
+      {etat === 'ecran-accueil' && <p class="muted">Sur iPhone, ajoutez d'abord la carte à l'écran d'accueil (bouton Partager, puis « Sur l'écran d'accueil »), puis ouvrez-la depuis son icône.</p>}
+      {etat === 'indisponible' && <p class="muted">Ce navigateur ne permet pas les notifications.</p>}
+      {etat === 'bloquees' && <p class="muted">Les notifications sont bloquées pour ce site dans les réglages du navigateur.</p>}
+      {etat === 'possible' && <>
+        <p class="small muted">Recevez une notification quand la mairie publie un message important. Aucun compte : le serveur garde seulement l'adresse technique donnée par votre navigateur, votre commune et vos favoris, jusqu'à ce que vous arrêtiez.</p>
+        <div class="notif-choix">
+          <label class="check-row"><input type="checkbox" checked={alertes && !!COMMUNE} disabled={!COMMUNE || occupe} onChange={e => setAlertes(e.currentTarget.checked)} />
+            <span>Alertes de ma commune<small>{COMMUNE ? 'Coupure, vigilance, consigne de sécurité, perturbation générale' : 'Choisissez d’abord votre commune'}</small></span></label>
+          <label class="check-row"><input type="checkbox" checked={perturbations} disabled={occupe} onChange={e => setPerturbations(e.currentTarget.checked)} />
+            <span>Perturbations sur mes favoris<small>{lignes.length || arrets.length ? `${lignes.length} ligne${lignes.length > 1 ? 's' : ''}, ${arrets.length} arrêt${arrets.length > 1 ? 's' : ''} suivis` : 'Ajoutez d’abord une ligne ou un arrêt en favori'}</small></span></label>
+        </div>
+        <div class="notif-actions">
+          <button class="btn primary" disabled={occupe || rien} onClick={() => agir(() => abonner({ alertes: alertes && !!COMMUNE, perturbations, lignes, arrets }), cfg ? 'Choix enregistrés.' : 'C’est fait : les notifications sont activées.')}>
+            {cfg ? 'Enregistrer mes choix' : 'Me prévenir'}</button>
+          {cfg && <button class="btn" disabled={occupe} onClick={() => agir(desabonner, 'Notifications arrêtées : votre abonnement est effacé.')}>Arrêter</button>}
+        </div>
+      </>}
+      <p class="small" role="status">{statut}</p>
+    </section>
   )
 }

@@ -4,17 +4,17 @@
   "name": "CoqueliGO",
   "territory": "Annonay Rhône Agglo",
   "tagline": "Annonay, Davézieux, Boulieu, Roiffieux… et la vallée du Rhône",
-  "lines": 69,
-  "stops": 753,
-  "updated": "2026-11-18"
+  "lines": 63,
+  "stops": 752,
+  "updated": "2026-12-18"
  },
  {
   "id": "paysdegex",
   "name": "Pays de Gex",
   "territory": "Pays de Gex Agglo",
   "tagline": "Ornex, Ferney-Voltaire, Gex, Saint-Genis-Pouilly… et Genève",
-  "lines": 71,
-  "stops": 423,
-  "updated": "2026-12-01"
+  "lines": 55,
+  "stops": 413,
+  "updated": "2026-12-18"
  }
 ]

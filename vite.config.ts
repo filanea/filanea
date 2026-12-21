@@ -12,7 +12,7 @@ import marque from './brand.json'
  */
 const manifeste = () => JSON.stringify({
   id: './', name: marque.nom, short_name: marque.nom, lang: 'fr', dir: 'ltr',
-  description: 'La carte de votre commune, reliée à tous ses transports.',
+  description: 'La carte de votre commune : lieux, agenda, balades, messages de la mairie, et comment y aller.',
   display: 'standalone', background_color: '#f3f4fa', theme_color: '#3348d6',
   icons: [
     { src: 'marque/icone-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },

@@ -56,6 +56,13 @@ if [[ $CONFIG == 1 ]]; then
   [[ "${ENCART_SITES:-}" =~ ^[a-zA-Z0-9.:/\ -]*$ ]] || { echo "ENCART_SITES : caractère non autorisé" >&2; exit 1; }
   printf 'add_header Content-Security-Policy "frame-ancestors %s" always;\n' "'self' ${ENCART_SITES:-}" \
     | "${SSH[@]}" "sudo tee $DIR/private/encart-sites.conf >/dev/null && sudo chmod 644 $DIR/private/encart-sites.conf"
+  # lien secret de l'équipe : ACCES_CLE (deploy/config.sh, privé ; vide = pas de lien), envoyée par l'entrée standard
+  [[ "${ACCES_CLE:-}" =~ ^[A-Za-z0-9_-]*$ ]] || { echo "ACCES_CLE : lettres, chiffres, - et _ seulement" >&2; exit 1; }
+  [[ -z "${ACCES_CLE:-}" || ${#ACCES_CLE} -ge 32 ]] || { echo "ACCES_CLE : 32 caractères au moins" >&2; exit 1; }
+  { if [[ -n "${ACCES_CLE:-}" ]]; then
+      printf 'map $cookie_filanea_equipe $acces_equipe { default 0; "%s" 1; }\nmap $arg_cle $cle_equipe { default 0; "%s" 1; }\n' "$ACCES_CLE" "$ACCES_CLE"
+    else printf 'map $cookie_filanea_equipe $acces_equipe { default 0; }\nmap $arg_cle $cle_equipe { default 0; }\n'; fi; } \
+    | "${SSH[@]}" "sudo tee $DIR/private/acces-equipe.conf >/dev/null && sudo chown root:101 $DIR/private/acces-equipe.conf && sudo chmod 640 $DIR/private/acces-equipe.conf"
   # compose.domain.yml renvoie les anciennes adresses vers carte.filanea.fr : sans DNS, le site deviendrait injoignable
   if [[ "$(dig +short carte.filanea.fr A | tail -1)" != "$VPS_IP" ]]; then
     echo "carte.filanea.fr ne pointe pas encore sur le VPS ($VPS_IP) : rien n'est relancé" >&2; exit 1

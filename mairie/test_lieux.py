@@ -120,6 +120,45 @@ class LieuAjoute(unittest.TestCase):
         S.droits_photo(doc2, d, doc, "c@d", "2026-12-08", "Ornex")
         self.assertEqual(doc2["photo_droits"]["email"], "a@b")
 
+    def test_salle_a_louer(self):
+        # salle louée par la commune : capacité, tarifs, règlement et réservation (liens https), tous facultatifs
+        e = next(x for x in S.communes().values() if x["territoire"] == "paysdegex")
+        ctx = S.contexte(e["slug"])
+        d = {"nom": "Salle des fêtes", "cat": "loisirs", "lat": ctx["osm"][0]["lat"], "lon": ctx["osm"][0]["lon"]}
+        doc = S.valider_lieu(d, ctx, PHOTOS)
+        self.assertEqual((doc["capacite"], doc["tarifs"], doc["reglement"], doc["reservation"]), (0, "", "", ""))
+        doc = S.valider_lieu(dict(d, capacite="120", tarifs="Habitants : 150 € le week-end", reglement="https://exemple.fr/reglement.pdf",
+                                  reservation="https://exemple.fr/reserver"), ctx, PHOTOS)
+        self.assertEqual((doc["capacite"], doc["reservation"]), (120, "https://exemple.fr/reserver"))
+        for mauvais, morceau in (({"capacite": "beaucoup"}, "nombre"), ({"capacite": "0"}, "entre"), ({"reservation": "exemple.fr"}, "https")):
+            with self.assertRaises(S.Refus) as r:
+                S.valider_lieu(dict(d, **mauvais), ctx, PHOTOS)
+            self.assertIn(morceau, str(r.exception))
+        # fiche OpenStreetMap corrigée : seuls les champs de salle remplis sont gardés
+        corr = S.valider_correction(dict(ORIGINE, nom=ORIGINE["nom"], capacite=80, tarifs="Gratuit pour les associations"), ORIGINE, PHOTOS)
+        self.assertEqual(corr, {"a_louer": True, "capacite": 80, "tarifs": "Gratuit pour les associations"})
+
+    def test_salle_case_et_equipements(self):
+        # la case seule suffit pour la liste des salles ; équipements d'une liste fermée, rangés dans son ordre
+        e = next(x for x in S.communes().values() if x["territoire"] == "paysdegex")
+        ctx = S.contexte(e["slug"])
+        d = {"nom": "Salle polyvalente", "cat": "loisirs", "lat": ctx["osm"][0]["lat"], "lon": ctx["osm"][0]["lon"]}
+        self.assertFalse(S.valider_lieu(d, ctx, PHOTOS)["a_louer"])
+        doc = S.valider_lieu(dict(d, a_louer=True), ctx, PHOTOS)
+        self.assertEqual((doc["a_louer"], doc["capacite"], doc["equipements"]), (True, 0, []))
+        doc = S.valider_lieu(dict(d, a_louer=True, equipements=["sono", "fauteuil", "cuisine"]), ctx, PHOTOS)
+        self.assertEqual(doc["equipements"], ["fauteuil", "cuisine", "sono"])
+        with self.assertRaises(S.Refus):
+            S.valider_lieu(dict(d, a_louer=True, equipements=["piscine"]), ctx, PHOTOS)
+        with self.assertRaises(S.Refus):
+            S.valider_lieu(dict(d, a_louer=True, equipements="sono"), ctx, PHOTOS)
+        # case décochée : ce qui reste dans les champs (cachés) n'est pas gardé
+        doc = S.valider_lieu(dict(d, a_louer=False, capacite="120", equipements=["sono"], tarifs="150 €"), ctx, PHOTOS)
+        self.assertEqual((doc["a_louer"], doc["capacite"], doc["tarifs"], doc["equipements"]), (False, 0, "", []))
+        # correction d'une fiche OpenStreetMap : la case et les équipements font partie des champs corrigés
+        corr = S.valider_correction(dict(ORIGINE, a_louer=True, equipements=["parking"]), ORIGINE, PHOTOS)
+        self.assertEqual(corr, {"a_louer": True, "equipements": ["parking"]})
+
     def test_couches_pratiques(self):
         # défibrillateur, toilettes, parking… : la mairie ajoute et corrige ces éléments comme les autres lieux
         e = next(x for x in S.communes().values() if x["territoire"] == "paysdegex")
@@ -207,7 +246,8 @@ class Identite(unittest.TestCase):
         S.publier("paysdegex")
         with open(os.path.join(os.environ["CONTENUS_DIR"], "paysdegex", "identites.json"), encoding="utf-8") as fh:
             pub = json.load(fh)["communes"]
-        self.assertEqual(pub, [{"commune": e["slug"], "commune_nom": e["nom"], "couleur": "#1a7f3c", "logo": "eeeeeeeeeeeeeeee.png"}])  # carte et message vides : non publiés
+        insee = {"insee": S.insee_des_communes()[e["slug"]]} if S.insee_des_communes().get(e["slug"]) else {}
+        self.assertEqual(pub, [{"commune": e["slug"], "commune_nom": e["nom"], **insee, "couleur": "#1a7f3c", "logo": "eeeeeeeeeeeeeeee.png"}])  # carte et message vides : non publiés
         with S.db() as c:
             c.execute("UPDATE identites SET data=? WHERE commune=?", (json.dumps(dict(doc, accueil={"texte": "Bienvenue"})), e["slug"]))
         S.publier("paysdegex")

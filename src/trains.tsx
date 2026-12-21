@@ -1,7 +1,7 @@
 // Tableau des trains en correspondance (horaires SNCF, temps réel quand le flux en parle).
 import { useMemo, useState } from 'preact/hooks'
 import { Network, TRAIN_MODE, TrainPass, fmtHM, stationLabel, trainPasses } from './net'
-import { type RealtimeState, trainStatus, useTrainRealtime } from './realtime'
+import { type RealtimeState, type TrainAlert, trainStatus, useTrainAlerts, useTrainRealtime } from './realtime'
 import { Icon, When } from './ui'
 
 type Now = { date: string; sec: number }
@@ -24,6 +24,7 @@ export function TrainRowView({ t, now, kind, uic }: { t: TrainPass; now: Now; ki
   const rt = useTrainRealtime()
   const st = trainStatus(rt, t.number, t.date, [uic], kind)
   const off = st?.kind === 'canceled' || st?.kind === 'skipped'
+  const msgs = useTrainAlerts(t.number, t.date, kind === 'dep' ? t.dep : t.arr)
   return (
     <li class={`train-row-item${off ? ' off' : ''}`}>
       <TrainBadge mode={t.mode} />
@@ -35,11 +36,24 @@ export function TrainRowView({ t, now, kind, uic }: { t: TrainPass; now: Now; ki
         {off ? <s class="when">{fmtHM(t.abs)}</s> : <When abs={t.abs + (st?.delay ?? 0)} now={now} theoretical={!st} />}
         {st && <RtLabel st={st} abs={t.abs} />}
       </span>
+      {msgs.length > 0 && <TrainAlerts msgs={msgs} />}
     </li>
   )
 }
 
-function RtLabel({ st, abs }: { st: NonNullable<ReturnType<typeof trainStatus>>; abs: number }) {
+/** Messages SNCF d'un train (suppression, travaux, affluence…) : résumé repliable, texte complet à l'ouverture. */
+export function TrainAlerts({ msgs }: { msgs: TrainAlert[] }) {
+  const resume = (msgs[0].titre || msgs[0].texte.split('\n')[0])
+  return (
+    <details class="train-alert">
+      <summary><Icon name="alert" size={16} /><span>{resume}{msgs.length > 1 && <small> (+{msgs.length - 1})</small>}</span></summary>
+      {msgs.map((m, i) => <div key={i}>{m.titre && i > 0 && <strong>{m.titre}</strong>}{m.texte && <p>{m.texte}</p>}</div>)}
+      <p class="small muted">Information SNCF</p>
+    </details>
+  )
+}
+
+export function RtLabel({ st, abs }: { st: NonNullable<ReturnType<typeof trainStatus>>; abs: number }) {
   if (st.kind === 'canceled') return <small class="rt rt-bad">Supprimé</small>
   if (st.kind === 'skipped') return <small class="rt rt-bad">Ne s'arrête pas</small>
   if (st.kind === 'late') return <small class="rt rt-late">+{Math.round(st.delay / 60)} min <s>{fmtHM(abs)}</s></small>

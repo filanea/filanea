@@ -28,6 +28,10 @@
     th, td { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid var(--line); }
     th { font-weight: 600; }
     .wrap { overflow-x: auto; }
+    #choix-mesure { padding: 12px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+    #choix-mesure button { min-height: 44px; padding: 8px 18px; border: 2px solid var(--accent); border-radius: 999px; background: transparent;
+      color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; }
+    #choix-mesure button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
   </style>
 </head>
 <body>
@@ -58,7 +62,7 @@
 
   <h2 id="donnees">Données et responsabilité</h2>
   <p>Les horaires sont les <strong>horaires théoriques</strong> publiés par les réseaux. Ils ne tiennent pas compte des retards, travaux ou déviations, sauf quand le réseau publie ces informations en temps réel (trains SNCF). <strong>En cas de doute, l'information officielle du réseau fait foi.</strong> Les données sont mises à jour automatiquement chaque jour où un réseau publie une nouvelle version, et au moins chaque semaine ; un contrôle bloque la publication de données incomplètes.</p>
-  <p>Le détail des sources de chaque territoire (flux, dates de validité, corrections appliquées) figure sur la carte, rubrique <em>Transports › Mes trajets › Sources et qualité des données</em>.</p>
+  <p>Le détail des sources de chaque territoire (flux, dates de validité, corrections appliquées) figure sur la carte, rubrique <em>Bus › Mes trajets › Sources et qualité des données</em>.</p>
   <div class="wrap" tabindex="0" role="region" aria-label="Tableau des données et de leurs sources"><table>
     <thead><tr><th>Données</th><th>Source</th><th>Licence</th></tr></thead>
     <tbody>
@@ -72,13 +76,46 @@
   <p>Une erreur d'horaire ou d'arrêt ? Le lien <em>Signaler un problème</em> des fiches ligne et arrêt prépare un message avec le contexte. Le message est adressé au réseau concerné quand il publie une adresse de contact, avec copie à l'éditeur de {{NOM}} ; sinon à l'éditeur, qui le transmet.</p>
 
   <h2 id="confidentialite">Confidentialité</h2>
-  <p><strong>{{NOM}} ne demande aucun compte aux voyageurs, ne leur dépose aucun cookie et n'utilise aucun outil de publicité ou de suivi.</strong></p>
+  <p><strong>{{NOM}} ne demande aucun compte aux voyageurs, ne leur dépose aucun cookie et n'utilise aucun outil de publicité ou de suivi.</strong> Seule exception, si votre mairie l'a choisi : sa propre mesure d'audience Google Analytics, et seulement si vous l'acceptez (ci-dessous).</p>
   <h3>Ce qui reste sur votre appareil</h3>
-  <p>Vos favoris (arrêts, lignes) et vos lieux (domicile, travail, école…) sont enregistrés dans votre navigateur uniquement. Ils ne sont jamais envoyés à nos serveurs. Les effacer : supprimer les données du site dans les réglages du navigateur.</p>
+  <p>Vos favoris (arrêts, lignes) et vos lieux (domicile, travail, école…) sont enregistrés dans votre navigateur uniquement. Ils ne sont jamais envoyés à nos serveurs, sauf les lignes et arrêts suivis si vous demandez les notifications (ci-dessous). Les effacer : supprimer les données du site dans les réglages du navigateur.</p>
+  <h3>Notifications, si vous les demandez</h3>
+  <p>Dans « Mes trajets », vous pouvez demander à être prévenu des alertes de votre commune et des perturbations sur vos lignes et arrêts favoris. Le serveur enregistre alors seulement l'adresse technique fournie par votre navigateur pour vous joindre, votre commune, et les lignes et arrêts suivis : ni nom, ni e-mail, ni adresse IP. La notification transmise par le service de votre navigateur (Google, Apple, Mozilla ou Microsoft) est vide ; votre appareil va ensuite lire lui-même le message public de la mairie. Le bouton « Arrêter » efface aussitôt l'abonnement ; une adresse que le service déclare périmée est effacée à son tour.</p>
   <h3>Votre position</h3>
   <p>Si vous l'autorisez, votre position sert à afficher les arrêts autour de vous. Le calcul se fait dans votre navigateur ; la position n'est ni envoyée à nos serveurs ni conservée. Sans autorisation, la carte part du pôle principal du territoire.</p>
   <h3>Mesure d'audience, sans adresse IP</h3>
   <p>Pour savoir si le service est utile, le serveur compte les affichages de la carte et des encarts intégrés aux sites des communes. Chaque affichage est noté avec : la date et l'heure, la page (application ou encart), le territoire, la commune et le format de l'encart, le nom du site qui l'intègre, le type d'appareil (téléphone, tablette, ordinateur) et, tant que la carte est en accès réservé, le nom du compte d'essai utilisé. <strong>Aucune adresse IP, aucun identifiant, aucun cookie</strong> : on compte des affichages, pas des personnes. Ces lignes sont ensuite transmises par le serveur à notre outil de statistiques (Matomo, logiciel libre installé sur notre serveur, en France), sans le nom du compte ; rien de plus n'est chargé dans votre navigateur. Le journal technique des erreurs du serveur peut contenir des adresses IP ; il est effacé automatiquement au bout de quelques jours.</p>
+  <p>Pour aider votre mairie à savoir ce qui sert et ce qui manque, l'application envoie aussi, par lots, ce qui a été ouvert sur la carte : fiche d'un lieu, d'un événement ou d'une balade, « Comment y aller », et les recherches restées sans résultat (réduites à des mots : chiffres et adresses e-mail retirés avant l'envoi). Le serveur n'en garde qu'un <strong>compteur par mois</strong>, par commune et par élément : ni heure, ni appareil, ni identifiant, rien n'est enregistré sur votre téléphone. Un même élément n'est compté qu'une fois par visite ; une recherche n'est montrée à la mairie qu'une fois faite au moins trois fois dans le mois. Ces compteurs sont gardés 25 mois. Si votre navigateur demande de ne pas être suivi (Do Not Track, Global Privacy Control), rien n'est envoyé.</p>
+  <h3 id="mesure">Mesure d'audience de votre mairie</h3>
+  <p>Une mairie peut recevoir la fréquentation de sa carte et de ses encarts dans son propre outil de statistiques. Elle en est alors responsable, et sa politique de confidentialité le décrit.</p>
+  <ul>
+    <li><strong>Matomo</strong> : rien n'est chargé dans votre navigateur. Notre serveur transmet à l'outil de la mairie les pages vues décrites ci-dessus (ouverture de la carte, affichage d'un encart, fiche consultée, recherche sans résultat), sans cookie, sans identifiant ni adresse IP.</li>
+    <li><strong>Google Analytics</strong> : la carte vous demande d'abord votre accord. Si vous acceptez, Google Analytics est chargé : il dépose des cookies (<code>_ga</code>), mesure les écrans consultés et transmet ces données, avec votre adresse IP, à Google, qui peut les traiter hors de l'Union européenne. Si vous refusez, ou si votre navigateur demande de ne pas être suivi, rien n'est chargé. Les encarts ne le chargent jamais. Votre choix est gardé sur votre appareil, pour cette commune ; le bouton « Bêta » en haut de la carte, la rubrique « Mes trajets » ou le bouton ci-dessous permettent d'en changer, et un refus efface ces cookies.</li>
+  </ul>
+  <div id="choix-mesure" hidden>
+    <p id="choix-mesure-etat" role="status"></p>
+    <button type="button" id="choix-mesure-retirer">Retirer mon accord</button>
+  </div>
+  <script>
+    // Accord donné à Google Analytics sur cet appareil (choix gardé par l'application, une clé par commune) : le retirer
+    // ici aussi simplement qu'on l'a donné, et effacer les cookies déjà déposés.
+    (function () {
+      var cles = []
+      try { for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i); if (k && k.indexOf('filanea-mesure-ga:') === 0 && localStorage.getItem(k) === 'oui') cles.push(k) } } catch (e) { return }
+      if (!cles.length) return
+      var bloc = document.getElementById('choix-mesure'), etat = document.getElementById('choix-mesure-etat'), bouton = document.getElementById('choix-mesure-retirer')
+      etat.textContent = "Sur cet appareil, vous avez accepté la mesure d'audience Google Analytics de " + (cles.length > 1 ? cles.length + ' communes.' : 'votre commune.')
+      bloc.hidden = false
+      bouton.onclick = function () {
+        cles.forEach(function (k) { try { localStorage.setItem(k, 'non') } catch (e) {} })
+        document.cookie.split(';').map(function (x) { return x.split('=')[0].trim() }).filter(function (n) { return n === '_ga' || n.indexOf('_ga_') === 0 }).forEach(function (n) {
+          ['', location.hostname, '.' + location.hostname.split('.').slice(-2).join('.')].forEach(function (d) { document.cookie = n + '=; Max-Age=0; path=/' + (d ? '; domain=' + d : '') })
+        })
+        bouton.hidden = true
+        etat.textContent = "C'est fait : votre accord est retiré et les cookies de Google Analytics sont effacés. La carte ne le chargera plus."
+      }
+    })()
+  </script>
   <h3>Services tiers appelés par votre navigateur</h3>
   <p>Comme tout site, ces services reçoivent l'adresse IP de votre appareil au moment de la requête :</p>
   <div class="wrap" tabindex="0" role="region" aria-label="Tableau des services tiers appelés par votre navigateur"><table>
@@ -88,10 +125,11 @@
       <tr><td>Base Adresse Nationale (État)</td><td>recherche d'une adresse</td><td>le texte saisi et le point de départ de la recherche (votre position ou le centre du territoire), pour classer les résultats</td></tr>
       <tr><td>routing.openstreetmap.de</td><td>tracé à pied des trajets</td><td>les points de départ et d'arrivée des étapes à pied</td></tr>
       <tr><td>transport.data.gouv.fr</td><td>retards des trains SNCF</td><td>rien d'autre que la requête</td></tr>
+      <tr><td>Google Analytics, seulement si votre mairie l'a choisi et si vous l'acceptez</td><td>mesure d'audience de la mairie</td><td>les écrans consultés, un identifiant enregistré dans un cookie, des informations sur votre appareil</td></tr>
     </tbody>
   </table></div>
   <h3>Espace mairie</h3>
-  <p>Pour les agents des communes clientes : l'adresse e-mail professionnelle enregistrée par l'éditeur, la date de connexion et le journal des publications (qui a publié ou modifié quel message ou lieu, et quand). Ces informations servent uniquement à sécuriser l'accès et à retrouver l'auteur d'une publication ; elles sont supprimées à la fin du contrat. Le lien de connexion est envoyé par e-mail via la messagerie OVH de l'éditeur ; le cookie de session (30 jours) est strictement nécessaire à la connexion.</p>
+  <p>Pour les agents des communes clientes : l'adresse e-mail professionnelle enregistrée par l'éditeur ou par un agent de la même mairie, la date de connexion et le journal des publications (qui a publié ou modifié quel message ou lieu, et quand). Ces informations servent uniquement à sécuriser l'accès et à retrouver l'auteur d'une publication. Le journal et les signalements des agents sont effacés automatiquement au bout de 12 mois ; le reste à la fin du contrat. Les sauvegardes chiffrées du serveur les gardent au plus 12 mois de plus. Le lien de connexion est envoyé par e-mail via la messagerie OVH de l'éditeur ; le cookie de session (30 jours) est strictement nécessaire à la connexion.</p>
   <h3>Vos droits</h3>
   <p>{{NOM}} ne constitue aucun fichier de personnes. Pour toute question sur vos données : <a href="mailto:{{CONTACT}}">{{CONTACT}}</a>. Vous pouvez aussi adresser une réclamation à la <a href="https://www.cnil.fr/fr/plaintes" rel="noopener">CNIL</a>.</p>
 
@@ -100,13 +138,14 @@
   <h3>État de conformité</h3>
   <p><strong>{{NOM}} est non conforme</strong> au <abbr title="Référentiel général d'amélioration de l'accessibilité">RGAA</abbr> 4.1 : aucun audit complet selon la méthode du référentiel n'a encore été réalisé.</p>
   <p>Une auto-évaluation a été menée le 19 novembre 2026 sur 17 écrans (accueil, carte, fiches de ligne et d'arrêt, itinéraire, info trafic, mes trajets, les trois formats d'encart, cette page, l'espace mairie). Les défauts relevés ont été corrigés : contraste de l'anneau de focus et des bordures, lien d'évitement, zones et titres de page, commandes utilisables au clavier. Les tests automatiques ne signalent plus d'erreur sur ces écrans.</p>
+  <p>La nouvelle interface (décembre 2026) a été contrôlée le 16 décembre 2026 sur 24 écrans : accueil, rubriques Près d'ici, Bus, Lieux, Agenda, Balades et Trafic, fiches de ligne, d'arrêt, de lieu, d'événement et de balade, recherche, itinéraire, encarts, cette page et les dix rubriques de l'espace mairie. Corrigés : le focus va au titre de la fiche qui s'ouvre et revient au titre de la rubrique au retour, il reste dans le champ après le choix d'une destination au clavier, titres manquants ou mal ordonnés, contraste d'un sous-titre, taille de quelques liens au doigt.</p>
   <h3>Contenus non accessibles ou non encore vérifiés</h3>
   <ul>
     <li>La carte interactive n'est pas exploitable avec un lecteur d'écran. Toutes ses informations sont disponibles autrement : arrêts proches, fiches des lignes et des arrêts, recherche et itinéraires.</li>
     <li>Les parcours avec un lecteur d'écran (VoiceOver, NVDA) n'ont pas encore été testés.</li>
   </ul>
   <h3>Établissement de cette déclaration</h3>
-  <p>Déclaration établie le 19 novembre 2026. Technologies utilisées : HTML, CSS, JavaScript, SVG, WAI-ARIA. Vérifications : tests automatiques axe-core 4.10 dans Chrome, navigation au clavier, affichage à 320 px de large et avec un espacement de texte augmenté, calcul des contrastes.</p>
+  <p>Déclaration établie le 19 novembre 2026, mise à jour le 16 décembre 2026. Technologies utilisées : HTML, CSS, JavaScript, SVG, WAI-ARIA. Vérifications : tests automatiques axe-core 4.10 dans Chrome, navigation au clavier, affichage à 320 px de large et avec un espacement de texte augmenté, calcul des contrastes.</p>
   <h3>Retour d'information et contact</h3>
   <p>Si vous ne parvenez pas à accéder à une information ou à un service, écrivez à <a href="mailto:{{CONTACT}}?subject=Accessibilit%C3%A9%20Filanea">{{CONTACT}}</a> : nous vous répondrons et vous fournirons l'information sous une autre forme. </p>
   <h3>Voies de recours</h3>
@@ -119,10 +158,10 @@
 
   <h2 id="contact">Contact</h2>
   <ul>
-    <li><strong>Une question sur un horaire, un tarif, une réservation</strong> : le réseau concerné (coordonnées sur la carte, rubrique <em>Transports › Mes trajets › Services</em>).</li>
+    <li><strong>Une question sur un horaire, un tarif, une réservation</strong> : le réseau concerné (coordonnées sur la carte, rubrique <em>Bus › Mes trajets › Services</em>).</li>
     <li><strong>Un problème avec la carte ou un encart</strong>, une commune intéressée : <a href="mailto:{{CONTACT}}?subject={{NOM}}">{{CONTACT}}</a>.</li>
   </ul>
-  <p class="muted">Page mise à jour le 19 novembre 2026.</p>
+  <p class="muted">Page mise à jour le 16 décembre 2026.</p>
 </main>
 </body>
 </html>

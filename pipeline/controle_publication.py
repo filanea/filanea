@@ -24,6 +24,10 @@ from zoneinfo import ZoneInfo
 MAX_BAISSE = 0.2
 # les horaires doivent couvrir au moins ces jours à partir d'aujourd'hui
 JOURS_MIN = 7
+# service comparé jour par jour et par type (bus, car, train…) sur ces jours à partir d'aujourd'hui
+JOURS_COMPARES = 7
+# en dessous, un type de transport est trop rare ce jour-là pour juger d'une baisse
+MIN_COURSES_JOUR = 20
 FICHIERS = ["network.json", "lines.geojson", "lines-display.geojson", "oneway.geojson", "pois.json"]
 
 
@@ -36,8 +40,31 @@ def lignes_hors_train(net):
     return {(r[0], r[1]) for r in net["routes"] if len(r) > 4 and r[4] != "train"}
 
 
-def chiffres(net):
-    return {"lignes": len(net["routes"]), "arrêts": len(net["stops"]), "courses": len(net["trips"])}
+def actives(net, debut):
+    """Courses qui roulent au moins un jour à partir de « debut » : celles d'un service déjà terminé
+    (changement d'horaires passé) ne comptent pas dans la comparaison avec la version en ligne."""
+    w0 = dt.date.fromisoformat(net["window_start"])
+    j = max(0, (debut - w0).days)
+    services = [("1" in s[j:]) for s in net["services"]]
+    return [t for t in net["trips"] if services[t[1]]]
+
+
+def chiffres(net, debut):
+    trips = actives(net, debut)
+    return {"lignes": len({t[0] for t in trips}), "arrêts": len(net["stops"]), "courses": len(trips)}
+
+
+def service_du_jour(net, jour):
+    """Nombre de courses par type de transport (urbain, région, train…) qui roulent ce jour-là."""
+    j = (jour - dt.date.fromisoformat(net["window_start"])).days
+    compte = {}
+    if not 0 <= j < net["window_days"]:
+        return compte
+    for t in net["trips"]:
+        if net["services"][t[1]][j] == "1":
+            kind = net["routes"][t[0]][4] if len(net["routes"][t[0]]) > 4 else "?"
+            compte[kind] = compte.get(kind, 0) + 1
+    return compte
 
 
 def main():
@@ -45,9 +72,10 @@ def main():
     ap.add_argument("nouveau")
     ap.add_argument("en_ligne", nargs="?")
     ap.add_argument("--changements")
+    ap.add_argument("--jour", help="date du contrôle (AAAA-MM-JJ), pour les essais ; par défaut aujourd'hui")
     args = ap.parse_args()
 
-    today = dt.datetime.now(ZoneInfo("Europe/Paris")).date()
+    today = dt.date.fromisoformat(args.jour) if args.jour else dt.datetime.now(ZoneInfo("Europe/Paris")).date()
     refus, changements = [], []
     notable = False
     try:
@@ -77,22 +105,36 @@ def main():
             refus.append(f"{name} : horaires seulement jusqu'au {end:%d/%m/%Y} (moins de {JOURS_MIN} jours)")
         if not docs["lines-display.geojson"].get("features"):
             refus.append(f"{name} : aucun tracé de ligne")
-        new = chiffres(net)
+        new = chiffres(net, today)
         print(f"{name} : {new['lignes']} lignes, {new['arrêts']} arrêts, {new['courses']} courses, horaires du {start:%d/%m} au {end:%d/%m/%Y}")
 
         old_path = os.path.join(args.en_ligne, tid, "network.json") if args.en_ligne else None
         if old_path and os.path.exists(old_path):
             old_net = lire(old_path)
-            old = chiffres(old_net)
+            old = chiffres(old_net, today)
             for k in new:
                 if old[k] and new[k] < old[k] * (1 - MAX_BAISSE):
                     refus.append(f"{name} : {k} en forte baisse ({old[k]} → {new[k]})")
                 elif new[k] != old[k]:
                     changements.append(f"{name} : {k} {old[k]} → {new[k]}")
+            # jour par jour : un flux source à trou (un jour sans trains…) ne doit pas effacer le service en ligne
+            for i in range(JOURS_COMPARES):
+                jour = today + dt.timedelta(days=i)
+                avant_j, apres_j = service_du_jour(old_net, jour), service_du_jour(net, jour)
+                for kind, n in sorted(avant_j.items()):
+                    if n >= MIN_COURSES_JOUR and apres_j.get(kind, 0) < n * (1 - MAX_BAISSE):
+                        refus.append(f"{name} : {kind}, {jour:%d/%m} en forte baisse ({n} → {apres_j.get(kind, 0)} courses)")
             avant, apres = lignes_hors_train(old_net), lignes_hors_train(net)
             for nom, ens in (("ligne ajoutée", apres - avant), ("ligne supprimée", avant - apres)):
                 for court, long_ in sorted(ens):
                     changements.append(f"{name} : {nom} {court} ({long_})")
+                    notable = True
+            # flux à trou comblé par sa version précédente : publié, mais signalé par e-mail
+            for f in net.get("feeds", []):
+                if f.get("trous"):
+                    jours = ", ".join(dt.date.fromisoformat(j).strftime("%d/%m") for j in f["trous"])
+                    changements.append(f"{name} : le flux « {f.get('name', f['id'])} » est vide ou presque le(s) {jours} ; "
+                                       "ces jours-là sont repris de sa version précédente")
                     notable = True
             old_feeds = {f["id"]: f for f in old_net.get("feeds", [])}
             for f in net.get("feeds", []):

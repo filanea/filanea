@@ -45,7 +45,11 @@ export interface Stop { i: number; name: string; lat: number; lon: number; place
 export interface Place { i: number; name: string; lat: number; lon: number; feeds: Kind[]; stops: number[]; routes: number[]; /** gares à distance de marche : [gare, mètres] */ stations: [number, number][] }
 /** Gare ferroviaire en correspondance avec au moins un arrêt du réseau. */
 export interface Station { i: number; name: string; lat: number; lon: number; uic: string; segment: string; /** pôles reliés : [pôle, mètres] */ links: [number, number][] }
-export interface Trip { i: number; route: number; service: number; headsign: string; dir: number; stops: number[]; arr: number[]; dep: number[]; booking: boolean }
+export interface Trip {
+  i: number; route: number; service: number; headsign: string; dir: number; stops: number[]; arr: number[]; dep: number[]; booking: boolean
+  /** Code que le flux donnait comme direction (numéro de train SNCF, numéro de course), remplacé par le terminus */
+  code?: string
+}
 export interface FeedReport {
   id: string; name: string; kind: Kind; licence: string; page: string; url: string; last_modified: string | null
   start: string | null; end: string | null; days_left: number | null; fixes: Record<string, number>; checks: Record<string, number | null>
@@ -57,6 +61,8 @@ export interface Network {
   tenant: {
     tenant: string; name: string; territory: string; center: [number, number]; bbox: number[]; links: Record<string, string | undefined>
     default_place?: { name: string; lat: number; lon: number }; data_gaps?: string[]; credits?: string; fares_note?: string
+    /** vrai quand le territoire publie un fichier de tarifs (fares.json) */
+    fares?: boolean
   }
   booking: Record<string, Booking>
   windowStart: string
@@ -116,6 +122,7 @@ export function parseNetwork(raw: any): Network {
       continue
     }
     const code = /^[A-Za-z]{0,3}\d+[A-Za-z]{0,3}$/.test(t.headsign) // ex. « 59604 », « G09r »
+    if (code) t.code = t.headsign
     if (!t.headsign || code || /^tad\b/i.test(t.headsign)) t.headsign = places[stops[t.stops[t.stops.length - 1]].place].name
   }
   const tripsAt: [number, number][][] = stops.map(() => [])
@@ -145,6 +152,39 @@ export function parisNow(d = new Date()): { date: string; sec: number } {
     timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
   }).formatToParts(d).map(p => [p.type, p.value]))
   return { date: `${parts.year}-${parts.month}-${parts.day}`, sec: +parts.hour * 3600 + +parts.minute * 60 + +parts.second }
+}
+
+/** Jours restants avant la fin d'un flux, comptés aujourd'hui (le nombre calculé à la construction des données vieillit
+ * si elles ne sont pas reconstruites). */
+export function joursRestants(f: { end: string | null; days_left: number | null }): number | null {
+  if (!f.end) return f.days_left
+  return Math.round((Date.parse(f.end + 'T12:00:00Z') - Date.parse(parisNow().date + 'T12:00:00Z')) / 86400000)
+}
+
+/** Quand un arrêt n'a aucun départ dans les 48 h parce que les horaires publiés par le réseau s'arrêtent avant : la phrase
+ *  à afficher (« Les horaires publiés par le réseau s'arrêtent le 2 janvier… »), sinon null. Un arrêt sans bus ce jour-là
+ *  (dimanche, jour férié) garde le message habituel. */
+export function horairesNonPublies(net: Network, routes: number[], date: string): string | null {
+  const kinds = new Set<string>(routes.map(r => net.routes[r].kind).filter(k => k !== 'train'))
+  const fins = net.feeds.filter(f => kinds.has(f.kind)).map(f => f.end)
+  if (!fins.length || fins.some(e => !e)) return null
+  const fin = (fins as string[]).sort().at(-1)!
+  if (fin >= addDays(date, 2)) return null
+  const jour = new Date(fin + 'T12:00:00Z').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })
+  return `Les horaires publiés par le réseau ${fin < date ? 's’arrêtaient' : 's’arrêtent'} le ${jour}. Les suivants ne sont pas encore en ligne : ils s’afficheront dès leur publication.`
+}
+
+/** Itinéraire : sources de bus dont les horaires publiés s'arrêtent avant la fin de la recherche (48 h), pour dire
+ *  pourquoi des trajets manquent au lieu de laisser croire qu'il n'y a pas de bus ; null si tout est couvert. */
+export function sourcesFinies(net: Network, date: string): { texte: string; kinds: Set<Kind> } | null {
+  const fins = net.feeds.filter(f => f.kind !== 'train' && f.end && f.end < addDays(date, 2)).sort((a, b) => a.end!.localeCompare(b.end!))
+  if (!fins.length) return null
+  const jour = (e: string) => new Date(e + 'T12:00:00Z').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })
+  const liste = fins.map(f => `${f.name} jusqu’au ${jour(f.end!)}`).join(', ')
+  return {
+    texte: `Horaires publiés par le réseau : ${liste}. Les suivants ne sont pas encore en ligne : ces trajets ne peuvent pas être proposés au-delà.`,
+    kinds: new Set(fins.map(f => f.kind as Kind)),
+  }
 }
 
 export function addDays(date: string, n: number): string {
@@ -214,6 +254,32 @@ export function departures(net: Network, stopIds: number[], from: { date: string
   return out.slice(0, limit)
 }
 
+/** Une ligne et sa direction pour rentrer après un événement : premier et dernier départ prévus après l'heure donnée. */
+export interface Retour { route: number; headsign: string; premier: Departure; dernier: Departure; n: number; booking: boolean }
+
+/**
+ * « Rentrer après » : départs prévus (GTFS) depuis des arrêts entre `sec` (fin d'un événement, en secondes depuis
+ * minuit du jour `date`, au-delà de 24 h s'il finit après minuit) et 4 h du matin, par ligne et direction,
+ * sans les lignes scolaires (réservées aux élèves, écartées aussi par défaut du calcul d'itinéraire).
+ * Sans départ, `avant` donne le dernier départ de la journée parti avant la fin.
+ */
+export function retoursApres(net: Network, stopIds: number[], date: string, sec: number): { retours: Retour[]; avant?: Departure } {
+  const NUIT = 28 * 3600
+  const jour = departures(net, stopIds, { date, sec: 0 }, { limit: Infinity, horizonDays: 1 })
+    .filter(d => d.abs < NUIT && net.routes[d.trip.route].kind !== 'scolaire')
+  const groupes = new Map<string, Retour>()
+  for (const d of jour) {
+    if (d.abs < sec) continue
+    const k = `${d.trip.route}|${d.trip.headsign}`
+    const g = groupes.get(k)
+    if (!g) groupes.set(k, { route: d.trip.route, headsign: d.trip.headsign, premier: d, dernier: d, n: 1, booking: d.trip.booking })
+    else { g.dernier = d; g.n++ }
+  }
+  const retours = [...groupes.values()]
+  const avant = retours.length ? undefined : jour.filter(d => d.abs < sec).pop()
+  return { retours, avant }
+}
+
 /** Courses d'une ligne actives à une date, par sens, triées par heure de départ. */
 export function tripsOfRoute(net: Network, route: number, date: string): Trip[][] {
   const dirs: Trip[][] = [[], []]
@@ -272,6 +338,8 @@ export interface PoiCategory { id: string; label: string; color: string; pratiqu
 export interface Poi {
   i: number; name: string; cat: string; type: string; commune: string; lat: number; lon: number
   hours?: string; phone?: string; web?: string; access?: 'yes' | 'limited' | 'no'
+  /** d'où viennent les horaires : 'osm', un annuaire (clé de POI_SOURCES), 'mairie' ; absent : inconnu (données anciennes) */
+  hoursSrc?: string
   /** annuaire public qui a fourni ou complété la fiche ('sp' Service-Public.fr, 'edu' éducation, 'finess' santé, 'ademe' déchèteries, 'dt' offices de tourisme) */
   src?: string
   /** fiche complétée ou corrigée par la mairie (espace mairie) : nom de la commune, description, photo et son crédit */
@@ -283,6 +351,45 @@ export interface Poi {
   nouveau?: string
   /** couche pratique (catégorie marquée « pratique ») et ses renseignements OpenStreetMap (places, prises, emplacement…) */
   pratique?: boolean; details?: string[]
+  /** salle louée par la commune (espace mairie) : capacité, tarifs, liens vers le règlement et la réservation */
+  salle?: Salle
+  /** accessibilité déclarée sur acceslibre (pipeline/acceslibre.py) : identifiant de la fiche et constats (codes de CONSTATS_ACCES) */
+  acces?: { id: string; constats: string[] }
+}
+/** Constats d'accessibilité repris d'acceslibre : libellé, et « attention » pour ce qui gêne (marches, porte étroite…). */
+const CONSTATS_ACCES: Record<string, [string, boolean?]> = {
+  'plain-pied': ['Entrée de plain-pied'], ascenseur: ['Ascenseur ou élévateur à l’entrée'], rampe: ['Rampe à l’entrée'],
+  'rampe-amovible': ['Rampe amovible à l’entrée'], marches: ['Marches à l’entrée', true],
+  'chemin-marches': ['Marches sur le chemin jusqu’à l’entrée', true], 'accueil-marches': ['Marches entre l’entrée et l’accueil', true],
+  'porte-etroite': ['Porte de moins de 80 cm de large', true], appel: ['Sonnette ou bouton d’appel à l’entrée'],
+  stationnement: ['Place de stationnement réservée sur place'], 'stationnement-proche': ['Place de stationnement réservée à proximité'],
+  toilettes: ['Toilettes adaptées'], 'toilettes-non': ['Toilettes non adaptées', true],
+  boucle: ['Boucle magnétique pour les personnes malentendantes'], malentendants: ['Accueil adapté aux personnes sourdes ou malentendantes'],
+  'personnel-forme': ['Personnel formé à l’accueil des personnes handicapées'],
+}
+/** Constats en phrases, dans l'ordre de la fiche ; les codes inconnus (données plus récentes que l'application) sont ignorés. */
+export function constatsAcces(codes: string[]): { texte: string; attention: boolean }[] {
+  return codes.flatMap(c => {
+    const m = /^marches:(\d+)$/.exec(c)
+    if (m) return [{ texte: `${m[1]} marche${+m[1] > 1 ? 's' : ''} à l’entrée`, attention: true }]
+    const x = CONSTATS_ACCES[c]
+    return x ? [{ texte: x[0], attention: !!x[1] }] : []
+  })
+}
+export const FICHE_ACCESLIBRE = (id: string) => `https://acceslibre.beta.gouv.fr/uuid/${encodeURIComponent(id)}/`
+export interface Salle { capacite?: number; tarifs?: string; reglement?: string; reservation?: string; equipements?: string[] }
+/** Équipements d'une salle à louer : mêmes identifiants et libellés que le serveur (EQUIPEMENTS_SALLE). */
+export const EQUIPEMENTS_SALLE: Record<string, string> = {
+  fauteuil: 'Accessible en fauteuil roulant', cuisine: 'Cuisine équipée', sono: 'Sonorisation', videoprojecteur: 'Vidéoprojecteur',
+  tables: 'Tables et chaises', exterieur: 'Espace extérieur', parking: 'Parking',
+}
+type ChampsSalle = { a_louer?: boolean; capacite?: number; tarifs?: string; reglement?: string; reservation?: string; equipements?: string[] }
+/** Salle à louer d'une fiche de la mairie : case cochée, ou (saisie plus ancienne) au moins un champ rempli. */
+function salleDe(c: ChampsSalle): Salle | undefined {
+  const equipements = (c.equipements ?? []).filter(x => x in EQUIPEMENTS_SALLE)
+  const s: Salle = { capacite: c.capacite || undefined, tarifs: c.tarifs || undefined, reglement: c.reglement || undefined, reservation: c.reservation || undefined,
+    equipements: equipements.length ? equipements : undefined }
+  return c.a_louer || s.capacite || s.tarifs || s.reglement || s.reservation || s.equipements ? s : undefined
 }
 /** Lieu encore « nouveau » ce jour-là. */
 export const estNouveau = (p: Poi, today: string) => !!p.nouveau && p.nouveau >= today
@@ -312,15 +419,16 @@ export async function loadPois(): Promise<Pois | null> {
     const corr = new Map(extra.corrections.map(c => [c.cle, c]))
     const pois: Poi[] = osm.map((p: any[], i: number) => {
       const [name, cat, type, commune, lat, lon, x] = p
-      const poi: Poi = { i, name, cat, type, commune, lat, lon, hours: x?.h, phone: x?.t, web: x?.w, access: x?.a, src: x?.s, details: Array.isArray(x?.d) ? x.d : undefined }
+      const poi: Poi = { i, name, cat, type, commune, lat, lon, hours: x?.h, hoursSrc: x?.h ? (x.hs ?? (d.horaires_sources || !x?.s ? 'osm' : undefined)) : undefined, phone: x?.t, web: x?.w, access: x?.a, src: x?.s, details: Array.isArray(x?.d) ? x.d : undefined,
+        acces: Array.isArray(x?.al) && typeof x.al[0] === 'string' && Array.isArray(x.al[1]) ? { id: x.al[0], constats: x.al[1] } : undefined }
       const c = corr.get(cle(p))
       return c ? appliquerCorrection(poi, c, cats) : poi
     })
     for (const a of extra.ajouts) {
       pois.push({ i: pois.length, name: a.nom, cat: a.cat, type: a.type || (cats.find(c => c.id === a.cat)?.label ?? a.cat), commune: a.agglo ? '' : a.commune_nom ?? '',
-        lat: a.lat, lon: a.lon, hours: a.horaires || undefined, phone: a.tel || undefined, web: a.web || undefined,
+        lat: a.lat, lon: a.lon, hours: a.horaires || undefined, hoursSrc: 'mairie', phone: a.tel || undefined, web: a.web || undefined,
         ajout: true, mairie: a.commune_nom || a.commune, mairieAgglo: a.agglo, desc: a.description || undefined,
-        photo: a.photo ? contenusUrl(`photos/${a.photo}`) : undefined, photoCredit: a.photo ? a.photo_credit : undefined, nouveau: a.nouveau_jusqu || undefined })
+        photo: a.photo ? contenusUrl(`photos/${a.photo}`) : undefined, photoCredit: a.photo ? a.photo_credit : undefined, nouveau: a.nouveau_jusqu || undefined, salle: salleDe(a) })
     }
     const pratiques = new Set(cats.filter(c => c.pratique).map(c => c.id))
     for (const p of pois) if (pratiques.has(p.cat)) p.pratique = true
@@ -334,12 +442,14 @@ export function appliquerCorrection(poi: Poi, c: CorrectionLieu, cats: PoiCatego
   if (c.nom) p.name = c.nom
   if (c.cat) { p.cat = c.cat; p.type = cats.find(k => k.id === c.cat)?.label ?? c.cat }
   if (c.lat != null && c.lon != null) { p.lat = c.lat; p.lon = c.lon }
-  if (c.horaires != null) p.hours = c.horaires || undefined
+  if (c.horaires != null) { p.hours = c.horaires || undefined; p.hoursSrc = 'mairie' }
   if (c.tel != null) p.phone = c.tel || undefined
   if (c.web != null) p.web = c.web || undefined
   if (c.description) p.desc = c.description
   if (c.photo) { p.photo = contenusUrl(`photos/${c.photo}`); p.photoCredit = c.photo_credit }
   if (c.nouveau_jusqu) p.nouveau = c.nouveau_jusqu
+  const salle = salleDe(c)
+  if (salle) p.salle = salle
   return p
 }
 
@@ -362,9 +472,11 @@ export interface MairieMessage {
 export const RANG_GRAVITE: Record<string, number> = { alerte: 0, perturbation: 1, info: 2 }
 /** Correction d'un lieu OpenStreetMap par une mairie : seuls les champs changés (ODbL, ADR-032). */
 export interface CorrectionLieu { commune: string; commune_nom?: string; agglo?: boolean; cle: string; nom?: string; cat?: string; lat?: number; lon?: number
-  horaires?: string; tel?: string; web?: string; description?: string; photo?: string; photo_credit?: string; nouveau_jusqu?: string }
+  horaires?: string; tel?: string; web?: string; description?: string; photo?: string; photo_credit?: string; nouveau_jusqu?: string
+  capacite?: number; tarifs?: string; reglement?: string; reservation?: string }
 interface LieuxMairie { ajouts: { nom: string; cat: string; type?: string; lat: number; lon: number; horaires: string; tel: string; web: string; commune: string; commune_nom?: string; agglo?: boolean
-    description?: string; photo?: string; photo_credit?: string; nouveau_jusqu?: string }[]
+    description?: string; photo?: string; photo_credit?: string; nouveau_jusqu?: string
+    capacite?: number; tarifs?: string; reglement?: string; reservation?: string }[]
   masques: { commune: string; cle: string }[]; corrections: CorrectionLieu[]
   /** couches créées par les mairies : des catégories en plus, dont les points sont parmi les lieux ajoutés */
   couches: { id: string; label: string; color: string; picto: string; pratique: boolean }[] }
@@ -381,7 +493,10 @@ async function loadLieuxMairie(): Promise<LieuxMairie> {
 export interface IdentiteCommune { commune: string; commune_nom: string; nom?: string; couleur?: string; logo?: string; carte?: Partial<CarteCommune>
   icones?: { forme?: 'rond' | 'carre'; cats?: Record<string, { couleur?: string; picto?: string }> }
   /** message d'accueil : texte simple (200 caractères au plus), lien https facultatif avec son intitulé */
-  accueil?: { texte?: string; lien?: string; intitule?: string } }
+  accueil?: { texte?: string; lien?: string; intitule?: string }
+  /** mesure d'audience choisie par la mairie : Matomo (transmis par le serveur), Google Analytics (après accord) */
+  mesure?: { outil?: 'matomo' | 'ga'; id?: string }
+  insee?: string }
 const normeNom = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
 let identitesOnce: Promise<IdentiteCommune[]> | null = null
 /** Identité de la commune ouverte (null : aucune, ou pas de commune). */
@@ -399,6 +514,8 @@ export function useIdentite(nomCommune: string | undefined): IdentiteCommune | n
 /** Travaux publiés par les mairies (contenus/<territoire>/travaux.json) : gêne, période et emplacement. */
 export interface Travaux { id: string; commune: string; commune_nom?: string; agglo?: boolean; titre: string; texte: string; gene: 'barree' | 'alternee' | 'genee' | 'pietons'; gene_label: string
   debut: string; fin: string; lat: number; lon: number; adresse: string; lien: string
+  /** tronçon tracé par la mairie le long de la route ([lon, lat]), et sa rue : dessiné sur la carte, envoyé à Waze */
+  troncon?: [number, number][]; rue?: string
   /** travaux repris d'une source publique (data/<territoire>/travaux.json) : « DiaLog », « Bison Futé » ; absente pour ceux des mairies */
   source?: string; source_detail?: string }
 const lireTravaux = (url: string): Promise<Travaux[]> => fetch(url, { cache: 'no-cache' })
@@ -553,7 +670,7 @@ const RE_PLAGES = /^\d{1,2}:\d{2}-\d{1,2}:\d{2}(?:,\d{1,2}:\d{2}-\d{1,2}:\d{2})*
 type Plages = [number, number][]
 /** Une règle des horaires : à quels mois, dates, jours elle s'applique (absent : tous), et ses plages en minutes depuis
  *  minuit (une plage qui passe minuit finit après 1440 ; vide : fermé). */
-interface RegleOsm { mois?: Set<number>; du?: string; au?: string; jours?: Set<number>; ph: boolean; sansJours: boolean; plages: Plages }
+interface RegleOsm { mois?: Set<number>; du?: string; au?: string; jours?: Set<number>; ph: boolean; sansJours: boolean; plages: Plages; ajout?: boolean }
 
 /** Plage cyclique d'indices (« Sep-Jun » : de septembre à juin en passant par janvier). */
 const cycle = (a: number, b: number, n: number) => { const r: number[] = []; for (let i = a; ; i = (i + 1) % n) { r.push(i); if (i === b) break } return r }
@@ -565,9 +682,12 @@ function reglesOsm(h: string): RegleOsm[] | null {
   // « Th, Fr » : une seule liste de jours ; « …, Sa 10:00-17:00 » : une règle de plus
   const texte = h.replace(new RegExp(`\\b(${J_OSM}),\\s+(?=${J_OSM}\\b)`, 'g'), '$1,')
   const regles: RegleOsm[] = []
-  for (const brut of texte.split(new RegExp(`\\s*;\\s*|,\\s+(?=(?:${J_OSM}|${M_OSM}|\\d{4})\\b)`)).map(x => x.trim()).filter(Boolean)) {
-    let r = brut
-    const regle: RegleOsm = { ph: false, sansJours: true, plages: [] }
+  // « ; » : la règle remplace les précédentes pour ses jours ; « , » : elle ajoute ses plages (« Mo-Th 11:30-13:30, Mo 16:00-19:30 »)
+  const morceaux = texte.split(new RegExp(`(\\s*;\\s*|,\\s+(?=(?:${J_OSM}|${M_OSM}|\\d{4})\\b))`))
+  for (let m = 0; m < morceaux.length; m += 2) {
+    let r = morceaux[m].trim()
+    if (!r) continue
+    const regle: RegleOsm = { ph: false, sansJours: true, plages: [], ajout: m > 0 && morceaux[m - 1].trim() === ',' }
     const dt = r.match(RE_DATES)
     if (dt) {
       regle.du = iso(dt[1], dt[2], dt[3])
@@ -615,7 +735,7 @@ function plagesOsm(regles: RegleOsm[], date: string): Plages | null {
   let res: Plages | null = ferie ? null : []
   for (const r of regles) {
     if (!vaut(r)) continue
-    if (ferie ? r.ph || r.sansJours : r.sansJours || r.jours?.has(jour)) res = r.plages
+    if (ferie ? r.ph || r.sansJours : r.sansJours || r.jours?.has(jour)) res = r.ajout && r.plages.length ? [...(res ?? []), ...r.plages] : r.plages
   }
   return res
 }
@@ -658,6 +778,35 @@ export function etatOuverture(h: string, date: string, sec: number): { ouvert: b
     if (debut != null) return { ouvert: false, suite: `ouvre ${k === 0 ? '' : k === 1 ? 'demain ' : `${JOUR_NOM[new Date(`${d}T12:00:00Z`).getUTCDay()]} `}à ${heureMin(debut)}` }
   }
   return { ouvert: false, suite: '' }
+}
+
+/** Semaine type, du lundi au dimanche, jours aux horaires identiques regroupés : [« Lundi – jeudi », « 11 h 30 – 13 h 30,
+ *  16 h – 19 h 30 », aujourd'hui ?]. Chaque jour est lu sur sa prochaine date non fériée (période en cours) ; les exceptions
+ *  datées et les jours fériés restent dans le libellé brut. null si un jour ne se lit pas avec certitude. */
+export function semaineOsm(h: string, date: string): { jours: string; plages: string; auj: boolean }[] | null {
+  const regles = reglesOsm(h)?.filter(r => !r.du)
+  if (!regles?.length || regles.every(r => !r.plages.length)) return null
+  const today = new Date(`${date}T12:00:00Z`).getUTCDay()
+  const ligne = (p: Plages) => (!p.length ? 'Fermé' : p.some(([s, e]) => e - s >= 1440) ? '24 h/24'
+    : p.slice().sort((x, y) => x[0] - y[0]).map(([s, e]) => `${heureMin(s)} – ${heureMin(e)}`).join(', '))
+  const jours: { j: number; plages: string }[] = []
+  for (const j of [1, 2, 3, 4, 5, 6, 0]) {
+    let d = date
+    for (let k = 0; k < 14; k++) { d = addDays(date, k); if (new Date(`${d}T12:00:00Z`).getUTCDay() === j && !jourFerie(d)) break }
+    const p = plagesOsm(regles, d)
+    if (!p) return null
+    jours.push({ j, plages: ligne(p) })
+  }
+  const nom = (j: number) => JOUR_NOM[j][0].toUpperCase() + JOUR_NOM[j].slice(1)
+  const out: { jours: string; plages: string; auj: boolean }[] = []
+  for (let i = 0; i < 7;) {
+    let k = i
+    while (k + 1 < 7 && jours[k + 1].plages === jours[i].plages) k++
+    const groupe = jours.slice(i, k + 1)
+    out.push({ jours: k === i ? nom(jours[i].j) : k === 6 && i === 0 ? 'Tous les jours' : `${nom(jours[i].j)} – ${JOUR_NOM[jours[k].j]}`, plages: jours[i].plages, auj: groupe.some(x => x.j === today) })
+    i = k + 1
+  }
+  return out
 }
 
 export const fmtEur =(v: number) => (v === 0 ? 'Gratuit' : v.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' }))
