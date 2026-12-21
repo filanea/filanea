@@ -2,7 +2,7 @@
 // Le flux couvre toute la France (~900 Ko) : on ne le charge que lorsqu'un écran l'utilise,
 // puis toutes les minutes tant qu'il reste affiché. En production, un serveur le filtrerait.
 import { useEffect, useState } from 'preact/hooks'
-import { decodeAlerts, decodeTripUpdates, type RtTrip } from './gtfsrt'
+import { decodeAlerts, decodeTripUpdates, type RtStop, type RtTrip } from './gtfsrt'
 
 const URL = 'https://proxy.transport.data.gouv.fr/resource/sncf-gtfs-rt-trip-updates'
 const REFRESH_MS = 60_000
@@ -45,9 +45,10 @@ async function refresh() {
 }
 
 /** Abonne le composant au temps réel des trains (chargement à la demande, rafraîchi chaque minute). */
-export function useTrainRealtime(): RealtimeState {
+export function useTrainRealtime(active = true): RealtimeState {
   const [s, setS] = useState(state)
   useEffect(() => {
+    if (!active) return
     listeners.add(setS)
     subscribers++
     if (Date.now() - state.fetchedAt > REFRESH_MS - 5000) refresh()
@@ -56,21 +57,27 @@ export function useTrainRealtime(): RealtimeState {
       listeners.delete(setS)
       if (--subscribers === 0 && timer) { clearInterval(timer); timer = null }
     }
-  }, [])
+  }, [active])
   return s
+}
+
+/** Heure prévue (secondes Unix) d'un passage du flux : heure annoncée moins le retard. */
+function scheduled(s: RtStop, kind: 'dep' | 'arr'): number | undefined {
+  const [time, delay] = kind === 'dep' ? [s.depTime ?? s.arrTime, s.depTime != null ? s.depDelay : s.arrDelay] : [s.arrTime ?? s.depTime, s.arrTime != null ? s.arrDelay : s.depDelay]
+  return time != null ? time - (delay ?? 0) : undefined
 }
 
 export type TrainStatus = { kind: 'canceled' | 'skipped' | 'late' | 'ontime'; delay: number }
 
 /**
  * Statut temps réel d'un passage : train identifié par son numéro et sa date de circulation,
- * gare par ses codes UIC. Renvoie null si le flux ne parle pas de ce train (donc : horaire théorique).
+ * gare par ses codes UIC ou, à défaut, par l'heure prévue du passage (secondes Unix). Renvoie null si le flux ne parle pas de ce train (donc : horaire théorique).
  */
-export function trainStatus(rt: RealtimeState, number: string, date: string, uics: string[], kind: 'dep' | 'arr'): TrainStatus | null {
+export function trainStatus(rt: RealtimeState, number: string, date: string, uics: string[], kind: 'dep' | 'arr', at?: number): TrainStatus | null {
   const t = rt.trips.get(`${number}|${date.replace(/-/g, '')}`)
   if (!t) return null
   if (t.canceled) return { kind: 'canceled', delay: 0 }
-  const st = t.stops.find(s => uics.some(u => s.stopId.endsWith(u)))
+  const st = t.stops.find(s => uics.some(u => s.stopId.endsWith(u))) ?? (at != null ? t.stops.find(s => scheduled(s, kind) === at) : undefined)
   if (st?.skipped) return { kind: 'skipped', delay: 0 }
   const delay = (kind === 'dep' ? st?.depDelay ?? st?.arrDelay : st?.arrDelay ?? st?.depDelay) ?? t.delay
   if (delay == null) return null

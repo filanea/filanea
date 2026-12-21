@@ -6,8 +6,8 @@ import { Fares, Kind, Network, fmtHM, fmtDuration, fmtDay, addDays, fmtEur } fro
 import { Journey, Leg, PlanResult, Point, plan, planArriveBy, tadBookable, walkFirst } from '../router'
 import { Suggestion, searchAddress, searchLocal, searchPois } from '../search'
 import { Empty, Header, Icon, Pill, TheoNotice } from '../ui'
-import { RtNote, TrainAlerts, TrainRowView, connectingTrains } from '../trains'
-import { trainAlertsFor, useAlertsState, useTrainRealtime } from '../realtime'
+import { RtLabel, RtNote, TrainAlerts, TrainRowView, connectingTrains } from '../trains'
+import { type TrainAlert, type TrainStatus, trainAlertsFor, trainStatus, useAlertsState, useTrainRealtime } from '../realtime'
 import { refineWalks } from '../geometry'
 import { LOCATION_META, type SavedLocation } from '../store'
 import { PoiBadge } from '../poiIcons'
@@ -303,7 +303,7 @@ function Results({ net, now, res, at, fares, onOpen }: { net: Network; now: Now;
                   {isToday && day === 0 && inMin >= 0 && inMin <= 60 && <span class="leave">{inMin <= 1 ? 'Partez maintenant' : `Partez dans ${inMin} min`}</span>}
                   <span class="muted">{j.transfers ? `${j.transfers} corresp.` : 'Direct'} · {j.walkMeters < 1000 ? `${Math.max(10, Math.round(j.walkMeters / 10) * 10)} m` : `${(j.walkMeters / 1000).toFixed(1).replace('.', ',')} km`} à pied</span>
                   {j.hasBooking && <span class="badge-tad">Réservation requise</span>}
-                  <JourneyAlertBadge net={net} j={j} date={at.date} />
+                  <JourneyTrainBadges net={net} j={j} date={at.date} />
                   {(() => { const p = fareEstimate(net, fares, j); return p && !p.region ? <span class="muted">· {p.text.split('= ')[1]}</span> : null })()}
                 </div>
               </button>
@@ -332,16 +332,54 @@ function legLabel(net: Network, l: Leg) {
   return `${r.short} direction ${l.trip.headsign}`
 }
 
-/** Messages SNCF des trains d'un itinéraire, par étape (le flux n'est chargé que s'il y a un train). */
-function useJourneyAlerts(net: Network, j: Journey, date: string) {
-  const trains = j.legs.flatMap((l, k) => l.type === 'ride' && trainNumber(net, l) ? [{ k, num: trainNumber(net, l)!, dep: l.dep }] : [])
-  const s = useAlertsState(trains.length > 0)
-  return new Map(trains.map(t => [t.k, trainAlertsFor(s, t.num, date, t.dep)] as const).filter(([, m]) => m.length))
+/** Codes UIC de la gare la plus proche d'un arrêt de l'étape (pour retrouver le passage dans le temps réel SNCF). */
+function stopUics(net: Network, l: Ride, pos: number): string[] {
+  const gares = net.places[net.stops[l.trip.stops[pos]].place].stations
+  const proche = gares.length ? gares.reduce((a, b) => (b[1] < a[1] ? b : a)) : null
+  return proche ? [net.stations[proche[0]].uic] : []
 }
 
-/** Pastille « Info SNCF » d'un résultat quand un de ses trains fait l'objet d'un message. */
-function JourneyAlertBadge({ net, j, date }: { net: Network; j: Journey; date: string }) {
-  return useJourneyAlerts(net, j, date).size ? <span class="badge-alert"><Icon name="alert" size={14} />Info SNCF</span> : null
+/** Heure en secondes Unix d'un horaire compté depuis minuit (heure locale) du jour de recherche. */
+const unix = (date: string, sec: number) => new Date(`${date}T00:00:00`).getTime() / 1000 + sec
+
+/** Précise que les étapes en train, elles, suivent le temps réel SNCF (la note générale parle du réseau local). */
+function TrainsRtNote({ trains }: { trains: Map<number, TrainInfo> }) {
+  const rt = useTrainRealtime(trains.size > 0)
+  if (![...trains.values()].some(i => i.dep || i.arr) || !rt.feedTime) return null
+  const t = new Date(rt.feedTime * 1000)
+  return <p class="small muted">Trains : retards et suppressions annoncés par la SNCF, mis à jour à {fmtHM(t.getHours() * 3600 + t.getMinutes() * 60)}.</p>
+}
+
+interface TrainInfo { msgs: TrainAlert[]; dep: TrainStatus | null; arr: TrainStatus | null }
+
+/**
+ * Temps réel et messages SNCF des trains d'un itinéraire, par étape. Les deux flux ne sont chargés que si
+ * l'itinéraire prend un train ; sans nouvelles du flux, l'horaire reste théorique.
+ */
+function useJourneyTrains(net: Network, j: Journey, date: string): Map<number, TrainInfo> {
+  const trains = j.legs.flatMap((l, k) => l.type === 'ride' && trainNumber(net, l) ? [{ k, l, num: trainNumber(net, l)! }] : [])
+  const alerts = useAlertsState(trains.length > 0)
+  const rt = useTrainRealtime(trains.length > 0)
+  return new Map(trains.map(({ k, l, num }) => [k, {
+    msgs: trainAlertsFor(alerts, num, date, l.dep),
+    dep: trainStatus(rt, num, l.date, stopUics(net, l, l.fromPos), 'dep', unix(date, l.dep)),
+    arr: trainStatus(rt, num, l.date, stopUics(net, l, l.toPos), 'arr', unix(date, l.arr)),
+  }]))
+}
+
+/** Pastilles d'un résultat : train supprimé, arrêt non desservi, retard d'au moins 5 min, message SNCF. */
+function JourneyTrainBadges({ net, j, date }: { net: Network; j: Journey; date: string }) {
+  const infos = [...useJourneyTrains(net, j, date).values()]
+  const st = infos.flatMap(i => [i.dep, i.arr])
+  const retard = Math.max(0, ...st.map(s => (s?.kind === 'late' ? s.delay : 0)))
+  return (
+    <>
+      {st.some(s => s?.kind === 'canceled') ? <span class="badge-bad">Train supprimé</span>
+        : st.some(s => s?.kind === 'skipped') ? <span class="badge-bad">Arrêt non desservi</span>
+        : retard >= 300 && <span class="badge-alert">Train +{Math.round(retard / 60)} min</span>}
+      {infos.some(i => i.msgs.length) && <span class="badge-alert"><Icon name="alert" size={14} />Info SNCF</span>}
+    </>
+  )
 }
 
 /**
@@ -378,7 +416,7 @@ export function JourneyDetail({ net, now, journey, date, fares, onBack, onBook }
   const bookingLeg = journey.legs.find(l => l.type === 'ride' && l.booking) as Extract<Leg, { type: 'ride' }> | undefined
   const tripDate = bookingLeg ? addDays(date, Math.floor(bookingLeg.dep / 86400)) : date
   const bookable = bookingLeg ? tadBookable(net, tripDate, now) : false
-  const alertes = useJourneyAlerts(net, journey, date)
+  const trains = useJourneyTrains(net, journey, date)
   return (
     <div class="sheet-body">
       <Header title={`${fmtHM(journey.dep)} → ${fmtHM(journey.arr)}`} onBack={onBack}
@@ -413,8 +451,10 @@ export function JourneyDetail({ net, now, journey, date, fares, onBack, onBook }
               <div>
                 <strong>{net.places[net.stops[stops[0]].place].name}</strong>
                 <div class="muted small">{legLabel(net, l)} · {stops.length - 1} arrêt(s) · {fmtDuration(l.arr - l.dep)}{l.booking ? ' · sur réservation' : ''}</div>
-                {alertes.has(k) && <TrainAlerts msgs={alertes.get(k)!} />}
-                <div class="leg-end"><span class="leg-time-inline">{fmtHM(l.arr)}</span> Descendre à <strong>{net.places[net.stops[stops[stops.length - 1]].place].name}</strong></div>
+                {trains.get(k)?.dep && <div><RtLabel st={trains.get(k)!.dep!} abs={l.dep} /></div>}
+                {!!trains.get(k)?.msgs.length && <TrainAlerts msgs={trains.get(k)!.msgs} />}
+                <div class="leg-end"><span class="leg-time-inline">{fmtHM(l.arr)}</span> Descendre à <strong>{net.places[net.stops[stops[stops.length - 1]].place].name}</strong>
+                  {trains.get(k)?.arr && trains.get(k)!.dep?.kind !== 'canceled' && <> <RtLabel st={trains.get(k)!.arr!} abs={l.arr} /></>}</div>
               </div>
             </li>
           )
@@ -423,6 +463,7 @@ export function JourneyDetail({ net, now, journey, date, fares, onBack, onBook }
       </ol>
       <ArrivalTrains net={net} now={now} journey={journey} date={date} />
       <TheoNotice net={net} />
+      <TrainsRtNote trains={trains} />
     </div>
   )
 }

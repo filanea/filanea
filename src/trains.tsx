@@ -53,7 +53,7 @@ export function TrainAlerts({ msgs }: { msgs: TrainAlert[] }) {
   )
 }
 
-function RtLabel({ st, abs }: { st: NonNullable<ReturnType<typeof trainStatus>>; abs: number }) {
+export function RtLabel({ st, abs }: { st: NonNullable<ReturnType<typeof trainStatus>>; abs: number }) {
   if (st.kind === 'canceled') return <small class="rt rt-bad">Supprimé</small>
   if (st.kind === 'skipped') return <small class="rt rt-bad">Ne s'arrête pas</small>
   if (st.kind === 'late') return <small class="rt rt-late">+{Math.round(st.delay / 60)} min <s>{fmtHM(abs)}</s></small>
