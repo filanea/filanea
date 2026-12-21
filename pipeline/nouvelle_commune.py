@@ -5,10 +5,14 @@ l'ajoute au registre des encarts (pipeline/encarts.json), construit son encart e
 Sans --ecrire, la commande montre seulement ce qu'elle ferait. Limites communales : API Géo (geo.api.gouv.fr,
 Licence Ouverte), mises en cache. Il faut les données du territoire (npm run data, ou la copie de public/data).
 
-Usage : python3 -I pipeline/nouvelle_commune.py "Ferney-Voltaire" [--insee 01160] [--ecrire] [--capture]
+Avec --site <adresse du site de la commune> : sonde le site (WordPress ou non, couleur, logo, agenda lisible par Filanea)
+et, avec --ecrire, autorise ce site à afficher l'encart (ENCART_SITES dans deploy/config.sh, fichier local non versionné).
+
+Usage : python3 -I pipeline/nouvelle_commune.py "Ferney-Voltaire" [--insee 01160] [--site https://…] [--ecrire] [--capture]
 """
 import argparse
 import datetime as dt
+import html
 import json
 import os
 import re
@@ -21,9 +25,11 @@ import urllib.parse
 ICI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ICI)
 from lieux_publics import en_cache, telecharge  # noqa: E402
+import agenda_sites as A  # noqa: E402
 
 REGISTRE = os.path.join(ICI, "encarts.json")
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+CONFIG = os.path.join(ICI, "..", "deploy", "config.sh")
 
 
 def sans_accent(s):
@@ -84,6 +90,113 @@ def controler(w, aujourdhui):
     return defauts
 
 
+# ------------------------------------------------------------------ site de la commune
+def origines(url):
+    """Origines à autoriser pour l'encart : celle du site, avec et sans « www. » (les deux adresses servent souvent)."""
+    u = urllib.parse.urlsplit(url if "//" in url else "https://" + url)
+    if u.scheme != "https" or not u.hostname or not re.fullmatch(r"[a-z0-9.-]+", u.hostname):
+        raise ValueError(f"adresse de site invalide (https attendu) : {url}")
+    nu = u.hostname[4:] if u.hostname.startswith("www.") else u.hostname
+    return [f"https://{nu}", f"https://www.{nu}"]
+
+
+def autoriser(config, url):
+    """Ajoute les origines du site à ENCART_SITES dans deploy/config.sh ; renvoie celles qui manquaient.
+    Seule cette ligne est lue et réécrite : le reste du fichier (secrets) n'est ni affiché ni modifié."""
+    with open(config, encoding="utf-8") as fh:
+        texte = fh.read()
+    m = re.search(r'^ENCART_SITES="([^"]*)"', texte, re.M)
+    if not m:
+        raise ValueError("ligne ENCART_SITES absente de deploy/config.sh")
+    deja = m.group(1).split()
+    neuves = [o for o in origines(url) if o not in deja]
+    if neuves:
+        texte = texte[:m.start(1)] + " ".join(deja + neuves) + texte[m.end(1):]
+        with open(config + ".part", "w", encoding="utf-8") as fh:
+            fh.write(texte)
+        os.chmod(config + ".part", os.stat(config).st_mode)
+        os.replace(config + ".part", config)
+    return neuves
+
+
+def compter(genre, contenu, today):
+    """Nombre d'événements à venir d'une source d'agenda déjà lue (format de agenda_sites.recuperer)."""
+    if genre == "ical":
+        return len(A.occurrences_ical(contenu, today, today + dt.timedelta(days=90))[0])
+    if genre == "tec":
+        return len(A.occurrences_tec(contenu, today))
+    if genre == "panneaux":
+        return len(A.occurrences_panneaux(contenu, today))
+    return 0
+
+
+def candidats_agenda(page, base, wordpress):
+    """Adresses où chercher l'agenda : liens « agenda / événements » de la page d'accueil (même site), puis adresses usuelles."""
+    hote = urllib.parse.urlsplit(base).hostname
+    vus, liens = set(), []
+    for href in re.findall(r'<a\b[^>]*href="([^"#]+)"', page, re.I):
+        u = urllib.parse.urljoin(base, html.unescape(href))
+        if urllib.parse.urlsplit(u).hostname == hote and re.search(r"agenda|[ée]v[ée]nement|evenement|events?\b|manifestation", urllib.parse.unquote(u), re.I):
+            u = u.split("?")[0]
+            if u not in vus:
+                vus.add(u)
+                liens.append(u)
+    usuelles = [base + "/?ical=1", base + "/agenda/?ical=1", base + "/evenements/?ical=1", base + "/events/?ical=1"]
+    if wordpress:
+        usuelles.insert(0, base + "/wp-json/tribe/events/v1/events")
+    tous = liens[:4] + [u.rstrip("/") + "/?ical=1" for u in liens[:2]] + usuelles
+    return list(dict.fromkeys(tous))
+
+
+def sonder(url, today, lecteur=A.lire):
+    """Ce que Filanea peut reprendre du site de la commune, sans rien écrire : {adresse, wordpress, couleur, logo, openagenda,
+    agenda: (adresse, genre, événements à venir) ou None}. Lecture seule, mêmes garde-fous que la lecture des agendas."""
+    origines(url)  # adresse https valide, sinon ValueError
+    base = "https://" + urllib.parse.urlsplit(url if "//" in url else "https://" + url).hostname
+    contenu, _, finale = lecteur(base)
+    base = "{0.scheme}://{0.hostname}".format(urllib.parse.urlsplit(finale))
+    page = contenu.decode("utf-8", "replace")
+    wordpress = bool(re.search(r"/wp-content/|/wp-json/|/wp-includes/", page))
+    couleur = re.search(r'<meta[^>]+name="theme-color"[^>]+content="(#[0-9a-fA-F]{6})"', page)
+    logo = (re.search(r'<link[^>]+rel="apple-touch-icon[^"]*"[^>]+href="([^"]+)"', page)
+            or re.search(r'<img[^>]+(?:class|alt|id)="[^"]*logo[^"]*"[^>]*src="([^"]+)"', page, re.I)
+            or re.search(r'<img[^>]+src="([^"]+)"[^>]*(?:class|alt|id)="[^"]*logo[^"]*"', page, re.I))
+    oa = re.search(r'https://(?:www\.)?openagenda\.com/[^"\'<> ]+', page)
+    res = {"adresse": base, "wordpress": wordpress, "couleur": couleur.group(1).lower() if couleur else None,
+           "logo": urllib.parse.urljoin(base + "/", html.unescape(logo.group(1))) if logo else None,
+           "openagenda": oa.group(0) if oa else None, "agenda": None}
+    vide = None
+    for u in candidats_agenda(page, base, wordpress):
+        try:
+            genre, donnees = A.recuperer(u, today, lecteur)
+            n = compter(genre, donnees, today)
+        except (A.Refus, OSError, ValueError):
+            continue
+        if n:
+            res["agenda"] = (u, genre, n)
+            return res
+        vide = vide or (u, genre, 0)
+    res["agenda"] = vide
+    return res
+
+
+def resume_site(s):
+    """Lignes à afficher pour le sondage du site."""
+    ag = s["agenda"]
+    lignes = [f"Site {s['adresse']} : " + ("WordPress (l'extension Filanea pour WordPress peut poser l'encart)" if s["wordpress"] else "pas WordPress (code de l'encart à coller)")]
+    lignes.append("  Couleur proposée : " + (s["couleur"] or "aucune annoncée par le site (à demander à la mairie)"))
+    lignes.append("  Logo : " + (s["logo"] or "non trouvé (à demander à la mairie, PNG de 32 à 1 024 px)"))
+    if ag and ag[2]:
+        lignes.append(f"  Agenda lisible : {ag[0]} ({ag[2]} événement(s) à venir) : adresse à coller dans l'espace mairie, onglet Événements")
+    elif ag:
+        lignes.append(f"  Agenda lisible mais vide aujourd'hui : {ag[0]}")
+    elif s["openagenda"]:
+        lignes.append(f"  Agenda OpenAgenda repéré : {s['openagenda']} (à coller dans l'espace mairie, onglet Événements)")
+    else:
+        lignes.append("  Agenda : aucun trouvé automatiquement (demander à la mairie l'adresse de son agenda ou de son flux iCal)")
+    return lignes
+
+
 def capture(url, chemin):
     """Image de l'encart tel que l'affiche le site de la commune (Chrome sans fenêtre), si Chrome est là."""
     if not os.path.exists(CHROME):
@@ -101,6 +214,9 @@ def main():
     ap.add_argument("--ecrire", action="store_true", help="ajoute la commune au registre et construit son encart")
     ap.add_argument("--max", type=int, default=8, help="pôles d'arrêt gardés au plus, les plus desservis (8 par défaut)")
     ap.add_argument("--capture", action="store_true", help="image de l'encart (serveur de développement lancé : npm run dev)")
+    ap.add_argument("--site", help="adresse du site de la commune : sondé (agenda, couleur, logo) et, avec --ecrire, autorisé pour l'encart")
+    ap.add_argument("--email", help="adresse de l'agent de mairie : la commande de création de son compte est affichée toute prête")
+    ap.add_argument("--config", default=CONFIG, help="deploy/config.sh (essais : une copie)")
     ap.add_argument("--registre", default=REGISTRE, help="registre des encarts (essais : une copie)")
     ap.add_argument("--datadir", default=os.path.join(ICI, "..", "public", "data"))
     ap.add_argument("--cache", default=os.path.join(ICI, "..", ".cache"))
@@ -131,6 +247,13 @@ def main():
         print(f"{len(ecartes)} autre(s), moins desservi(s), laissé(s) de côté (--max pour en garder plus) : " + ", ".join(p for p, _ in ecartes))
     if not liste:
         sys.exit("Aucun arrêt de bus, de car ou de transport à la demande dans la commune : pas d'encart possible.")
+    if a.site:
+        try:
+            print("\n" + "\n".join(resume_site(sonder(a.site, dt.date.today()))))
+        except (A.Refus, OSError, ValueError) as e:
+            conseil = (" ; les navigateurs l'acceptent peut-être, pas la lecture automatique (souvent une chaîne de certificats"
+                       " incomplète) : son agenda ne pourra pas être repris, à signaler au prestataire du site") if "certificat" in str(e) else ""
+            print(f"\nSite {a.site} illisible : {e}{conseil}")
     if not a.ecrire:
         print("\nRien n'est écrit. Relancez avec --ecrire pour ajouter la commune et construire son encart.")
         return
@@ -153,10 +276,17 @@ def main():
         chemin = os.path.join(a.cache, f"encart-{ident}.png")
         url = f"http://localhost:5199/widget.html?reseau={territoire}&commune={ident}&liens=non"
         print(f"Image de l'encart : {chemin}" if capture(url, chemin) else "Image impossible : Chrome absent ou serveur de développement arrêté.")
+    site = "  2. Site de la commune autorisé à afficher l'encart : ajouter son domaine à ENCART_SITES (deploy/config.sh), ou relancer avec --site"
+    if a.site:
+        try:
+            neuves = autoriser(a.config, a.site)
+            site = "  2. Site autorisé pour l'encart : " + (" ".join(neuves) + " ajouté(s) à ENCART_SITES" if neuves else "déjà dans ENCART_SITES")
+        except (OSError, ValueError) as e:
+            site = f"  2. Site non autorisé ({e}) : ajouter son domaine à ENCART_SITES à la main"
     print(f"""
-Reste à faire :
-  1. Compte de l'espace mairie : ./deploy/mairie-compte.sh ajoute <e-mail> "Mairie {'d’' if sans_accent(nom)[:1] in 'aeiouyh' else 'de '}{nom}" {ident}
-  2. Site de la commune autorisé à afficher l'encart : ajouter son domaine à ENCART_SITES (deploy/config.sh)
+Reste à faire (EXPLOITATION.md, section 6) :
+  1. Compte de l'espace mairie : ./deploy/mairie-compte.sh ajoute {a.email or '<e-mail>'} "Mairie {'d’' if sans_accent(nom)[:1] in 'aeiouyh' else 'de '}{nom}" {ident}
+{site}
   3. Publier : ./deploy/deploy-vps.sh --config (le VPS reconstruit les données et l'encart)""")
     if defauts:
         sys.exit(1)

@@ -67,5 +67,54 @@ class Divers(unittest.TestCase):
         self.assertIn("jusqu'au 2026-12-15", d[2])
 
 
+ICS = b"""BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:1\r\nSUMMARY:March\xc3\xa9 de No\xc3\xabl\r\nDTSTART;VALUE=DATE:20261220\r\nDTEND;VALUE=DATE:20261221\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"""
+ACCUEIL = b"""<!doctype html><html><head><meta name="theme-color" content="#1A5E8C">
+<link rel="stylesheet" href="/wp-content/themes/x/style.css"></head><body>
+<a href="/"><img class="site-logo" src="/img/logo.png"></a>
+<a href="https://www.ma-commune.fr/agenda/">Agenda</a> <a href="https://ailleurs.fr/evenements/">Autre site</a></body></html>"""
+
+
+def faux_site(pages):
+    """Lecteur de agenda_sites.lire sans réseau : pages {adresse: octets}, Refus sinon."""
+    def lire(url, *a, **k):
+        if url not in pages:
+            raise N.A.Refus("introuvable")
+        return pages[url], "text/calendar" if pages[url].startswith(b"BEGIN:VCALENDAR") else "text/html", url
+    return lire
+
+
+class Site(unittest.TestCase):
+    def test_origines(self):
+        self.assertEqual(N.origines("www.ma-commune.fr"), ["https://ma-commune.fr", "https://www.ma-commune.fr"])
+        self.assertEqual(N.origines("https://ma-commune.fr/accueil"), ["https://ma-commune.fr", "https://www.ma-commune.fr"])
+        with self.assertRaises(ValueError):
+            N.origines("http://ma-commune.fr")
+
+    def test_autoriser(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            f = os.path.join(d, "config.sh")
+            with open(f, "w") as fh:
+                fh.write('SECRET="x"\nENCART_SITES="https://ornex.fr"\nAUTRE=1\n')
+            self.assertEqual(N.autoriser(f, "https://www.ma-commune.fr"), ["https://ma-commune.fr", "https://www.ma-commune.fr"])
+            self.assertEqual(N.autoriser(f, "ma-commune.fr"), [])  # déjà là : rien d'ajouté
+            with open(f) as fh:
+                self.assertEqual(fh.read(), 'SECRET="x"\nENCART_SITES="https://ornex.fr https://ma-commune.fr https://www.ma-commune.fr"\nAUTRE=1\n')
+
+    def test_sonder(self):
+        lire = faux_site({"https://www.ma-commune.fr": ACCUEIL, "https://www.ma-commune.fr/agenda/?ical=1": ICS})
+        s = N.sonder("https://www.ma-commune.fr", dt.date(2026, 12, 10), lire)
+        self.assertTrue(s["wordpress"])
+        self.assertEqual(s["couleur"], "#1a5e8c")
+        self.assertEqual(s["logo"], "https://www.ma-commune.fr/img/logo.png")
+        self.assertEqual(s["agenda"], ("https://www.ma-commune.fr/agenda/?ical=1", "ical", 1))
+        self.assertIn("Agenda lisible", "\n".join(N.resume_site(s)))
+
+    def test_sonder_sans_agenda(self):
+        s = N.sonder("https://www.ma-commune.fr", dt.date(2026, 12, 10), faux_site({"https://www.ma-commune.fr": b"<html><body>Bienvenue</body></html>"}))
+        self.assertFalse(s["wordpress"])
+        self.assertIsNone(s["agenda"])
+        self.assertIn("aucun trouvé", "\n".join(N.resume_site(s)))
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
