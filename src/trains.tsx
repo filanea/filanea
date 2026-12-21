@@ -42,7 +42,7 @@ export function TrainRowView({ t, now, kind, uic }: { t: TrainPass; now: Now; ki
 }
 
 /** Messages SNCF d'un train (suppression, travaux, affluence…) : résumé repliable, texte complet à l'ouverture. */
-function TrainAlerts({ msgs }: { msgs: TrainAlert[] }) {
+export function TrainAlerts({ msgs }: { msgs: TrainAlert[] }) {
   const resume = (msgs[0].titre || msgs[0].texte.split('\n')[0])
   return (
     <details class="train-alert">

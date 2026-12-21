@@ -6,8 +6,8 @@ import { Fares, Kind, Network, fmtHM, fmtDuration, fmtDay, addDays, fmtEur } fro
 import { Journey, Leg, PlanResult, Point, plan, planArriveBy, tadBookable, walkFirst } from '../router'
 import { Suggestion, searchAddress, searchLocal, searchPois } from '../search'
 import { Empty, Header, Icon, Pill, TheoNotice } from '../ui'
-import { RtNote, TrainRowView, connectingTrains } from '../trains'
-import { useTrainRealtime } from '../realtime'
+import { RtNote, TrainAlerts, TrainRowView, connectingTrains } from '../trains'
+import { trainAlertsFor, useAlertsState, useTrainRealtime } from '../realtime'
 import { refineWalks } from '../geometry'
 import { LOCATION_META, type SavedLocation } from '../store'
 import { PoiBadge } from '../poiIcons'
@@ -303,6 +303,7 @@ function Results({ net, now, res, at, fares, onOpen }: { net: Network; now: Now;
                   {isToday && day === 0 && inMin >= 0 && inMin <= 60 && <span class="leave">{inMin <= 1 ? 'Partez maintenant' : `Partez dans ${inMin} min`}</span>}
                   <span class="muted">{j.transfers ? `${j.transfers} corresp.` : 'Direct'} · {j.walkMeters < 1000 ? `${Math.max(10, Math.round(j.walkMeters / 10) * 10)} m` : `${(j.walkMeters / 1000).toFixed(1).replace('.', ',')} km`} à pied</span>
                   {j.hasBooking && <span class="badge-tad">Réservation requise</span>}
+                  <JourneyAlertBadge net={net} j={j} date={at.date} />
                   {(() => { const p = fareEstimate(net, fares, j); return p && !p.region ? <span class="muted">· {p.text.split('= ')[1]}</span> : null })()}
                 </div>
               </button>
@@ -316,10 +317,31 @@ function Results({ net, now, res, at, fares, onOpen }: { net: Network; now: Now;
   )
 }
 
+type Ride = Extract<Leg, { type: 'ride' }>
+
+/** Numéro d'un train (les flux SNCF le donnent à la place de la direction), sinon null. */
+function trainNumber(net: Network, l: Ride): string | null {
+  return net.routes[l.trip.route].kind === 'train' && /^\d{3,6}$/.test(l.trip.code ?? '') ? l.trip.code! : null
+}
+
 function legLabel(net: Network, l: Leg) {
   if (l.type === 'walk') return `Marcher ${l.meters} m jusqu'à ${l.to.label}`
   const r = net.routes[l.trip.route]
+  const num = trainNumber(net, l)
+  if (num) return `${r.short} n° ${num} direction ${l.trip.headsign}`
   return `${r.short} direction ${l.trip.headsign}`
+}
+
+/** Messages SNCF des trains d'un itinéraire, par étape (le flux n'est chargé que s'il y a un train). */
+function useJourneyAlerts(net: Network, j: Journey, date: string) {
+  const trains = j.legs.flatMap((l, k) => l.type === 'ride' && trainNumber(net, l) ? [{ k, num: trainNumber(net, l)!, dep: l.dep }] : [])
+  const s = useAlertsState(trains.length > 0)
+  return new Map(trains.map(t => [t.k, trainAlertsFor(s, t.num, date, t.dep)] as const).filter(([, m]) => m.length))
+}
+
+/** Pastille « Info SNCF » d'un résultat quand un de ses trains fait l'objet d'un message. */
+function JourneyAlertBadge({ net, j, date }: { net: Network; j: Journey; date: string }) {
+  return useJourneyAlerts(net, j, date).size ? <span class="badge-alert"><Icon name="alert" size={14} />Info SNCF</span> : null
 }
 
 /**
@@ -356,6 +378,7 @@ export function JourneyDetail({ net, now, journey, date, fares, onBack, onBook }
   const bookingLeg = journey.legs.find(l => l.type === 'ride' && l.booking) as Extract<Leg, { type: 'ride' }> | undefined
   const tripDate = bookingLeg ? addDays(date, Math.floor(bookingLeg.dep / 86400)) : date
   const bookable = bookingLeg ? tadBookable(net, tripDate, now) : false
+  const alertes = useJourneyAlerts(net, journey, date)
   return (
     <div class="sheet-body">
       <Header title={`${fmtHM(journey.dep)} → ${fmtHM(journey.arr)}`} onBack={onBack}
@@ -390,6 +413,7 @@ export function JourneyDetail({ net, now, journey, date, fares, onBack, onBook }
               <div>
                 <strong>{net.places[net.stops[stops[0]].place].name}</strong>
                 <div class="muted small">{legLabel(net, l)} · {stops.length - 1} arrêt(s) · {fmtDuration(l.arr - l.dep)}{l.booking ? ' · sur réservation' : ''}</div>
+                {alertes.has(k) && <TrainAlerts msgs={alertes.get(k)!} />}
                 <div class="leg-end"><span class="leg-time-inline">{fmtHM(l.arr)}</span> Descendre à <strong>{net.places[net.stops[stops[stops.length - 1]].place].name}</strong></div>
               </div>
             </li>

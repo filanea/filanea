@@ -80,7 +80,7 @@ export function trainStatus(rt: RealtimeState, number: string, date: string, uic
 // ------------------------------------------------------------------ perturbations SNCF
 
 // Messages SNCF (suppressions, travaux, affluence…), rattachés aux numéros de train. Flux national (~550 Ko) :
-// chargé seulement quand un tableau de trains est affiché, puis toutes les 5 minutes.
+// chargé seulement quand un tableau de trains ou un itinéraire en train est affiché, puis toutes les 5 minutes.
 const ALERTS_URL = 'https://proxy.transport.data.gouv.fr/resource/sncf-gtfs-rt-service-alerts'
 const ALERTS_REFRESH_MS = 5 * 60_000
 
@@ -130,8 +130,16 @@ async function refreshAlerts() {
  * Un message vaut pour les circulations comprises dans l'une de ses périodes.
  */
 export function useTrainAlerts(number: string, date: string, sec: number): TrainAlert[] {
+  return trainAlertsFor(useAlertsState(), number, date, sec)
+}
+
+type AlertsState = typeof alerts
+
+/** Abonnement au flux des messages SNCF : chargé au premier abonné, rafraîchi toutes les 5 minutes tant qu'il en reste. */
+export function useAlertsState(active = true): AlertsState {
   const [s, setS] = useState(alerts)
   useEffect(() => {
+    if (!active) return
     alertListeners.add(setS)
     alertSubscribers++
     if (Date.now() - alerts.fetchedAt > ALERTS_REFRESH_MS - 5000) refreshAlerts()
@@ -140,7 +148,12 @@ export function useTrainAlerts(number: string, date: string, sec: number): Train
       alertListeners.delete(setS)
       if (--alertSubscribers === 0 && alertTimer) { clearInterval(alertTimer); alertTimer = null }
     }
-  }, [])
+  }, [active])
+  return s
+}
+
+/** Messages en vigueur pour un train dans un état donné du flux (voir useTrainAlerts). */
+export function trainAlertsFor(s: AlertsState, number: string, date: string, sec: number): TrainAlert[] {
   const list = s.byTrain.get(number)
   if (!list) return []
   const at = new Date(`${date}T00:00:00`).getTime() / 1000 + sec

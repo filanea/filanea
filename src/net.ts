@@ -45,7 +45,11 @@ export interface Stop { i: number; name: string; lat: number; lon: number; place
 export interface Place { i: number; name: string; lat: number; lon: number; feeds: Kind[]; stops: number[]; routes: number[]; /** gares à distance de marche : [gare, mètres] */ stations: [number, number][] }
 /** Gare ferroviaire en correspondance avec au moins un arrêt du réseau. */
 export interface Station { i: number; name: string; lat: number; lon: number; uic: string; segment: string; /** pôles reliés : [pôle, mètres] */ links: [number, number][] }
-export interface Trip { i: number; route: number; service: number; headsign: string; dir: number; stops: number[]; arr: number[]; dep: number[]; booking: boolean }
+export interface Trip {
+  i: number; route: number; service: number; headsign: string; dir: number; stops: number[]; arr: number[]; dep: number[]; booking: boolean
+  /** Code que le flux donnait comme direction (numéro de train SNCF, numéro de course), remplacé par le terminus */
+  code?: string
+}
 export interface FeedReport {
   id: string; name: string; kind: Kind; licence: string; page: string; url: string; last_modified: string | null
   start: string | null; end: string | null; days_left: number | null; fixes: Record<string, number>; checks: Record<string, number | null>
@@ -118,6 +122,7 @@ export function parseNetwork(raw: any): Network {
       continue
     }
     const code = /^[A-Za-z]{0,3}\d+[A-Za-z]{0,3}$/.test(t.headsign) // ex. « 59604 », « G09r »
+    if (code) t.code = t.headsign
     if (!t.headsign || code || /^tad\b/i.test(t.headsign)) t.headsign = places[stops[t.stops[t.stops.length - 1]].place].name
   }
   const tripsAt: [number, number][][] = stops.map(() => [])
