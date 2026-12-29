@@ -5,7 +5,7 @@ import type { ComponentChildren } from 'preact'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { distance, type Evenement, type Network, type Parcours, type Pois } from '../net'
 import { normalize, searchAddress, searchEvenements, searchLocal, searchParcours, searchPois, type Suggestion } from '../search'
-import { Icon, Pill } from '../ui'
+import { Icon, Pill, Liste } from '../ui'
 import { compter } from '../mesure'
 import { PoiBadge } from '../poiIcons'
 import { quand } from './evenements'
@@ -134,9 +134,9 @@ export function Recherche({ net, pois, evenements, parcours, today, near, q, set
           <p class="muted small recherche-aide">Lieux utiles, agenda, balades, arrêts, lignes ou adresse : tout se cherche ici.</p>
           {raccourcis.length > 0 && <>
             <h3 class="section-title" id="raccourcis-titre">Près d’ici</h3>
-            <div class="pills-wrap">
+            <Liste class="pills-wrap">
               {raccourcis.map(t => <button key={t} class="chip" onClick={() => { setQ(t); input.current?.focus() }}>{t}</button>)}
-            </div>
+            </Liste>
           </>}
         </section>
       )}
@@ -144,12 +144,12 @@ export function Recherche({ net, pois, evenements, parcours, today, near, q, set
       {tous.map(g => (
         <section key={g.id} aria-labelledby={`rg-${g.id}`}>
           <h3 class="section-title" id={`rg-${g.id}`}>{g.titre}</h3>
-          {g.items.map(i => (
+          <Liste>{g.items.map(i => (
             <button key={i.key} class="row-btn recherche-item" onClick={i.select}>
               {i.visuel}
               <span class="loc-body"><strong>{i.label}</strong><span class="muted small">{i.detail}</span></span>
             </button>
-          ))}
+          ))}</Liste>
         </section>
       ))}
 

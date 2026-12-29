@@ -324,13 +324,25 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
   const [snap, setSnap] = useState<Snap>(INTERFACE_B && !isDesktop() ? 'peek' : 'half')
   // aperçu d'une ligne survolée dans le panneau
   const [previewRoute, setPreviewRoute] = useState<number | null>(null)
+  const finApercu = useRef(0)
   const preview = useMemo(() => ({
-    enter: (r: number) => setPreviewRoute(r),
-    leave: (r: number) => setPreviewRoute(cur => (cur === r ? null : cur)),
+    enter: (r: number) => { clearTimeout(finApercu.current); setPreviewRoute(r) },
+    // court délai : le temps d'amener la souris sur l'aperçu, qui reste alors affiché
+    leave: (r: number) => {
+      clearTimeout(finApercu.current)
+      finApercu.current = window.setTimeout(() => setPreviewRoute(cur => (cur === r ? null : cur)), 400)
+    },
   }), [])
 
   const detail = stack[stack.length - 1]
   useEffect(() => setPreviewRoute(null), [tab, stack.length, trip.selected])
+  // Échap retire l'aperçu sans déplacer la souris ni le focus
+  useEffect(() => {
+    if (previewRoute == null) return
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setPreviewRoute(null) }
+    addEventListener('keydown', esc)
+    return () => removeEventListener('keydown', esc)
+  }, [previewRoute])
   const push = (d: Detail) => { setStack(s => [...s, d]); setTab('explore') }
   /** Itinéraire, info trafic ou trajets enregistrés : ils font partie de la rubrique Transports. */
   const ouvrir = (t: Tab) => { if (t !== 'explore' && theme !== 'transports') setTheme('transports'); setTab(t) }
@@ -638,7 +650,7 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
         pois={pois} poiHidden={poiMasquees} onPoi={openPoi} poiId={tab === 'explore' && detail?.kind === 'poi' ? detail.id : null}
         placeId={tab === 'explore' && detail?.kind === 'place' ? detail.id : null}
         travaux={travaux} travauxId={tab === 'explore' && detail?.kind === 'travaux' ? detail.id : null} onTravaux={openTravaux} />
-      {previewRoute != null && previewRoute !== highlightRoute && <RoutePreviewCard net={net} route={previewRoute} now={now} />}
+      {previewRoute != null && previewRoute !== highlightRoute && <RoutePreviewCard net={net} route={previewRoute} now={now} onEnter={() => preview.enter(previewRoute)} onLeave={() => preview.leave(previewRoute)} />}
       <header class="top-zone">
       {/* piste B : titre de la page pour les lecteurs d'écran (la commune ; chaque écran a ensuite son titre de niveau 2) */}
       {INTERFACE_B && <h1 class="sr-only">{identite?.nom || commune?.nom || net.tenant.name} : carte, transports et sorties</h1>}
@@ -663,8 +675,8 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
           <strong>{identite?.nom || commune?.nom || net.tenant.name}</strong><em>avec {BRAND.name}</em>
         </span>
         )}
-        <span class="top-actions">
-          <span class="basemap-wrap">
+        <div class="top-actions">
+          <div class="basemap-wrap">
             <button ref={basemapBtn} class="icon-btn floating" onClick={() => setBasemapOpen(o => !o)} aria-label="Carte : fond et éléments affichés" aria-expanded={basemapOpen} aria-controls="basemap-menu"><Icon name="layers" /></button>
             {basemapOpen && (
               <div class="basemap-menu" id="basemap-menu" role="group" aria-label="Carte"
@@ -684,9 +696,9 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
                   kinds={kinds} toggle={toggleKind} setGroup={setKindGroup} onLegende={m => { setMenu(m); setBasemapOpen(false) }} />
               </div>
             )}
-          </span>
+          </div>
           {!INTERFACE_B && <button class="icon-btn floating" onClick={locate} aria-label="Me localiser"><Icon name="locate" /></button>}
-        </span>
+        </div>
       </div>
       {INTERFACE_B && (!enLigne || avisPosition) && (
         <div class="etats">
@@ -791,7 +803,7 @@ function PoiLegend({ pois, shown, onShown, masquees, basculer, onClose }: {
       </div>
       <ul class={`poi-legend-list${shown ? '' : ' off'}`}>{cats.filter(c => !c.pratique).map(ligne)}</ul>
       {pratiques.length > 0 && <>
-        <h3 class="poi-legend-groupe" id="legende-pratiques">Couches pratiques <span>à activer, visibles en zoomant sur une rue</span></h3>
+        <h2 class="poi-legend-groupe" id="legende-pratiques">Couches pratiques <span>à activer, visibles en zoomant sur une rue</span></h2>
         <ul class={`poi-legend-list${shown ? '' : ' off'}`} aria-labelledby="legende-pratiques">{pratiques.map(ligne)}</ul>
       </>}
       <p class="tip-src">Visibles en zoomant sur un quartier. Touchez un lieu pour ses horaires et l’itinéraire. Données OpenStreetMap.</p>
@@ -906,6 +918,14 @@ function Sheet({ snap, setSnap, onHeight, desktop, barre, rubrique, scrollKey, f
       el.removeEventListener('touchcancel', fin)
     }
   }, [desktop])
+  // au clavier, entrer dans le volet replié l'ouvre à moitié : l'élément actif ne reste jamais caché
+  const entreeClavier = (e: FocusEvent) => {
+    const el = e.target as HTMLElement, zone = scroller.current
+    if (desktop || snap !== 'peek' || !zone || el === zone || !el.matches(':focus-visible')) return
+    if (el.getBoundingClientRect().bottom + zone.scrollTop <= zone.getBoundingClientRect().bottom) return
+    setSnap('half')
+    setTimeout(() => { if (document.activeElement === el) el.scrollIntoView({ block: 'nearest' }) }, 300)
+  }
   // ordinateur : le panneau latéral se masque (état « replié ») pour laisser toute la carte
   const masque = desktop && snap === 'peek'
   const plier = desktop && (
@@ -924,7 +944,7 @@ function Sheet({ snap, setSnap, onHeight, desktop, barre, rubrique, scrollKey, f
         </div>
       )}
       {fermer && <button class="icon-btn sheet-fermer" onClick={fermer} aria-label="Fermer la rubrique" title="Fermer la rubrique"><Icon name="close" /></button>}
-      <main class="sheet-scroll" id="contenu" tabIndex={-1} ref={scroller as any}
+      <main class="sheet-scroll" id="contenu" tabIndex={-1} ref={scroller as any} onFocusIn={entreeClavier as any}
         onScroll={INTERFACE_B && !desktop && snap === 'peek' ? e => { if (e.currentTarget.scrollTop) e.currentTarget.scrollTop = 0 } : undefined}>{children}</main>
     </div></>
   )

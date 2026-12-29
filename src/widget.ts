@@ -87,7 +87,7 @@ const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u
 const metres = (a: { lat: number; lon: number }, b: { lat: number; lon: number }) =>
   Math.hypot((a.lat - b.lat) * 111_000, (a.lon - b.lon) * 111_000 * Math.cos(a.lat * Math.PI / 180))
 const shortName = (data: WData, stop: WStop) => stop.name.replace(new RegExp(`^${data.name},\\s*`, 'i'), '')
-const pill = (r: WRoute) => `<span class="w-pill" style="background:${esc(r.color)};color:${esc(r.text)}" aria-label="Ligne ${esc(r.short)}">${esc(r.short)}</span>`
+const pill = (r: WRoute) => `<span class="w-pill" style="background:${esc(r.color)};color:${esc(r.text)}"><span class="sr">Ligne </span>${esc(r.short)}</span>`
 
 /** Départs d'un arrêt regroupés par ligne et direction (au plus 2 par groupe dans les 3 h), les plus proches d'abord. */
 function groupsOf(data: WData, stop: WStop, now: { date: string; sec: number }) {
@@ -112,7 +112,7 @@ function rowsHtml(data: WData, groups: ReturnType<typeof groupsOf>, max = 99) {
 // source des horaires : celle de chaque flux affiché ; encarts plus anciens : la collectivité du territoire
 const source = (data: WData) => data.sources?.length ? data.sources.map(esc).join(' · ')
   : data.territory ? `${esc(data.territory)} (Licence Ouverte)` : 'données ouvertes (Licence Ouverte)'
-const credit = (data: WData) => `<p class="w-muted w-credit">Horaires théoriques, sans retards en temps réel. Données : ${source(data)} · <a href="./a-propos.html" target="_blank" rel="noopener">${BRAND.name}, service indépendant</a>.</p>`
+const credit = (data: WData) => `<p class="w-muted w-credit">Horaires théoriques, sans retards en temps réel. Données : ${source(data)} · <a href="./a-propos.html" target="_blank" rel="noopener">${BRAND.name}, service indépendant<span class="sr"> (nouvel onglet)</span></a>.</p>`
 const linkHtml = (href: string, label: string, cls = 'w-link') =>
   `<a class="${cls}" href="${esc(href)}" target="_blank" rel="noopener">${label}<span class="sr"> (nouvel onglet)</span> ↗</a>`
 /** Lien vers l'application (ou la page publique de la commune) : rien quand il est masqué (&liens=non). */
@@ -205,7 +205,7 @@ function render(data: WData) {
     const rows = [...groups.values()].sort((a, b) => a.next[0].wait - b.next[0].wait).map(g => {
       const r = data.routes[g.route]
       return `<li class="w-row">
-        <span class="w-pill" style="background:${esc(r.color)};color:${esc(r.text)}" aria-label="Ligne ${esc(r.short)}">${esc(r.short)}</span>
+        <span class="w-pill" style="background:${esc(r.color)};color:${esc(r.text)}"><span class="sr">Ligne </span>${esc(r.short)}</span>
         <span class="w-head"><span class="sr">vers </span>${esc(g.head)}</span>
         <span class="w-when">${g.next.map(n => when(n.wait, n.at)).join('<span class="w-sep" aria-hidden="true"> · </span><span class="sr">, puis </span>')}</span>
       </li>`
@@ -224,7 +224,7 @@ function render(data: WData) {
     ${stops}
     <footer class="w-foot">
       ${appli(lien, 'Calculer un itinéraire')}
-      <p class="w-muted">Horaires théoriques, sans retards en temps réel. Données : ${source(data)} · <a href="./a-propos.html" target="_blank" rel="noopener">${BRAND.name}, service indépendant</a>.</p>
+      <p class="w-muted">Horaires théoriques, sans retards en temps réel. Données : ${source(data)} · <a href="./a-propos.html" target="_blank" rel="noopener">${BRAND.name}, service indépendant<span class="sr"> (nouvel onglet)</span></a>.</p>
     </footer>`
   root.removeAttribute('aria-busy')
 }
@@ -253,7 +253,7 @@ function bannerHtml(data: WData) {
     .sort((a, b) => (RANG[a.gravite] ?? 2) - (RANG[b.gravite] ?? 2))
   if (!active.length) return ''
   return `<section class="w-msgs" aria-label="Messages de la mairie">${active.map(m => `<div class="w-msg${m.gravite === 'alerte' ? ' danger' : m.gravite === 'perturbation' ? ' warn' : ''}">
-    <strong>${m.gravite === 'alerte' ? 'Alerte · ' : ''}${esc(m.titre)}</strong>${format !== 'compact' && m.texte ? `<span>${esc(m.texte)}</span>` : ''}${m.lien && format !== 'compact' ? ` <a class="w-link" href="${esc(m.lien)}" target="_blank" rel="noopener">En savoir plus ↗</a>` : ''}</div>`).join('')}</section>`
+    <strong>${m.gravite === 'alerte' ? 'Alerte · ' : ''}${esc(m.titre)}</strong>${format !== 'compact' && m.texte ? `<span>${esc(m.texte)}</span>` : ''}${m.lien && format !== 'compact' ? ` <a class="w-link" href="${esc(m.lien)}" target="_blank" rel="noopener">En savoir plus ↗<span class="sr"> (nouvel onglet)</span></a>` : ''}</div>`).join('')}</section>`
 }
 
 function draw(data: WData) {
@@ -357,7 +357,7 @@ async function renderAgenda(grille: boolean) {
     ${items ? `<ul class="${grille ? 'w-grille' : 'w-evts'}">${items}</ul>` : '<p class="w-muted w-vide">Aucun événement à venir pour le moment.</p>'}
     <footer class="w-foot">
       ${appli(lien, 'Voir sur la carte', 'w-link')}
-      <p class="w-muted w-credit">${alentours ? 'Événements publiés par les mairies et repris des agendas publics' : repris.length ? 'Événements publiés par la mairie et repris des agendas publics' : 'Événements publiés par la mairie'} · <a href="${esc(ics)}" rel="noopener">${alentours || repris.length ? 's’abonner aux événements de la mairie' : 's’abonner'} (calendrier iCal)</a> · <a href="./a-propos.html" target="_blank" rel="noopener">${BRAND.name}, service indépendant</a>.</p>
+      <p class="w-muted w-credit">${alentours ? 'Événements publiés par les mairies et repris des agendas publics' : repris.length ? 'Événements publiés par la mairie et repris des agendas publics' : 'Événements publiés par la mairie'} · <a href="${esc(ics)}" rel="noopener">${alentours || repris.length ? 's’abonner aux événements de la mairie' : 's’abonner'} (calendrier iCal)</a> · <a href="./a-propos.html" target="_blank" rel="noopener">${BRAND.name}, service indépendant<span class="sr"> (nouvel onglet)</span></a>.</p>
     </footer>`
   root.removeAttribute('aria-busy')
 }
@@ -386,7 +386,7 @@ async function main() {
     draw(data)
     setInterval(() => draw(data), 30_000)
   } catch {
-    root.innerHTML = `<p class="w-muted">Horaires indisponibles pour le moment. ${appli(lien, 'Ouvrir la carte')}</p>`
+    root.innerHTML = `<h1 class="sr">Prochains départs</h1><p class="w-muted">Horaires indisponibles pour le moment. ${appli(lien, 'Ouvrir la carte')}</p>`
     root.removeAttribute('aria-busy')
   }
 }

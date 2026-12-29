@@ -1,6 +1,6 @@
 // Petits composants d'interface partagés.
 import { BRAND } from './brand'
-import { createContext, type ComponentChildren } from 'preact'
+import { createContext, toChildArray, type ComponentChildren } from 'preact'
 import { useContext, useState } from 'preact/hooks'
 import { Network, Route, fmtHM, fmtDay, addDays, parisNow, RANG_GRAVITE, distance, parAuteur, walkSeconds, type IdentiteCommune, type MairieMessage } from './net'
 import { storageKey } from './tenant'
@@ -207,6 +207,12 @@ export function Bloc({ id, icon, titre, sous, action, discret = false, children 
   )
 }
 
+/** Suite de cartes, de rangées ou de pastilles : une vraie liste (nombre d'éléments annoncé), sans changer la mise en page. */
+export function Liste({ class: classe = 'liste', children }: { class?: string; children?: ComponentChildren }) {
+  const l = toChildArray(children)
+  return l.length ? <ul class={classe}>{l.map((c, i) => <li key={(typeof c === 'object' && c.key) || i}>{c}</li>)}</ul> : null
+}
+
 export function Empty({ icon = 'info', title, children }: { icon?: string; title: string; children?: ComponentChildren }) {
   return (
     <div class="empty">
@@ -308,7 +314,7 @@ export function MairieMessages({ messages, title, dansBloc = false }: { messages
               <div class="small muted">
                 {upcoming ? `À partir du ${fmt(m.debut)}` : `Jusqu'au ${fmt(m.fin)}`}{m.lignes.length ? ` · ligne${m.lignes.length > 1 ? 's' : ''} ${m.lignes.join(', ')}` : ''} · {parAuteur(m.commune_nom, m.agglo, true)}
               </div>
-              {m.lien && <a class="small" href={m.lien} target="_blank" rel="noopener">En savoir plus ↗</a>}
+              {m.lien && <a class="small" href={m.lien} target="_blank" rel="noopener">En savoir plus ↗<span class="sr-only"> (nouvel onglet)</span></a>}
             </div>
           </article>
         )

@@ -2,7 +2,7 @@
 import { useMemo } from 'preact/hooks'
 import { distance, parAuteur, type Network, type Travaux } from '../net'
 import { normalize } from '../search'
-import { Bloc, DistanceVous, Header, Icon, ReportLink } from '../ui'
+import { Bloc, DistanceVous, Header, Icon, ReportLink, Liste } from '../ui'
 import { PlaceCard } from './explore'
 
 const dateLongue = (d: string, mois = true) =>
@@ -38,7 +38,7 @@ export function TravauxProches({ travaux, today, pos, onOpen }: {
   if (!l.length) return null
   return (
     <Bloc id="travaux-title" icon="alert" titre="Travaux" sous={pos.simulated ? 'En cours ou cette semaine' : 'Près de vous, en cours ou cette semaine'}>
-      {l.slice(0, 3).map(t => <TravauxRow key={t.id} t={t} today={today} onOpen={onOpen} />)}
+      <Liste>{l.slice(0, 3).map(t => <TravauxRow key={t.id} t={t} today={today} onOpen={onOpen} />)}</Liste>
     </Bloc>
   )
 }
@@ -63,7 +63,7 @@ export function TravauxView({ net, t, now, pos, onBack, onPlace, onGo }: {
         <section>
           <h3 class="section-title"><Icon name="bus" size={16} /> Arrêts près des travaux</h3>
           <p class="muted small">Un arrêt déplacé ou une ligne déviée est signalé dans l’info trafic.</p>
-          {stops.map(s => <PlaceCard key={s.i} net={net} place={s.i} now={now} dist={s.d} onOpen={onPlace} />)}
+          <Liste>{stops.map(s => <PlaceCard key={s.i} net={net} place={s.i} now={now} dist={s.d} onOpen={onPlace} />)}</Liste>
         </section>
       )}
       <p class="muted small">{t.source

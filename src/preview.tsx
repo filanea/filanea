@@ -4,14 +4,14 @@ import { Pill } from './ui'
 
 type Now = { date: string; sec: number }
 
-export function RoutePreviewCard({ net, route, now }: { net: Network; route: number; now: Now }) {
+export function RoutePreviewCard({ net, route, now, onEnter, onLeave }: { net: Network; route: number; now: Now; onEnter: () => void; onLeave: () => void }) {
   const r = net.routes[route]
   const name = (s: number) => net.places[net.stops[s].place].name
   const dirs = [0, 1].map(d => referenceTrip(net, route, d)).filter((t): t is NonNullable<typeof t> => !!t)
   const today = tripsOfRoute(net, route, now.date).flat().sort((a, b) => a.dep[0] - b.dep[0])
   const next = today.find(t => t.dep[0] >= now.sec)
   return (
-    <div class="route-preview" role="status" aria-live="polite">
+    <div class="route-preview" role="status" aria-live="polite" onMouseEnter={onEnter} onMouseLeave={onLeave}>
       <div class="rp-head">
         <Pill route={r} />
         <span class="rp-title"><strong>{r.long}</strong><small>{KIND_LABEL[r.kind]} · {r.agency}</small></span>

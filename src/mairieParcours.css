@@ -24,6 +24,10 @@
 .p-seg button[aria-pressed=true] { background: var(--brand); color: var(--brand-ink); }
 .p-outil { min-height: 48px; padding: 0 14px; font-weight: 600; font-size: 14px; color: var(--text); cursor: pointer; }
 .p-outil:disabled { color: #767b79; cursor: default; }
+/* mire du centre : seulement quand le clavier est sur la carte ou sur « Point au centre » */
+.p-mire { display: none; position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; margin: -17px 0 0 -17px; pointer-events: none;
+  background: linear-gradient(#151b3d, #151b3d) center / 3px 100% no-repeat, linear-gradient(#151b3d, #151b3d) center / 100% 3px no-repeat; filter: drop-shadow(0 0 2px #fff) drop-shadow(0 0 2px #fff); }
+.p-carte-zone:has(canvas:focus-visible, #p-centre:hover, #p-centre:focus-visible) .p-mire { display: block; }
 .p-aide { position: absolute; left: 12px; bottom: 12px; max-width: min(420px, calc(100% - 24px)); margin: 0; padding: 8px 14px; border-radius: 12px; background: rgba(26, 35, 102, .92); color: #fff; font-size: 14px; pointer-events: none; }
 .p-credits { position: absolute; right: 0; bottom: 0; margin: 0; padding: 1px 8px; font-size: 11px; background: rgba(255, 255, 255, .85); border-radius: 8px 0 0; }
 .p-point { width: 20px; height: 20px; border-radius: 50%; background: #fff; border: 5px solid var(--c); box-shadow: 0 1px 5px rgba(0, 0, 0, .35); cursor: grab; }

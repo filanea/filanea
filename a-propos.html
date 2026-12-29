@@ -19,6 +19,10 @@
     h3 { font-size: 1rem; margin: 1.4em 0 .2em; }
     .muted { color: var(--muted); }
     nav.toc { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 14px 0 0; font-size: .95rem; }
+    main:focus { outline: none; }
+    :focus-visible { outline: 3px solid var(--text); outline-offset: 2px; border-radius: 4px; }
+    .evitement { position: absolute; left: 16px; top: -100px; z-index: 2; padding: 12px 18px; border-radius: 12px; background: var(--text); color: var(--bg); font-weight: 600; }
+    .evitement:focus { top: 12px; }
     .back { display: inline-block; margin-bottom: 8px; font-size: .95rem; }
     dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: .6em 0; }
     dt { color: var(--muted); }
@@ -35,7 +39,8 @@
   </style>
 </head>
 <body>
-<main>
+<a class="evitement" href="#contenu">Aller au contenu</a>
+<main id="contenu" tabindex="-1">
   <a class="back" href="./">← Retour à {{NOM}}</a>
   <h1>À propos de {{NOM}}</h1>
   <p class="muted">Horaires, prochains départs et itinéraires des bus, cars et trains des petits territoires, construits à partir des données publiées en open data par les réseaux.</p>
@@ -63,8 +68,8 @@
   <h2 id="donnees">Données et responsabilité</h2>
   <p>Les horaires sont les <strong>horaires théoriques</strong> publiés par les réseaux. Ils ne tiennent pas compte des retards, travaux ou déviations, sauf quand le réseau publie ces informations en temps réel (trains SNCF). <strong>En cas de doute, l'information officielle du réseau fait foi.</strong> Les données sont mises à jour automatiquement chaque jour où un réseau publie une nouvelle version, et au moins chaque semaine ; un contrôle bloque la publication de données incomplètes.</p>
   <p>Le détail des sources de chaque territoire (flux, dates de validité, corrections appliquées) figure sur la carte, rubrique <em>Bus › Mes trajets › Sources et qualité des données</em>.</p>
-  <div class="wrap" tabindex="0" role="region" aria-label="Tableau des données et de leurs sources"><table>
-    <thead><tr><th>Données</th><th>Source</th><th>Licence</th></tr></thead>
+  <div class="wrap" tabindex="0" role="region" aria-label="Tableau des données et de leurs sources"><table aria-label="Données et leurs sources">
+    <thead><tr><th scope="col">Données</th><th scope="col">Source</th><th scope="col">Licence</th></tr></thead>
     <tbody>
       <tr><td>Horaires des bus, cars et transport à la demande</td><td>réseaux et collectivités, via <a href="https://transport.data.gouv.fr/" rel="noopener">transport.data.gouv.fr</a></td><td>Licence Ouverte (Etalab)</td></tr>
       <tr><td>Horaires des trains</td><td>SNCF ; CFF via <a href="https://opentransportdata.swiss/" rel="noopener">opentransportdata.swiss</a></td><td>licences des producteurs</td></tr>
@@ -118,8 +123,8 @@
   </script>
   <h3>Services tiers appelés par votre navigateur</h3>
   <p>Comme tout site, ces services reçoivent l'adresse IP de votre appareil au moment de la requête :</p>
-  <div class="wrap" tabindex="0" role="region" aria-label="Tableau des services tiers appelés par votre navigateur"><table>
-    <thead><tr><th>Service</th><th>Pour quoi</th><th>Ce qui est transmis</th></tr></thead>
+  <div class="wrap" tabindex="0" role="region" aria-label="Tableau des services tiers appelés par votre navigateur"><table aria-label="Services tiers appelés par votre navigateur">
+    <thead><tr><th scope="col">Service</th><th scope="col">Pour quoi</th><th scope="col">Ce qui est transmis</th></tr></thead>
     <tbody>
       <tr><td><a href="https://openfreemap.org/privacy/" rel="noopener">OpenFreeMap</a> (Hongrie), diffusé par Cloudflare (États-Unis)</td><td>fond de carte</td><td>les portions de carte affichées</td></tr>
       <tr><td>CyclOSM, par <a href="https://www.openstreetmap.fr/" rel="noopener">OpenStreetMap France</a> (carte vélo, si elle est affichée)</td><td>fond de carte</td><td>les portions de carte affichées</td></tr>
@@ -138,16 +143,22 @@
   <h2 id="accessibilite">Accessibilité</h2>
   <p>Roland Louche EI s'engage à rendre {{NOM}} accessible conformément à l'article 47 de la loi n° 2005-102 du 11 février 2005. Cette déclaration s'applique à la carte (<code>carte.filanea.fr</code>), aux encarts publiés sur les sites des communes et à l'espace mairie.</p>
   <h3>État de conformité</h3>
-  <p><strong>{{NOM}} est non conforme</strong> au <abbr title="Référentiel général d'amélioration de l'accessibilité">RGAA</abbr> 4.1 : aucun audit complet selon la méthode du référentiel n'a encore été réalisé.</p>
-  <p>Une auto-évaluation a été menée le 19 novembre 2026 sur 17 écrans (accueil, carte, fiches de ligne et d'arrêt, itinéraire, info trafic, mes trajets, les trois formats d'encart, cette page, l'espace mairie). Les défauts relevés ont été corrigés : contraste de l'anneau de focus et des bordures, lien d'évitement, zones et titres de page, commandes utilisables au clavier. Les tests automatiques ne signalent plus d'erreur sur ces écrans.</p>
-  <p>La nouvelle interface (décembre 2026) a été contrôlée le 16 décembre 2026 sur 24 écrans : accueil, rubriques Près d'ici, Bus, Lieux, Agenda, Balades et Trafic, fiches de ligne, d'arrêt, de lieu, d'événement et de balade, recherche, itinéraire, encarts, cette page et les dix rubriques de l'espace mairie. Corrigés : le focus va au titre de la fiche qui s'ouvre et revient au titre de la rubrique au retour, il reste dans le champ après le choix d'une destination au clavier, titres manquants ou mal ordonnés, contraste d'un sous-titre, taille de quelques liens au doigt.</p>
+  <p><strong>{{NOM}} est partiellement conforme</strong> au <abbr title="Référentiel général d'amélioration de l'accessibilité">RGAA</abbr> 4.1.2, en raison des non-conformités et des vérifications restantes énumérées ci-dessous.</p>
+  <h3>Résultats des tests</h3>
+  <p>L'auto-évaluation menée par l'éditeur le 29 décembre 2026 sur les 106 critères montre que <strong>67 des 70 critères applicables sont respectés (95,7 %)</strong>. Il ne s'agit pas d'un audit réalisé par un organisme extérieur.</p>
   <h3>Contenus non accessibles ou non encore vérifiés</h3>
+  <p>Trois critères ne sont pas encore prouvés et sont comptés comme non respectés :</p>
   <ul>
-    <li>La carte interactive n'est pas exploitable avec un lecteur d'écran. Toutes ses informations sont disponibles autrement : arrêts proches, fiches des lignes et des arrêts, recherche et itinéraires.</li>
-    <li>Les parcours avec un lecteur d'écran (VoiceOver, NVDA) n'ont pas encore été testés.</li>
+    <li>compatibilité des composants interactifs avec les lecteurs d'écran (critère 7.1) : aucun parcours n'a encore été testé avec VoiceOver ou NVDA ;</li>
+    <li>annonce des messages d'état (critère 7.5) : même raison ;</li>
+    <li>validité du code (critère 8.2) : contrôlée par nos outils, pas encore par le validateur du W3C.</li>
   </ul>
+  <h3>Contenus non soumis à l'obligation d'accessibilité</h3>
+  <p>La carte interactive n'est pas exploitable avec un lecteur d'écran. Ses informations essentielles sont disponibles autrement : arrêts proches, fiches des lignes, des arrêts et des lieux, agenda, balades, recherche et itinéraires.</p>
   <h3>Établissement de cette déclaration</h3>
-  <p>Déclaration établie le 19 novembre 2026, mise à jour le 16 décembre 2026. Technologies utilisées : HTML, CSS, JavaScript, SVG, WAI-ARIA. Vérifications : tests automatiques axe-core 4.10 dans Chrome, navigation au clavier, affichage à 320 px de large et avec un espacement de texte augmenté, calcul des contrastes.</p>
+  <p>Déclaration établie le 19 novembre 2026, mise à jour le 29 décembre 2026. Technologies utilisées : HTML, CSS, JavaScript, SVG, WAI-ARIA.</p>
+  <p>Écrans vérifiés : accueil, rubriques Près d'ici, Bus, Lieux, Agenda, Balades et Trafic, fiches de ligne, d'arrêt, de lieu, d'événement, de balade et de chantier, recherche, itinéraire et réservation, Mes trajets, tarifs, sources, carte en liste, les cinq formats d'encart, cette page, la connexion et les dix rubriques de l'espace mairie.</p>
+  <p>Vérifications : tests automatiques axe-core 4.14 dans Chrome, navigation au clavier, affichage à 320 px de large, en paysage et avec un espacement de texte augmenté, contrastes, lecture du code.</p>
   <h3>Retour d'information et contact</h3>
   <p>Si vous ne parvenez pas à accéder à une information ou à un service, écrivez à <a href="mailto:{{CONTACT}}?subject=Accessibilit%C3%A9%20Filanea">{{CONTACT}}</a> : nous vous répondrons et vous fournirons l'information sous une autre forme. </p>
   <h3>Voies de recours</h3>
@@ -163,7 +174,7 @@
     <li><strong>Une question sur un horaire, un tarif, une réservation</strong> : le réseau concerné (coordonnées sur la carte, rubrique <em>Bus › Mes trajets › Services</em>).</li>
     <li><strong>Un problème avec la carte ou un encart</strong>, une commune intéressée : <a href="mailto:{{CONTACT}}?subject={{NOM}}">{{CONTACT}}</a>.</li>
   </ul>
-  <p class="muted">Page mise à jour le 16 décembre 2026.</p>
+  <p class="muted">Page mise à jour le 29 décembre 2026.</p>
 </main>
 </body>
 </html>

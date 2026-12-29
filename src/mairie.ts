@@ -138,13 +138,17 @@ async function api<T = any>(path: string, opts: { method?: string; body?: unknow
 
 // ------------------------------------------------------------------ connexion
 
+/** Titre de l'onglet du navigateur : la rubrique ouverte, puis la commune. */
+const titrePage = (...x: (string | undefined)[]) => { document.title = [...x.filter(Boolean), 'Espace mairie', BRAND.name].join(' · ') }
+
 function connexion(info?: string) {
+  titrePage('Connexion')
   compteEl.innerHTML = ''
   lienExport()
   app.innerHTML = `
     <div class="m-login-wrap">
       <div class="m-login-aside">
-        <h2>La carte de votre commune, tenue par vous</h2>
+        <p class="m-login-titre">La carte de votre commune, tenue par vous</p>
         <ul>
           <li>${ic('alert')}<span><strong>Prévenez vos habitants</strong>Travaux, route barrée, alerte : votre message s'affiche sur la carte et sur votre site.</span></li>
           <li>${ic('pin')}<span><strong>Faites vivre la carte</strong>Événements, balades, lieux : chacun avec son « Comment y aller » en bus, à pied ou à vélo.</span></li>
@@ -153,7 +157,7 @@ function connexion(info?: string) {
         <div class="m-tiles" aria-hidden="true">${'<i></i>'.repeat(6)}</div>
       </div>
       <section class="m-login" aria-labelledby="t-cnx">
-        <h1 id="t-cnx">Espace mairie</h1>
+        <h1 id="t-cnx" tabindex="-1">Espace mairie</h1>
         <p class="m-muted">Connectez-vous avec l'adresse e-mail enregistrée pour votre mairie.</p>
         ${info ? `<p class="m-badge ok" role="status">${esc(info)}</p>` : ''}
         <form id="f-cnx">
@@ -163,15 +167,18 @@ function connexion(info?: string) {
         <p class="m-small m-muted">Pas de mot de passe : un lien valable 15 minutes vous est envoyé par e-mail. Votre adresse doit avoir été enregistrée par l'équipe ${esc(BRAND.name)}.</p>
       </section>
     </div>`
+  if (info) $('#t-cnx').focus() // déconnexion ou lien expiré : le bouton utilisé a disparu
   $<HTMLFormElement>('#f-cnx').onsubmit = async e => {
     e.preventDefault()
     const email = (new FormData(e.target as HTMLFormElement).get('email') as string).trim()
     try {
       await api('/connexion', { body: { email } })
       app.innerHTML = `<section class="m-card m-login" style="max-width:560px;margin:32px auto"><div class="m-done"><span class="m-done-ic">${ic('mail')}</span><div>
-        <h1>Vérifiez votre messagerie</h1>
+        <h1 tabindex="-1" id="t-envoi">Vérifiez votre messagerie</h1>
         <p>Si l'adresse <strong>${esc(email)}</strong> est enregistrée, un lien de connexion vient de lui être envoyé. Il est valable 15 minutes.</p>
         <p class="m-small m-muted">Rien reçu après quelques minutes ? Regardez dans les indésirables, puis <a href="./mairie.html">recommencez</a> ou écrivez à ${esc(BRAND.contact)}.</p></div></div></section>`
+      titrePage('Lien envoyé')
+      $('#t-envoi').focus() // le bouton qui avait le focus a disparu : la suite est lue d'ici
     } catch (err) { statut((err as Error).message) }
   }
 }
@@ -329,11 +336,12 @@ function rendre() {
       <section class="m-hero" aria-labelledby="t-commune">
         <h1 id="t-commune">${identite.logo ? `<img class="m-logo" src="${esc(logoUrl(identite.logo))}" alt="" />` : ''}${esc(identite.nom || ctx.nom)}</h1>
         <p>${estAgglo() ? `Intercommunalité · réseau ${esc(ctx.reseau)} · ${n} ligne${n > 1 ? 's' : ''}` : `Réseau ${esc(ctx.reseau)} · ${n} ligne${n > 1 ? 's desservent' : ' dessert'} les arrêts de la commune`}</p>
-        <div class="m-lines" aria-label="Lignes">${ctx.lignes.map(l => `<span class="pill" style="background:${esc(l.couleur)};color:${esc(l.texte)}" title="${esc(l.nom)}">${esc(l.code)}</span>`).join('')}</div>
+        <ul class="m-lines" aria-label="Lignes">${ctx.lignes.map(l => `<li class="pill" style="background:${esc(l.couleur)};color:${esc(l.texte)}" title="${esc(l.nom)}">${esc(l.code)}</li>`).join('')}</ul>
       </section>
       <div class="m-tabs" role="tablist" aria-label="Rubriques" aria-orientation="${vertical ? 'vertical' : 'horizontal'}">${tabs.map(([k, l, i, info]) => `<button role="tab" id="tab-${k}" data-t="${k}" aria-controls="m-vue" aria-selected="${k === onglet}" tabindex="${k === onglet ? 0 : -1}"><span class="m-arret" aria-hidden="true"></span>${ic(i)}<span>${l}${info ? `<small${k === 'messages' && enCours ? ' class="chaud"' : ''}><span class="m-sr"> : </span>${info}</small>` : ''}</span></button>`).join('')}</div>
     </aside>
     <div id="m-vue" class="m-vue" role="tabpanel" aria-labelledby="tab-${onglet}"></div>`
+  titrePage(tabs.find(([k]) => k === onglet)?.[1], identite.nom || ctx.nom)
   const boutons = $$<HTMLButtonElement>('[data-t]')
   const choisir = (k: string, focus = false) => { if (!quitterDessin() || !quitterPanneau()) return; panneauModifie = false; fermerCarteLieu(); onglet = k as typeof onglet; rendre(); if (focus) $<HTMLButtonElement>(`#tab-${k}`).focus() }
   boutons.forEach((b, i) => {
@@ -890,7 +898,7 @@ function champAdresse(vue: HTMLElement, f: HTMLFormElement) {
   const placer = (ft: Adresse) => {
     const [lon, lat] = ft.geometry.coordinates
     f.lat.value = String(lat); f.lon.value = String(lon)
-    geo.innerHTML = `Position trouvée : ${esc(ft.properties.label)} · <a href="https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=18/${lat}/${lon}" target="_blank" rel="noopener">vérifier sur la carte</a>`
+    geo.innerHTML = `Position trouvée : ${esc(ft.properties.label)} · <a href="https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=18/${lat}/${lon}" target="_blank" rel="noopener">vérifier sur la carte<span class="m-sr"> (nouvel onglet)</span></a>`
   }
   const choisir = (i: number) => { const ft = sugg[i]; if (!ft) return; inp.value = ft.properties.name; placer(ft); fermer() }
   const surligner = (i: number) => {
@@ -1035,7 +1043,7 @@ async function vueEvenements(vue: HTMLElement, edition?: Evenement, ouvert = !!e
     const c = choix[Number((ev.target as HTMLSelectElement).value)]
     if (!c) return
     el('lieu').value = c.nom; el('adresse').value = c.adresse; el('lat').value = String(c.lat); el('lon').value = String(c.lon)
-    $('#geo', vue).innerHTML = `Position : ${esc(c.nom)} · <a href="https://www.openstreetmap.org/?mlat=${c.lat}&mlon=${c.lon}#map=18/${c.lat}/${c.lon}" target="_blank" rel="noopener">vérifier sur la carte</a>`
+    $('#geo', vue).innerHTML = `Position : ${esc(c.nom)} · <a href="https://www.openstreetmap.org/?mlat=${c.lat}&mlon=${c.lon}#map=18/${c.lat}/${c.lon}" target="_blank" rel="noopener">vérifier sur la carte<span class="m-sr"> (nouvel onglet)</span></a>`
   }
   const fermer = () => { fermerTiroir(); vueEvenements(vue) }
   const annuler = $('#b-annuler', vue); if (annuler) annuler.onclick = () => { if (quitterPanneau()) fermer() }
@@ -1847,6 +1855,12 @@ async function vueCommunes(vue: HTMLElement, activer?: Membre, mode: 'activer' |
   finVolets(vue, !!activer, () => { fermerTiroir(); vueCommunes(vue) })
 }
 
+/** Tableau de chiffres : en-têtes de colonnes et de lignes déclarés, titre lu avec le tableau. */
+const tableau = (premiere: string, colonnes: string[], lignes: (string | number)[][], titre: string) => `
+  <div class="m-card m-table" tabindex="0" role="region" aria-label="${esc(titre)}"><table aria-label="${esc(titre)}">
+    <thead><tr><th scope="col">${esc(premiere)}</th>${colonnes.map(c => `<th scope="col" class="n">${esc(c)}</th>`).join('')}</tr></thead>
+    <tbody>${lignes.map(([k, ...v]) => `<tr><th scope="row">${esc(k)}</th>${v.map(x => `<td class="n">${x}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
+
 async function vueStats(vue: HTMLElement, mois = auj().slice(0, 7)) {
   const s = await api<Stats>(`/communes/${commune.slug}/stats?mois=${mois}`)
   const total = s.jours.reduce((a, j) => a + j.affichages, 0)
@@ -1867,13 +1881,12 @@ async function vueStats(vue: HTMLElement, mois = auj().slice(0, 7)) {
     <h3>Par jour</h3>
     <div class="m-bars" role="img" aria-label="Affichages par jour en ${fmtMois(mois)}, de 0 à ${max}">${s.jours.map(j => `<div class="${j.affichages ? '' : 'zero'}" style="height:${(j.affichages / max) * 100}%" title="${fmtDate(j.jour)} : ${j.affichages}"></div>`).join('')}</div>
     <div class="m-axis"><span>1er</span><span>${s.jours.length}</span></div>
+    <details class="m-jours"><summary>Les chiffres jour par jour</summary>${tableau('Jour', ['Affichages'], s.jours.map(j => [fmtDate(j.jour), j.affichages]), 'Affichages par jour')}</details>
     <h3>Six derniers mois</h3>
-    <div class="m-card m-table" tabindex="0" role="region" aria-label="Six derniers mois"><table><thead><tr><th>Mois</th><th class="n">Affichages</th><th class="n">Clics vers la carte</th></tr></thead>
-      <tbody>${s.historique.slice().reverse().map(x => `<tr><td>${fmtMois(x.mois)}</td><td class="n">${x.affichages}</td><td class="n">${x.clics}</td></tr>`).join('')}</tbody></table></div>
-    ${s.formats.length ? `<h3>Où l'encart est vu</h3><div class="m-card m-table" tabindex="0" role="region" aria-label="Où l'encart est vu"><table><tbody>
-      ${s.sites.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${v}</td></tr>`).join('')}
-      <tr><th colspan="2">Formats</th></tr>${s.formats.map(([k, v]) => `<tr><td>${esc({ complet: 'Complet', compact: 'Compact', venir: 'Comment venir', agenda: 'Agenda', grille: 'Agenda en grille' }[k] ?? k)}</td><td class="n">${v}</td></tr>`).join('')}
-      <tr><th colspan="2">Appareils</th></tr>${s.appareils.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${v}</td></tr>`).join('')}</tbody></table></div>` : ''}
+    ${tableau('Mois', ['Affichages', 'Clics vers la carte'], s.historique.slice().reverse().map(x => [fmtMois(x.mois), x.affichages, x.clics]), 'Six derniers mois')}
+    ${s.formats.length ? `<h3>Où l'encart est vu</h3>${([
+      ['Site', s.sites], ['Format', s.formats.map(([k, v]) => [{ complet: 'Complet', compact: 'Compact', venir: 'Comment venir', agenda: 'Agenda', grille: 'Agenda en grille' }[k] ?? k, v])], ['Appareil', s.appareils],
+    ] as [string, [string, number][]][]).filter(([, l]) => l.length).map(([nom, l]) => tableau(nom, ['Affichages'], l, `Affichages par ${nom.toLowerCase()}`)).join('')}` : ''}
     <p class="m-small m-muted">Ce sont des affichages, pas des personnes : le service ne collecte ni adresse IP ni cookie. Les robots sont exclus.</p>
     <section class="m-card" id="m-mesure" aria-labelledby="t-mesure"></section>`
   sectionMesureAudience($('#m-mesure', vue))
@@ -1943,8 +1956,7 @@ function blocConsultations(s: Stats, mois: string): string {
   const ouvertures = t.lieu + t.evenement + t.balade
   const table = (titre: string, lignes: [string, number][], unite: string, videTxt: string) => `
     <h3>${titre}</h3>
-    ${lignes.length ? `<div class="m-card m-table" tabindex="0" role="region" aria-label="${esc(titre)}"><table><thead><tr><th>${titre.startsWith('Recherches') ? 'Recherche' : 'Nom'}</th><th class="n">${unite}</th></tr></thead>
-      <tbody>${lignes.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${v}</td></tr>`).join('')}</tbody></table></div>` : `<p class="m-muted m-small">${videTxt}</p>`}`
+    ${lignes.length ? tableau(titre.startsWith('Recherches') ? 'Recherche' : 'Nom', [unite], lignes, titre) : `<p class="m-muted m-small">${videTxt}</p>`}`
   return `
     <h2>Ce que consultent les habitants</h2>
     <p class="m-intro">Sur la carte ouverte sur ${esc(ctx.nom)} (lien de votre site, encart, application installée), en ${fmtMois(mois)}.</p>
@@ -2047,7 +2059,7 @@ async function vueIdentite(vue: HTMLElement) {
         <p class="m-small m-muted">Les pastilles des lieux utiles sur la carte : leur forme, puis la couleur et le dessin de chaque catégorie. Le dessin reste obligatoire : la couleur seule ne suffit pas à reconnaître une catégorie.</p>
         <fieldset><legend>Forme des pastilles</legend><div class="m-radio">${(['rond', 'carre'] as const).map(fo => `<label><input type="radio" name="forme" value="${fo}" />${pastilleSvg(tracePicto('services'), '#4f5677', fo, 24)}${fo === 'rond' ? 'Rondes' : 'Carrées'}</label>`).join('')}</div></fieldset>
         <div class="m-id-icones" role="group" aria-label="Couleur et dessin par catégorie">${ctx.categories.map(c => `
-          <div class="m-id-icone" data-cat="${esc(c.id)}">
+          <div class="m-id-icone" data-cat="${esc(c.id)}" role="group" aria-label="${esc(c.label)}">
             <span class="m-id-icone-vue" aria-hidden="true"></span>
             <strong>${esc(c.label)}</strong>
             <label class="m-id-icone-champ"><span>Couleur</span><input type="color" name="ic-couleur-${esc(c.id)}" /></label>
@@ -2258,4 +2270,11 @@ async function vueEncart(vue: HTMLElement) {
 
 // lien ouvert dans un onglet déjà sur l'espace : seul le fragment change, la page ne se recharge pas
 window.addEventListener('hashchange', () => { if (/jeton=/.test(location.hash)) demarrer() })
+// lien d'évitement : la rubrique ouverte, ou le formulaire de connexion
+document.querySelector<HTMLAnchorElement>('.m-evitement')!.onclick = e => {
+  e.preventDefault()
+  const cible = document.querySelector<HTMLElement>('#m-vue, #m-app h1') ?? app
+  cible.tabIndex = -1
+  cible.focus()
+}
 demarrer()

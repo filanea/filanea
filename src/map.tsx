@@ -426,7 +426,10 @@ export function MapView(props: MapProps) {
       pending.current.splice(0).forEach(fn => fn())
       onReady.current?.(m)
     })
-    return () => { m.remove(); map.current = null; ready.current = false }
+    // Échap ferme l'info-bulle sans déplacer la souris
+    const echap = (e: KeyboardEvent) => { if (e.key === 'Escape' && hoverRef.current) setHover(null) }
+    addEventListener('keydown', echap)
+    return () => { removeEventListener('keydown', echap); m.remove(); map.current = null; ready.current = false }
   }, [])
 
   // marges selon la feuille / le panneau
@@ -665,11 +668,11 @@ export function MapView(props: MapProps) {
       {hover && <LineTooltip net={props.net} hover={hover} onRoute={r => { setHover(null); props.onRoute(r) }} onPlace={pl => { setHover(null); props.onPlace(pl) }}
         onClose={() => setHover(null)} />}
       <div class="map-credits">
-        {props.basemap === 'satellite' && <>© <a href="https://geoservices.ign.fr/" target="_blank" rel="noopener">IGN – orthophotos</a> · </>}
-        {props.basemap === 'ign' && <>© <a href="https://geoservices.ign.fr/" target="_blank" rel="noopener">IGN – Plan IGN</a> · </>}
-        {props.basemap === 'velo' && <><a href="https://www.cyclosm.org/" target="_blank" rel="noopener">CyclOSM</a> · </>}
-        © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">contributeurs OpenStreetMap</a>
-        {(props.basemap === 'plan' || props.basemap === 'ign') && <> · <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> · <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a></>}
+        {props.basemap === 'satellite' && <>© <a href="https://geoservices.ign.fr/" target="_blank" rel="noopener">IGN – orthophotos<span class="sr-only"> (nouvel onglet)</span></a> · </>}
+        {props.basemap === 'ign' && <>© <a href="https://geoservices.ign.fr/" target="_blank" rel="noopener">IGN – Plan IGN<span class="sr-only"> (nouvel onglet)</span></a> · </>}
+        {props.basemap === 'velo' && <><a href="https://www.cyclosm.org/" target="_blank" rel="noopener">CyclOSM<span class="sr-only"> (nouvel onglet)</span></a> · </>}
+        © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">contributeurs OpenStreetMap<span class="sr-only"> (nouvel onglet)</span></a>
+        {(props.basemap === 'plan' || props.basemap === 'ign') && <> · <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap<span class="sr-only"> (nouvel onglet)</span></a> · <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles<span class="sr-only"> (nouvel onglet)</span></a></>}
       </div>
     </section>
   )

@@ -9,15 +9,16 @@
     <title>Espace mairie · {{NOM}}</title>
   </head>
   <body>
+    <a class="m-evitement" href="#m-app">Aller au contenu</a>
     <header class="m-top">
       <span class="m-brand"><span class="m-mark" aria-hidden="true"></span>{{NOM}} <em>Espace mairie</em> <span class="m-pilote"><span class="m-pilote-long">Version </span><span class="m-pilote-mot">pilote</span></span></span>
       <span id="m-compte" class="m-compte"></span>
     </header>
-    <main id="m-app" class="m-main" aria-live="polite">
+    <main id="m-app" class="m-main">
       <p class="m-muted">Chargement…</p>
     </main>
     <p id="m-statut" class="m-statut" role="status" aria-live="polite"></p>
-    <footer class="m-foot"><a href="./a-propos.html">Mentions légales et confidentialité</a> · <a href="mailto:{{CONTACT}}?subject=Espace%20mairie%20Filanea">{{CONTACT}}</a></footer>
+    <footer class="m-foot"><a href="./a-propos.html">Mentions légales et confidentialité</a> · <a href="./a-propos.html#accessibilite">Accessibilité : partiellement conforme</a> · <a href="mailto:{{CONTACT}}?subject=Espace%20mairie%20Filanea">{{CONTACT}}</a></footer>
     <script type="module" src="/src/mairie.ts"></script>
   </body>
 </html>

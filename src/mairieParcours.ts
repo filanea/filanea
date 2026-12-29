@@ -84,10 +84,12 @@ async function editeur(vue: HTMLElement, o: Outils, p?: Parcours) {
         <div id="p-carte" class="p-carte" aria-label="Carte de dessin"></div>
         <div class="p-outils" role="group" aria-label="Outils de dessin">
           <div class="p-seg"><button type="button" data-mode="chemins" aria-pressed="true">Suivre les chemins</button><button type="button" data-mode="libre" aria-pressed="false">Trait libre</button></div>
+          <button type="button" class="p-outil" id="p-centre" title="Au clavier : déplacez la carte avec les flèches, puis ajoutez le point visé">Point au centre</button>
           <button type="button" class="p-outil" id="p-annuler" disabled>Annuler</button>
           <button type="button" class="p-outil" id="p-retour" disabled>Revenir au départ</button>
           <button type="button" class="p-outil" id="p-vider" disabled>Tout effacer</button>
         </div>
+        <span class="p-mire" aria-hidden="true"></span>
         <p class="p-aide" id="p-aide"></p>
       </div>
       <div class="p-panneau">
@@ -120,7 +122,7 @@ async function editeur(vue: HTMLElement, o: Outils, p?: Parcours) {
   const m = carte = new MLMap({ container: $('#p-carte'), style: 'https://tiles.openfreemap.org/styles/positron', center: [6.1, 46.27], zoom: 14, attributionControl: false, doubleClickZoom: false })
   const credits = document.createElement('p')
   credits.className = 'p-credits'
-  credits.innerHTML = '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">contributeurs OpenStreetMap</a> · <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a>'
+  credits.innerHTML = '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">contributeurs OpenStreetMap<span class="m-sr"> (nouvel onglet)</span></a> · <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap<span class="m-sr"> (nouvel onglet)</span></a>'
   $('.p-carte-zone').append(credits)
   let pret = false, marqueurs: Marker[] = [], glisse = false
   const complet = () => troncons.flatMap((t, i) => (i ? t.coords.slice(1) : t.coords))
@@ -220,6 +222,8 @@ async function editeur(vue: HTMLElement, o: Outils, p?: Parcours) {
   })
   vue.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach(b => (b.onclick = () => { libre = b.dataset.mode === 'libre'; vue.querySelectorAll('[data-mode]').forEach(x => x.setAttribute('aria-pressed', String(x === b))) }))
   $('#p-annuler').onclick = () => annuler?.()
+  // sans souris : la mire marque le centre de la carte, que les flèches déplacent ; le bouton y pose un point
+  $('#p-centre').onclick = () => { const c = m.getCenter(); ajouter([c.lng, c.lat]) }
   $('#p-retour').onclick = () => ajouter([...etapes[0]] as LngLat)
   $('#p-vider').onclick = () => { retenir(); etapes = []; troncons = []; rendre() }
   $('#p-ajouter').onclick = () => { const s = $<HTMLSelectElement>('#p-lieu'); if (s.value === '') return; const l = lieux[Number(s.value)]; ajouter([l.lon, l.lat]); m.easeTo({ center: [l.lon, l.lat] }); s.value = '' }

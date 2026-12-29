@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { addDays, distance, fmtHM, lieuPrecis, parAuteur, type Evenement, type Network, type Parcours, type Poi, type Pois } from '../net'
 import { EvtRow } from './evenements'
 import { PoiBadge } from '../poiIcons'
-import { DistanceVous, Header, Icon } from '../ui'
+import { DistanceVous, Header, Icon, Liste } from '../ui'
 import { contenusUrl } from '../tenant'
 import { PlaceCard } from './explore'
 
@@ -121,7 +121,7 @@ function Galerie({ p }: { p: Parcours }) {
         onClick={e => { if (e.target === dlg.current) dlg.current!.close() }}
         onKeyDown={e => { if (e.key === 'ArrowRight') aller(1); else if (e.key === 'ArrowLeft') aller(-1) }}>
         {k != null && <>
-          <figure>
+          <figure role="figure" aria-label={alt(k)}>
             <img src={photoUrl(photos[k].photo)} alt={alt(k)} />
             <figcaption>{photos[k].legende && <span>{photos[k].legende}</span>}<span class="galerie-pos">{photos.length > 1 ? `${k + 1} / ${photos.length}` : ''}{p.photo_credit ? ` · Photo : ${p.photo_credit}` : ''}</span></figcaption>
           </figure>
@@ -256,17 +256,17 @@ export function ParcoursView({ net, p, pois, onPoi, now, pos, onBack, onPlace, e
 
       {evts.length > 0 && !sansTrace && <section aria-labelledby="parcours-evts">
         <h3 class="section-title" id="parcours-evts"><Icon name="calendar" size={16} /> Prochainement sur le chemin</h3>
-        {evts.map(({ e }) => <EvtRow key={e.id} e={e} today={now.date} onOpen={onEvenement} />)}
+        <Liste>{evts.map(({ e }) => <EvtRow key={e.id} e={e} today={now.date} onOpen={onEvenement} />)}</Liste>
       </section>}
       {!sansTrace && ([['parcours-voir', 'À voir en chemin', aVoir], ['parcours-utile', 'Utile en chemin', utiles]] as const).map(([id, titre, liste]) => liste.length > 0 && (
         <section key={id} aria-labelledby={id}>
           <h3 class="section-title" id={id}><Icon name="pin" size={16} /> {titre}</h3>
-          {liste.map(({ x, at }) => <button key={x.i} class="row-btn parcours-row" onClick={() => onPoi(x)}><PoiBadge cat={x.cat} color={pois!.categories.find(k => k.id === x.cat)?.color} size={26} /><span class="loc-body"><strong>{x.name}</strong><span class="muted small">{x.type} · au {km(aMetres(c, at))}</span></span></button>)}
+          <Liste>{liste.map(({ x, at }) => <button key={x.i} class="row-btn parcours-row" onClick={() => onPoi(x)}><PoiBadge cat={x.cat} color={pois!.categories.find(k => k.id === x.cat)?.color} size={26} /><span class="loc-body"><strong>{x.name}</strong><span class="muted small">{x.type} · au {km(aMetres(c, at))}</span></span></button>)}</Liste>
         </section>
       ))}
       <section aria-labelledby="parcours-arrets">
         <h3 class="section-title" id="parcours-arrets"><Icon name="bus" size={16} /> {sansTrace ? 'Arrêts près du départ' : 'Arrêts sur le parcours'}</h3>
-        {stops.length ? stops.map(s => <PlaceCard key={s.i} net={net} place={s.i} now={now} dist={s.d} onOpen={onPlace} />) : <p class="muted">Aucun arrêt à moins de {sansTrace ? '600' : '250'} m : « Aller au départ » propose aussi la marche.</p>}
+        {stops.length ? <Liste>{stops.map(s => <PlaceCard key={s.i} net={net} place={s.i} now={now} dist={s.d} onOpen={onPlace} />)}</Liste> : <p class="muted">Aucun arrêt à moins de {sansTrace ? '600' : '250'} m : « Aller au départ » propose aussi la marche.</p>}
       </section>
       {!sansTrace && <p class="notice"><Icon name="info" size={16} /> Durée indicative : {p.usage === 'velo' ? '14 km/h' : '4 km/h'}{p.montee != null ? ', plus le temps de montée' : ', sans le dénivelé'}. {p.verifie_le ? `Parcours vérifié sur le terrain le ${new Date(p.verifie_le + 'T12:00:00').toLocaleDateString('fr-FR')}. ` : ''}Restez prudent et respectez le code de la route.</p>}
       <p class="muted small">{credit(p)}</p>

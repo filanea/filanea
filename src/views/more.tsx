@@ -3,7 +3,7 @@ import { BRAND } from '../brand'
 import { choisirHref } from '../tenant'
 import { Fares, Network, fmtEur, joursRestants, routeKey, useMessages } from '../net'
 import { useEffect, useState } from 'preact/hooks'
-import { Empty, Header, Icon, MairieMessages, Pill } from '../ui'
+import { Empty, Header, Icon, MairieMessages, Pill, Liste } from '../ui'
 import { LOCATION_META, type LocationKind, type SavedLocation } from '../store'
 import { PlaceInput } from './trip'
 import type { Favorites } from '../store'
@@ -49,7 +49,7 @@ export function LiensReseau({ net }: { net: Network }) {
   const official = [L.website && { href: L.website, label: `Site officiel ${net.tenant.territory}` }, L.operator && { href: L.operator, label: "Site de l'exploitant" }]
     .filter((x): x is { href: string; label: string } => !!x)
   return <>
-    {official.map(o => <a key={o.href} class="row-btn" href={o.href} target="_blank" rel="noopener"><Icon name="external" size={18} /> {o.label}</a>)}
+    {official.map(o => <a key={o.href} class="row-btn" href={o.href} target="_blank" rel="noopener"><Icon name="external" size={18} /> {o.label}<span class="sr-only"> (nouvel onglet)</span></a>)}
     {L.phone && <a class="row-btn" href={`tel:${L.phone.replace(/\s/g, '')}`}><Icon name="phone" size={18} /> Agence mobilité · {L.phone}</a>}
   </>
 }
@@ -125,8 +125,10 @@ export function MeView({ net, fav, near, onPlace, onRoute, onSources, onFares, h
       <Header title="Mes trajets" />
       <section aria-labelledby="loc-title">
         <h3 class="section-title" id="loc-title"><Icon name="home" size={16} /> Mes lieux</h3>
-        {slots.map(k => row(k, fav.locations.find(l => l.kind === k)))}
-        {others.map(l => row('other', l))}
+        <Liste>
+          {slots.map(k => row(k, fav.locations.find(l => l.kind === k)))}
+          {others.map(l => row('other', l))}
+        </Liste>
         {editing?.kind === 'other' && !editing.id
           ? row('other')
           : <button class="row-btn" onClick={() => setEditing({ kind: 'other' })}><Icon name="plus" size={18} /> Ajouter un autre lieu</button>}
@@ -135,19 +137,21 @@ export function MeView({ net, fav, near, onPlace, onRoute, onSources, onFares, h
       <section>
         <h3 class="section-title"><Icon name="star" size={16} filled /> Favoris</h3>
         {!places.length && !routes.length && <p class="muted">Touchez l'étoile d'un arrêt ou d'une ligne pour le retrouver ici. Les favoris restent sur votre téléphone : aucun compte nécessaire.</p>}
-        {places.map(p => <button key={p.i} class="row-btn" onClick={() => onPlace(p.i)}><Icon name="bus" size={18} /> {p.name}</button>)}
-        {routes.length > 0 && <div class="pills-wrap">{routes.map(r => <button key={r.i} class="pill-btn" onClick={() => onRoute(r.i)}><Pill route={r} /></button>)}</div>}
+        <Liste>{places.map(p => <button key={p.i} class="row-btn" onClick={() => onPlace(p.i)}><Icon name="bus" size={18} /> {p.name}</button>)}</Liste>
+        {routes.length > 0 && <Liste class="pills-wrap">{routes.map(r => <button key={r.i} class="pill-btn" onClick={() => onRoute(r.i)}><Pill route={r} /></button>)}</Liste>}
       </section>
       <Notifications lignes={routes.map(r => r.short)} arrets={places.map(p => p.name)} />
       <section>
         <h3 class="section-title">Services {net.tenant.name}</h3>
+        <Liste>
         {hasFares && <button class="row-btn" onClick={onFares}><Icon name="ticket" size={18} /> Tarifs et abonnements</button>}
-        {L.tickets && <a class="row-btn" href={L.tickets} target="_blank" rel="noopener"><Icon name="ticket" size={18} /> Acheter un titre en ligne <Icon name="external" size={14} /></a>}
-        {L.open_payment && <a class="row-btn" href={L.open_payment} target="_blank" rel="noopener"><Icon name="ticket" size={18} /> Payer par carte bancaire à bord (Open Payment) <Icon name="external" size={14} /></a>}
+        {L.tickets && <a class="row-btn" href={L.tickets} target="_blank" rel="noopener"><Icon name="ticket" size={18} /> Acheter un titre en ligne <Icon name="external" size={14} /><span class="sr-only"> (nouvel onglet)</span></a>}
+        {L.open_payment && <a class="row-btn" href={L.open_payment} target="_blank" rel="noopener"><Icon name="ticket" size={18} /> Payer par carte bancaire à bord (Open Payment) <Icon name="external" size={14} /><span class="sr-only"> (nouvel onglet)</span></a>}
         {L.phone && <a class="row-btn" href={`tel:${L.phone.replace(/\s/g, '')}`}><Icon name="phone" size={18} /> Agence mobilité · {L.phone}</a>}
         {L.agency && <div class="muted small pad">{L.agency}</div>}
-        {L.website && <a class="row-btn" href={L.website} target="_blank" rel="noopener"><Icon name="external" size={18} /> Site officiel {net.tenant.territory}</a>}
-        {L.operator && <a class="row-btn" href={L.operator} target="_blank" rel="noopener"><Icon name="external" size={18} /> Site de l'exploitant</a>}
+        {L.website && <a class="row-btn" href={L.website} target="_blank" rel="noopener"><Icon name="external" size={18} /> Site officiel {net.tenant.territory}<span class="sr-only"> (nouvel onglet)</span></a>}
+        {L.operator && <a class="row-btn" href={L.operator} target="_blank" rel="noopener"><Icon name="external" size={18} /> Site de l'exploitant<span class="sr-only"> (nouvel onglet)</span></a>}
+        </Liste>
       </section>
       <section>
         <h3 class="section-title">Données</h3>
@@ -156,7 +160,8 @@ export function MeView({ net, fav, near, onPlace, onRoute, onSources, onFares, h
       </section>
       <section>
         <h3 class="section-title">À propos</h3>
-        <a class="row-btn" href={BRAND.about}><Icon name="data" size={18} /> Mentions légales, confidentialité, accessibilité</a>
+        <a class="row-btn" href={BRAND.about}><Icon name="data" size={18} /> Mentions légales et confidentialité</a>
+        <a class="row-btn" href={`${BRAND.about}#accessibilite`}><Icon name="check" size={18} /> Accessibilité : partiellement conforme</a>
         {audience.gaId && <button class="row-btn" onClick={redemander}><Icon name="data" size={18} /> Cookies et mesure d’audience <span class="muted small">({audience.choix === 'oui' ? 'acceptés' : audience.choix === 'non' ? 'refusés' : 'à choisir'})</span></button>}
         <a class="row-btn" href={`mailto:${BRAND.contact}?subject=${encodeURIComponent(`${BRAND.name} · ${net.tenant.name}`)}`}><Icon name="external" size={18} /> Contacter l'éditeur de {BRAND.name}</a>
       </section>
@@ -179,15 +184,15 @@ export function SourcesView({ net, onBack }: { net: Network; onBack: () => void 
       </div>
       {net.shapesQuality && (
         <section>
-          <h3 class="section-title">Tracés {net.tenant.name} recalés sur la chaussée</h3>
+          <h3 class="section-title" id="t-traces">Tracés {net.tenant.name} recalés sur la chaussée</h3>
           <p class="small">Chaque tracé est apparié au réseau routier OpenStreetMap (moteur OSRM local, profil bus, voies réservées comprises).
             L'écart indique de combien l'ancien tracé s'éloignait de la route ; un bloc n'est remplacé que si l'appariement est fiable.</p>
-          <table class="quality">
-            <thead><tr><th>Ligne</th><th>Écart médian</th><th>p95</th><th>Max</th><th>Blocs gardés</th></tr></thead>
+          <table class="quality" aria-labelledby="t-traces">
+            <thead><tr><th scope="col">Ligne</th><th scope="col">Écart médian</th><th scope="col"><abbr title="95 % des écarts sont plus petits">p95</abbr></th><th scope="col">Max</th><th scope="col">Blocs gardés</th></tr></thead>
             <tbody>
               {Object.entries(net.shapesQuality).sort((a, b) => b[1].p95_m - a[1].p95_m).map(([ri, q]) => (
                 <tr key={ri}>
-                  <td><Pill route={net.routes[+ri]} small /></td>
+                  <th scope="row"><Pill route={net.routes[+ri]} small /></th>
                   <td>{q.median_m} m</td><td>{q.p95_m} m</td><td>{q.max_m} m</td>
                   <td>{q.kept_original}/{q.blocks}</td>
                 </tr>
@@ -205,13 +210,13 @@ export function SourcesView({ net, onBack }: { net: Network; onBack: () => void 
       )}
       {net.stationsSource && (
         <p class="small"><strong>{net.stations.length} gares en correspondance</strong> (à moins de 500 m d'un arrêt desservi) :{' '}
-          {net.stations.map(s => s.name).join(', ')}. Source : <a href={net.stationsSource.page} target="_blank" rel="noopener">{net.stationsSource.name}</a> ({net.stationsSource.licence}).</p>
+          {net.stations.map(s => s.name).join(', ')}. Source : <a href={net.stationsSource.page} target="_blank" rel="noopener">{net.stationsSource.name}<span class="sr-only"> (nouvel onglet)</span></a> ({net.stationsSource.licence}).</p>
       )}
       {net.trainsSource && (
         <p class="small"><strong>Horaires des trains</strong> en correspondance (TER, TGV, OUIGO, Intercités ; cars TER exclus) :{' '}
-          <a href={net.trainsSource.page} target="_blank" rel="noopener">{net.trainsSource.name}</a> ({net.trainsSource.licence}).</p>
+          <a href={net.trainsSource.page} target="_blank" rel="noopener">{net.trainsSource.name}<span class="sr-only"> (nouvel onglet)</span></a> ({net.trainsSource.licence}).</p>
       )}
-      {net.feeds.map(f => ({ ...f, days_left: joursRestants(f) })).map(f => (
+      <Liste>{net.feeds.map(f => ({ ...f, days_left: joursRestants(f) })).map(f => (
         <div class="card static feed" key={f.id}>
           <div class="card-head"><strong>{f.name}</strong><span class={`badge${f.days_left != null && f.days_left < 60 ? ' warn' : ''}`}>{f.days_left != null ? (f.days_left < 0 ? 'expiré' : `${f.days_left} j restants`) : '—'}</span></div>
           <div class="small">Valide du {fmtDate(f.start)} au {fmtDate(f.end)} · {f.licence}</div>
@@ -219,9 +224,9 @@ export function SourcesView({ net, onBack }: { net: Network; onBack: () => void 
           {Object.keys(f.fixes).length > 0 && (
             <ul class="fixes">{Object.entries(f.fixes).map(([k, v]) => <li key={k}>{v} {FIX_LABELS[k] ?? k}</li>)}</ul>
           )}
-          <a class="small" href={f.page} target="_blank" rel="noopener">Voir sur {(() => { try { return new URL(f.page).hostname.replace(/^www\./, '') } catch { return 'le site source' } })()} ↗</a>
+          <a class="small" href={f.page} target="_blank" rel="noopener">Voir sur {(() => { try { return new URL(f.page).hostname.replace(/^www\./, '') } catch { return 'le site source' } })()} ↗<span class="sr-only"> (nouvel onglet)</span></a>
         </div>
-      ))}
+      ))}</Liste>
       <div class="card static">
         <strong>Non disponibles en open data</strong>
         <ul class="small">{(net.tenant.data_gaps ?? []).map(g => <li key={g}>{g}</li>)}</ul>
@@ -251,8 +256,8 @@ export function FaresView({ net, fares, onBack }: { net: Network; fares: Fares; 
       {net.tenant.fares_note && <p class="notice"><Icon name="info" size={16} /> {net.tenant.fares_note}</p>}
       {section('ticket', 'Tickets')}
       {section('abonnement', 'Abonnements')}
-      {net.tenant.links.tickets && <a class="btn primary block" href={net.tenant.links.tickets} target="_blank" rel="noopener">Acheter en ligne <Icon name="external" size={14} /></a>}
-      <p class="small muted">Source : <a href={fares.source_url} target="_blank" rel="noopener">{fares.source}</a>. {fares.note}</p>
+      {net.tenant.links.tickets && <a class="btn primary block" href={net.tenant.links.tickets} target="_blank" rel="noopener">Acheter en ligne <Icon name="external" size={14} /><span class="sr-only"> (nouvel onglet)</span></a>}
+      <p class="small muted">Source : <a href={fares.source_url} target="_blank" rel="noopener">{fares.source}<span class="sr-only"> (nouvel onglet)</span></a>. {fares.note}</p>
     </div>
   )
 }

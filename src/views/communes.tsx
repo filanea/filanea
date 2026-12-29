@@ -81,7 +81,7 @@ export function CommunePicker() {
         <h2 class="section-title" id="titre-territoires">{communes?.length ? 'Ou parcourez toute une agglomération' : 'Choisissez votre agglomération'}</h2>
         <TenantList />
       </section>
-      <p class="small muted">Service indépendant, construit à partir des données ouvertes des réseaux et des annuaires publics. <a href={BRAND.about}>Mentions légales et confidentialité</a></p>
+      <p class="small muted">Service indépendant, construit à partir des données ouvertes des réseaux et des annuaires publics. <a href={BRAND.about}>Mentions légales et confidentialité</a> · <a href={`${BRAND.about}#accessibilite`}>Accessibilité : partiellement conforme</a></p>
     </main>
   )
 }

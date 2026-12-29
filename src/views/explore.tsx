@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'preact/hooks'
 import {
   Network, Kind, KIND_LABEL, type Departure, etatOuverture, useMessages, estNouveau, stationLabel, departures, nearestPlaces, tripsOfRoute, referenceTrip, fmtHM, fmtDay, addDays, horairesNonPublies, distance, inWindow, fmtDuration, routeKey, type Route, type Trip
 } from '../net'
-import { Bloc, BusWhen, Empty, Header, Icon, MairieMessages, MessageAccueil, Pill, ReportLink, RubriqueTete, TheoNotice, usePreview } from '../ui'
+import { Bloc, BusWhen, Empty, Header, Icon, MairieMessages, MessageAccueil, Pill, ReportLink, RubriqueTete, TheoNotice, usePreview, Liste } from '../ui'
 import { busStatus, useBusRealtime } from '../busRealtime'
 import { TrainBoard } from '../trains'
 import { INTERFACE_B } from '../interface'
@@ -53,7 +53,7 @@ function TerRow({ r, onRoute }: { r: Route; onRoute: (i: number) => void }) {
 
 function DepRow({ route, children, ...rest }: { route: number; children: any; class?: string }) {
   const h = usePreview(route)
-  return <div {...rest} onMouseEnter={h.onMouseEnter} onMouseLeave={h.onMouseLeave}>{children}</div>
+  return <span {...rest} onMouseEnter={h.onMouseEnter} onMouseLeave={h.onMouseLeave}>{children}</span>
 }
 
 /** Carte d'un lieu enregistré : meilleur trajet maintenant depuis la position. */
@@ -82,9 +82,9 @@ function LocationCard({ net, loc, now, pos, onGo }: { net: Network; loc: SavedLo
     )
   } else body = <span class="muted">Pas de trajet dans les prochaines heures</span>
   return (
-    <button class="card loc-card" onClick={() => onGo(loc)} aria-label={`Itinéraire vers ${loc.name}`}>
+    <button class="card loc-card" onClick={() => onGo(loc)}>
       <span class="loc-icon"><Icon name={LOCATION_META[loc.kind].icon} size={20} /></span>
-      <span class="loc-body"><strong>{loc.name}</strong>{body}</span>
+      <span class="loc-body"><strong><span class="sr-only">Itinéraire vers </span>{loc.name}</strong>{body}</span>
       <Icon name="route" size={18} />
     </button>
   )
@@ -177,18 +177,18 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
   )
   const blocSalles = salles.length > 0 && (
     <Bloc id="lieux-salles" icon="pin" titre="Salles à louer" sous="Pour une fête, une réunion ou une association : capacité, tarifs et réservation sur chaque fiche">
-      {(plusSalles ? salles : salles.slice(0, 5)).map(({ x, d }) => (
+      <Liste>{(plusSalles ? salles : salles.slice(0, 5)).map(({ x, d }) => (
         <button key={x.i} class="row-btn parcours-row" onClick={() => onPoi(x.i)}>
           <PoiBadge cat={x.cat} color={pois!.categories.find(c => c.id === x.cat)?.color} size={26} />
           <span class="loc-body"><strong>{x.name}</strong><span class="muted small">{x.salle!.capacite ? `Jusqu’à ${x.salle!.capacite.toLocaleString('fr-FR')} pers. · ` : ''}{x.salle!.equipements?.includes('fauteuil') ? 'accessible en fauteuil · ' : ''}{dist(d)}</span></span>
         </button>
-      ))}
+      ))}</Liste>
       {salles.length > 5 && <button class="link evt-plus" onClick={() => setPlusSalles(v => !v)} aria-expanded={plusSalles}>{plusSalles ? 'Voir moins' : `Voir les ${salles.length} salles`}</button>}
     </Bloc>
   )
   const departs = (n: number) => (
     <>
-      {near.slice(0, n).map(({ p, d }) => <PlaceCard key={p.i} net={net} place={p.i} now={now} dist={d} onOpen={onPlace} />)}
+      <Liste>{near.slice(0, n).map(({ p, d }) => <PlaceCard key={p.i} net={net} place={p.i} now={now} dist={d} onOpen={onPlace} />)}</Liste>
       {!near.length && (
         <Empty icon="bus" title="Aucun arrêt à moins de 900 m">
           {fallback.length > 0 && <>Le plus proche : <button class="link" onClick={() => onPlace(fallback[0].p.i)}>{fallback[0].p.name}</button> à {(fallback[0].d / 1000).toFixed(1)} km.</>}
@@ -220,12 +220,12 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
       )}
       {evtsTous.length > 0 && (
         <Bloc id="evts-resume" icon="calendar" titre="À venir" action={<VoirTout label={`Agenda (${evtsTous.length})`} onClick={() => setTheme('agenda')} />}>
-          {evtsResume.map(e => <EvtRow key={e.id} e={e} today={now.date} onOpen={onEvenement} />)}
+          <Liste>{evtsResume.map(e => <EvtRow key={e.id} e={e} today={now.date} onOpen={onEvenement} />)}</Liste>
         </Bloc>
       )}
       {lieuxResume.length > 0 && (
         <Bloc id="lieux-resume" icon="pin" titre="Lieux utiles près d’ici" action={<VoirTout label="Tout voir" onClick={() => setTheme('lieux')} />}>
-          {lieuxResume.map(lieuRow)}
+          <Liste>{lieuxResume.map(lieuRow)}</Liste>
         </Bloc>
       )}
       {balades.length > 0 && (
@@ -235,7 +235,7 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
       )}
       {fav.locations.length > 0 && (
         <Bloc id="myloc-title" icon="home" titre="Mes lieux">
-          {fav.locations.slice(0, 4).map(l => <LocationCard key={l.id} net={net} loc={l} now={now} pos={pos} onGo={onGoLocation} />)}
+          <Liste>{fav.locations.slice(0, 4).map(l => <LocationCard key={l.id} net={net} loc={l} now={now} pos={pos} onGo={onGoLocation} />)}</Liste>
         </Bloc>
       )}
       <Bloc id="deps-proches" icon="bus" titre="Prochains départs" action={<VoirTout label="Tout voir" onClick={() => setTheme('transports')} />}>
@@ -252,7 +252,7 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
       </Bloc>
       {favPlaces.length > 0 && (
         <Bloc id="mes-arrets" icon="star" titre="Mes arrêts">
-          {favPlaces.map(p => <PlaceCard key={p.i} net={net} place={p.i} now={now} onOpen={onPlace} />)}
+          <Liste>{favPlaces.map(p => <PlaceCard key={p.i} net={net} place={p.i} now={now} onOpen={onPlace} />)}</Liste>
         </Bloc>
       )}
       <Bloc id="toutes-lignes" icon="route" titre="Toutes les lignes">
@@ -265,11 +265,11 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
               {uniqueRoutes(k).sort((a, b) => a.long.localeCompare(b.long, 'fr')).map(r => (
                 <li key={r.i}><TerRow r={r} onRoute={onRoute} /></li>
               ))}
-            </ul> : <div class="pills-wrap">
+            </ul> : <Liste class="pills-wrap">
               {uniqueRoutes(k).map(r => (
                 <PillButton key={r.i} route={r.i} net={net} onRoute={onRoute} label={`Ligne ${r.short}, ${r.long}`} />
               ))}
-            </div>}
+            </Liste>}
           </div>
         ))}
       </Bloc>
@@ -292,8 +292,8 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
       <>
         <button class="link retour-cats" onClick={() => { const c = catLieux; setCatLieux(null); requestAnimationFrame(() => document.querySelector<HTMLElement>(`.tuile-lieu[data-cat="${c}"]`)?.focus()) }}><Icon name="back" size={18} /> Toutes les catégories</button>
         <Bloc id="lieux-cat" icon="pin" titre={cat.label} sous={`${parCat(cat.id).length} lieu${parCat(cat.id).length > 1 ? 'x' : ''} à moins de 1,5 km, du plus proche au plus loin`}>
-          {(plusLieux ? parCat(cat.id) : parCat(cat.id).slice(0, 15)).map(lieuRow)}
-          {!parCat(cat.id).length && <><p class="muted small">Aucun à moins de 1,5 km. Les plus proches :</p>{plusProches(cat.id).map(lieuRow)}</>}
+          <Liste>{(plusLieux ? parCat(cat.id) : parCat(cat.id).slice(0, 15)).map(lieuRow)}</Liste>
+          {!parCat(cat.id).length && <><p class="muted small">Aucun à moins de 1,5 km. Les plus proches :</p><Liste>{plusProches(cat.id).map(lieuRow)}</Liste></>}
           {parCat(cat.id).length > 15 && <button class="link evt-plus" onClick={() => setPlusLieux(v => !v)} aria-expanded={plusLieux}>{plusLieux ? 'Voir moins' : `Voir les ${parCat(cat.id).length} lieux`}</button>}
         </Bloc>
       </>
@@ -313,17 +313,17 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
         </ul>
         {nouveaux.length > 0 && (
           <Bloc id="lieux-nouveaux" icon="pin" titre="Nouveaux dans la commune" sous="Ouverts récemment, signalés par la mairie">
-            {nouveaux.map(lieuRow)}
+            <Liste>{nouveaux.map(lieuRow)}</Liste>
           </Bloc>
         )}
         {ouverts.length > 0 && (
           <Bloc id="lieux-ouverts" icon="clock" titre="Ouverts maintenant, près de vous">
-            {ouverts.map(({ x, d, e }) => (
+            <Liste>{ouverts.map(({ x, d, e }) => (
               <button key={x.i} class="row-btn parcours-row" onClick={() => onPoi(x.i)}>
                 <PoiBadge cat={x.cat} color={pois!.categories.find(c => c.id === x.cat)?.color} size={26} />
                 <span class="loc-body"><strong>{x.name}</strong><span class="muted small">Ouvert · {e!.suite} · {dist(d)}</span></span>
               </button>
-            ))}
+            ))}</Liste>
           </Bloc>
         )}
         {blocSalles}
@@ -336,7 +336,7 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
     <>
     {nouveaux.length > 0 && (
       <Bloc id="lieux-nouveaux" icon="pin" titre="Nouveaux dans la commune" sous="Ouverts récemment, signalés par la mairie">
-        {nouveaux.map(lieuRow)}
+        <Liste>{nouveaux.map(lieuRow)}</Liste>
       </Bloc>
     )}
     <Bloc id="lieux-title" icon="pin" titre="Lieux utiles" discret={!nouveaux.length && !salles.length} sous={`À moins de 1,5 km, du plus proche au plus loin${nbMasquees ? ` · ${nbMasquees} catégorie${nbMasquees > 1 ? 's' : ''} masquée${nbMasquees > 1 ? 's' : ''}` : ''}`}
@@ -376,7 +376,7 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
     <div class="sheet-body">
       {tete}
       {rechercheEnHaut && actif === 'transports' && <>
-        <button class="search-pill" onClick={onItineraire} aria-label="Où allez-vous ? Calculer un itinéraire">
+        <button class="search-pill" onClick={onItineraire}>
           <Icon name="search" /> <span>Où allez-vous ? Itinéraire</span>
         </button>
         {sousNav}
@@ -415,11 +415,11 @@ export function PlaceCard({ net, place, now, dist, onOpen, autreJour = false }: 
   const rt = useBusRealtime(net)
   return (
     <button class="card place-card" onClick={() => onOpen(place)}>
-      <div class="card-head">
+      <span class="card-head">
         <strong>{p.name}</strong>
         {dist != null && <span class="muted">{dist < 1000 ? `${Math.round(dist / 10) * 10} m` : `${(dist / 1000).toFixed(1)} km`}</span>}
-      </div>
-      {groups.length === 0 && <div class="muted small">{horairesNonPublies(net, p.routes, now.date) ?? 'Aucun départ dans les 48 h'}</div>}
+      </span>
+      {groups.length === 0 && <span class="muted small">{horairesNonPublies(net, p.routes, now.date) ?? 'Aucun départ dans les 48 h'}</span>}
       {groups.map(g => (
         <DepRow class="dep-row" key={g.route + g.headsign} route={g.route}>
           <Pill route={net.routes[g.route]} small />
@@ -526,7 +526,7 @@ export function PlaceView({ net, id, now, pos, fav, toggleFav, onBack, onRoute, 
         {sansDepart.length > 0 && (
           <section aria-labelledby="sans-depart">
             <h3 class="section-title" id="sans-depart">Sans départ d'ici 48 h</h3>
-            <div class="pills-wrap">{sansDepart.map(r => <PillButton key={r} route={r} net={net} onRoute={rr => onRoute(rr, id)} label={`Ligne ${net.routes[r].short}, ${net.routes[r].long}`} />)}</div>
+            <Liste class="pills-wrap">{sansDepart.map(r => <PillButton key={r} route={r} net={net} onRoute={rr => onRoute(rr, id)} label={`Ligne ${net.routes[r].short}, ${net.routes[r].long}`} />)}</Liste>
             {nonPubliees.length > 0 && <p class="small muted">{nonPubliees.length < sansDepart.length ? `${nonPubliees.map(r => net.routes[r].short).join(', ')} : l` : 'L'}{horairesNonPublies(net, nonPubliees, now.date)!.slice(1)}</p>}
           </section>
         )}
@@ -553,14 +553,14 @@ export function PlaceView({ net, id, now, pos, fav, toggleFav, onBack, onRoute, 
 
       <section aria-labelledby="lines-title">
         <h3 class="section-title" id="lines-title">Lignes desservies</h3>
-        <div class="pills-wrap">
+        <Liste class="pills-wrap">
           {lines.map(r => <PillButton key={r} route={r} net={net} onRoute={rr => onRoute(rr, id)} label={`Ligne ${net.routes[r].short}, ${net.routes[r].long}`} />)}
           {busLines.length > LINES_MAX && (
             <button class="chip more" onClick={() => setAllLines(!allLines)} aria-expanded={allLines}>
               {allLines ? 'Moins' : `+ ${busLines.length - LINES_MAX} lignes`}
             </button>
           )}
-        </div>
+        </Liste>
         {terLines.length > 0 && <ul class="ter-list">{terLines.map(r => <li key={r}><TerRow r={net.routes[r]} onRoute={rr => onRoute(rr, id)} /></li>)}</ul>}
       </section>
 
@@ -694,7 +694,7 @@ export function RouteView({ net, id, now, fav, toggleFav, onBack, onPlace, fromP
             <a class="btn" href={`tel:${booking.phone.replace(/\s/g, '')}`}><Icon name="phone" size={16} /> {booking.phone}</a>
           </div>
         )}
-        {r.kind === 'scolaire' && <p class="notice warn">Ligne scolaire : elle circule les jours d'école. L'accès des voyageurs non scolaires dépend du règlement du réseau{net.tenant.links.website ? <> (<a href={net.tenant.links.website} target="_blank" rel="noopener">site officiel</a>)</> : ''}.</p>}
+        {r.kind === 'scolaire' && <p class="notice warn">Ligne scolaire : elle circule les jours d'école. L'accès des voyageurs non scolaires dépend du règlement du réseau{net.tenant.links.website ? <> (<a href={net.tenant.links.website} target="_blank" rel="noopener">site officiel<span class="sr-only"> (nouvel onglet)</span></a>)</> : ''}.</p>}
         <div class="sens" role="group" aria-label="Sens">
           <button aria-pressed={dir === 0} class={dir === 0 ? 'on' : ''} onClick={() => { setDir(0); setSel(null); setAtPlace(null) }}>{dirLabel(0) || 'Sens 1'}</button>
           {hasDir1 && <button aria-pressed={dir === 1} class={dir === 1 ? 'on' : ''} onClick={() => { setDir(1); setSel(null); setAtPlace(null) }}>{dirLabel(1)}</button>}
@@ -747,7 +747,7 @@ export function RouteView({ net, id, now, fav, toggleFav, onBack, onPlace, fromP
           <a class="btn" href={`tel:${booking.phone.replace(/\s/g, '')}`}><Icon name="phone" size={16} /> {booking.phone}</a>
         </div>
       )}
-      {r.kind === 'scolaire' && <p class="notice warn">Ligne scolaire : elle circule les jours d'école. L'accès des voyageurs non scolaires dépend du règlement du réseau{net.tenant.links.website ? <> (<a href={net.tenant.links.website} target="_blank" rel="noopener">site officiel</a>)</> : ''}.</p>}
+      {r.kind === 'scolaire' && <p class="notice warn">Ligne scolaire : elle circule les jours d'école. L'accès des voyageurs non scolaires dépend du règlement du réseau{net.tenant.links.website ? <> (<a href={net.tenant.links.website} target="_blank" rel="noopener">site officiel<span class="sr-only"> (nouvel onglet)</span></a>)</> : ''}.</p>}
       <div class="segmented" role="group" aria-label="Sens">
         <button aria-pressed={dir === 0} class={dir === 0 ? 'on' : ''} onClick={() => { setDir(0); setSel(null); setAtPlace(null) }}>{dirLabel(0) || 'Sens 1'}</button>
         {hasDir1 && <button aria-pressed={dir === 1} class={dir === 1 ? 'on' : ''} onClick={() => { setDir(1); setSel(null); setAtPlace(null) }}>{dirLabel(1)}</button>}

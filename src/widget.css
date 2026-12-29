@@ -12,7 +12,7 @@ body { font: 16px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'He
 .w-stop ul { list-style: none; margin: 0; padding: 0; }
 .w-row { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; padding: 6px 0; min-height: 36px; }
 .w-pill { font-weight: 700; font-size: 15px; min-width: 36px; text-align: center; padding: 3px 8px; border-radius: 6px; }
-.w-head { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.w-head { overflow-wrap: anywhere; min-width: 0; line-height: 1.25; }
 .w-when { white-space: nowrap; font-variant-numeric: tabular-nums; text-align: right; }
 .w-when b { color: #b5400b; }
 .w-foot { border-top: 1px solid var(--line); padding-top: 12px; display: flex; flex-direction: column; gap: 6px; }
@@ -25,13 +25,13 @@ body { font: 16px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'He
 :root[data-format="compact"] .w { padding: 10px 12px; }
 .w-ctop { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
 .w-ctop h1 { font-size: 16px; margin: 0; }
-.w-small { font-size: 14px; padding: 2px 0; }
+.w-small { font-size: 14px; padding: 4px 0; }
 .w-clist { list-style: none; margin: 0; padding: 0; }
 .w-crow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 6px 0; border-top: 1px solid var(--line); font-size: 14px; }
 .w-cstop { font-weight: 700; min-width: 88px; }
-.w-chip { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.w-chip { display: inline-flex; align-items: center; gap: 5px; }
 .w-chip .w-pill { font-size: 13px; min-width: 28px; padding: 1px 6px; }
-.w-dir { color: var(--muted); max-width: 11em; overflow: hidden; text-overflow: ellipsis; }
+.w-dir { color: var(--muted); max-width: 11em; overflow-wrap: anywhere; line-height: 1.25; }
 
 /* « Comment venir » */
 .w-walk { font-weight: 400; color: var(--muted); font-size: 14px; }

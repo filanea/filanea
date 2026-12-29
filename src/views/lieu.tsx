@@ -3,7 +3,7 @@ import { useMemo } from 'preact/hooks'
 import { constatsAcces, distance, EQUIPEMENTS_SALLE, estNouveau, FICHE_ACCESLIBRE, parAuteur, lieuPrecis, etatOuverture, hoursLabel, POI_SOURCES, semaineOsm, type Evenement, type Network, type Parcours, type Poi, type Pois } from '../net'
 import { normalize } from '../search'
 import { PoiBadge } from '../poiIcons'
-import { DistanceVous, Header, Icon } from '../ui'
+import { DistanceVous, Header, Icon, Liste } from '../ui'
 import { PlaceCard } from './explore'
 import { EvtRow } from './evenements'
 import { auTrace, resume } from './parcours'
@@ -106,23 +106,23 @@ export function LieuView({ net, poi, pois, evenements, parcours, now, pos, onBac
       {ici.length > 0 && (
         <section aria-labelledby="lieu-agenda">
           <h3 class="section-title" id="lieu-agenda"><Icon name="calendar" size={16} /> Ici prochainement</h3>
-          {ici.map(e => <EvtRow key={e.id} e={e} today={now.date} onOpen={onEvenement} lieu={false} />)}
+          <Liste>{ici.map(e => <EvtRow key={e.id} e={e} today={now.date} onOpen={onEvenement} lieu={false} />)}</Liste>
         </section>
       )}
       {balades.length > 0 && (
         <section aria-labelledby="lieu-balades">
           <h3 class="section-title" id="lieu-balades">Balades qui passent par ici</h3>
-          {balades.map(({ p }) => (
+          <Liste>{balades.map(({ p }) => (
             <button key={p.id} class="row-btn parcours-row" onClick={() => onParcours(p.id)}>
               <span class={`parcours-trait ${p.usage}`} aria-hidden="true" />
               <span class="loc-body"><strong>{p.nom}</strong><span class="muted small">{resume(p)}</span></span>
             </button>
-          ))}
+          ))}</Liste>
         </section>
       )}
       <section aria-labelledby="lieu-arrets">
         <h3 class="section-title" id="lieu-arrets"><Icon name="bus" size={16} /> Arrêts à proximité</h3>
-        {arrets.length ? arrets.map(s => <PlaceCard key={s.i} net={net} place={s.i} now={now} dist={s.d} onOpen={onPlace} />)
+        {arrets.length ? <Liste>{arrets.map(s => <PlaceCard key={s.i} net={net} place={s.i} now={now} dist={s.d} onOpen={onPlace} />)}</Liste>
           : <p class="muted">Aucun arrêt à moins de 500 m : « Comment y aller » propose aussi la marche.</p>}
       </section>
       <p class="tip-src">{poi.ajout

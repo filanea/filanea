@@ -120,9 +120,8 @@ export function PlaceInput({ net, label, value, placeholder, onPick, near, autoF
       {open && (
         <ul class="suggest" role="listbox" id={listId} ref={listRef} aria-label={`Suggestions pour ${label.toLowerCase()}`}>
           {options.map((o, k) => (
-            <li key={o.key} id={`${listId}-${k}`} role="option" aria-selected={k === active}>
-              <button tabIndex={-1} class={k === active ? 'active' : undefined} onMouseDown={e => e.preventDefault()} onMouseEnter={() => setActive(k)} onClick={o.select}>{o.body}</button>
-            </li>
+            <li key={o.key} id={`${listId}-${k}`} role="option" aria-selected={k === active} class={k === active ? 'active' : undefined}
+              onMouseDown={e => e.preventDefault()} onMouseEnter={() => setActive(k)} onClick={o.select}>{o.body}</li>
           ))}
           {q.length >= 3 && sugg.length === 0 && <li class="muted small pad" role="presentation">Aucun résultat</li>}
         </ul>
@@ -259,8 +258,8 @@ function Results({ net, now, res, at, fares, onOpen }: { net: Network; now: Now;
   const carteAPied = res.directWalk && (
     <li>
       <button class="card journey" onClick={() => onOpen(-1)}>
-        <div class="j-top"><span class="j-times"><Icon name="walk" size={18} /> À pied</span><span class="j-dur">{fmtDuration(res.directWalk.arr - res.directWalk.dep)}</span></div>
-        <div class="j-meta muted">{res.directWalk.walkMeters < 1000 ? `${Math.round(res.directWalk.walkMeters / 10) * 10} m` : `${(res.directWalk.walkMeters / 1000).toFixed(1).replace('.', ',')} km`}</div>
+        <span class="j-top"><span class="j-times"><Icon name="walk" size={18} /> À pied</span><span class="j-dur">{fmtDuration(res.directWalk.arr - res.directWalk.dep)}</span></span>
+        <span class="j-meta muted">{res.directWalk.walkMeters < 1000 ? `${Math.round(res.directWalk.walkMeters / 10) * 10} m` : `${(res.directWalk.walkMeters / 1000).toFixed(1).replace('.', ',')} km`}</span>
       </button>
     </li>
   )
@@ -293,19 +292,19 @@ function Results({ net, now, res, at, fares, onOpen }: { net: Network; now: Now;
           return (
             <li key={j.key}>
               <button class="card journey" onClick={() => onOpen(k)}>
-                <div class="j-top">
+                <span class="j-top">
                   <span class="j-times">{fmtHM(j.dep)} → {fmtHM(j.arr)}</span>
                   <span class="j-dur">{fmtDuration(j.arr - j.dep)}</span>
-                </div>
-                <div class="j-legs">{legIcons(net, j)}</div>
-                <div class="j-meta">
+                </span>
+                <span class="j-legs">{legIcons(net, j)}</span>
+                <span class="j-meta">
                   {day > 0 && <span class="badge">{fmtDay(addDays(at.date, day), now.date)}</span>}
                   {isToday && day === 0 && inMin >= 0 && inMin <= 60 && <span class="leave">{inMin <= 1 ? 'Partez maintenant' : `Partez dans ${inMin} min`}</span>}
                   <span class="muted">{j.transfers ? `${j.transfers} corresp.` : 'Direct'} · {j.walkMeters < 1000 ? `${Math.max(10, Math.round(j.walkMeters / 10) * 10)} m` : `${(j.walkMeters / 1000).toFixed(1).replace('.', ',')} km`} à pied</span>
                   {j.hasBooking && <span class="badge-tad">Réservation requise</span>}
                   <JourneyTrainBadges net={net} j={j} date={at.date} />
                   {(() => { const p = fareEstimate(net, fares, j); return p && !p.region ? <span class="muted">· {p.text.split('= ')[1]}</span> : null })()}
-                </div>
+                </span>
               </button>
             </li>
           )

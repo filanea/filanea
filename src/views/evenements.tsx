@@ -4,7 +4,7 @@ import { addDays, distance, fmtHM, inWindow, lieuPrecis, parAuteur, retoursApres
 import { lieuDeLEvenement } from './lieu'
 import { normalize } from '../search'
 import { FILTRE_VIDE, PERIODES, dansPeriode, filtreActif, weekend, type FiltreAgenda, type Salle } from '../agenda'
-import { Bloc, DistanceVous, Header, Icon, Pill } from '../ui'
+import { Bloc, DistanceVous, Header, Icon, Pill, Liste } from '../ui'
 import { contenusUrl } from '../tenant'
 import { icsEvenement, nomIcs } from '../ics'
 import { PlaceCard } from './explore'
@@ -140,7 +140,7 @@ export function EvenementsList({ evts, tous, today, onOpen, filtre, setFiltre, d
         {actif && <button class="link evt-effacer" onClick={() => { setFiltre(FILTRE_VIDE); setTout(false) }}>Effacer les filtres</button>}
       </div>
       <div key={cle} class="evt-resultats">
-      {vus.map(e => <EvtRow key={e.id} e={e} today={today} onOpen={onOpen} />)}
+      <Liste>{vus.map(e => <EvtRow key={e.id} e={e} today={today} onOpen={onOpen} />)}</Liste>
       {!evts.length && videGuide && !filtre.cat && !filtre.q.trim() && filtre.periode !== 'tout'
         ? <AgendaVide tous={tous} today={today} filtre={filtre} onOpen={onOpen} maj={maj} />
         : !evts.length && <p class="muted">{filtre.cat || filtre.q.trim() ? 'Aucun événement ne correspond à ces critères' : 'Aucun événement'}{filtre.periode === 'jour' ? (filtre.date ? ' ce jour-là' : '') : filtre.periode === 'auj' ? ' aujourd’hui' : filtre.periode === 'weekend' ? ' ce week-end' : filtre.periode === 'semaine' ? ' dans les 7 jours' : ''}.</p>}
@@ -163,11 +163,11 @@ export function SalleView({ net, salle, now, pos, onBack, onPlace, onEvenement, 
       <button class="btn primary evt-go" onClick={() => onGo({ lat: salle.lat, lon: salle.lon, name: salle.nom })}><Icon name="route" size={18} /> Comment y aller</button>
       <section>
         <h3 class="section-title"><Icon name="calendar" size={16} /> Ici prochainement</h3>
-        {salle.evts.map(e => <EvtRow key={e.id} e={e} today={now.date} onOpen={onEvenement} lieu={false} />)}
+        <Liste>{salle.evts.map(e => <EvtRow key={e.id} e={e} today={now.date} onOpen={onEvenement} lieu={false} />)}</Liste>
       </section>
       <section>
         <h3 class="section-title"><Icon name="bus" size={16} /> Arrêts à proximité</h3>
-        {stops.length ? stops.map(s => <PlaceCard key={s.i} net={net} place={s.i} now={now} dist={s.d} onOpen={onPlace} />) : <p class="muted">Aucun arrêt à moins de 500 m : « Comment y aller » propose aussi la marche.</p>}
+        {stops.length ? <Liste>{stops.map(s => <PlaceCard key={s.i} net={net} place={s.i} now={now} dist={s.d} onOpen={onPlace} />)}</Liste> : <p class="muted">Aucun arrêt à moins de 500 m : « Comment y aller » propose aussi la marche.</p>}
       </section>
     </div>
   )
@@ -249,7 +249,7 @@ export function EvenementView({ net, e, now, pos, onBack, onPlace, onGo, onRetou
       {precis && <section>
         <h3 class="section-title"><Icon name="bus" size={16} /> Arrêts à proximité</h3>
         {jourEvt && stops.length > 0 && <p class="muted small">Départs du {jour(jourEvt.date, now.date).replace(/^./, c => c.toLowerCase())} à partir de {heure(fmtHM(jourEvt.sec))}.</p>}
-        {stops.length ? stops.map(s => <PlaceCard key={s.i} net={net} place={s.i} now={jourEvt ?? now} dist={s.d} onOpen={onPlace} autreJour={!!jourEvt} />) : <p class="muted">Aucun arrêt à moins de 500 m : « Comment y aller » propose aussi la marche.</p>}
+        {stops.length ? <Liste>{stops.map(s => <PlaceCard key={s.i} net={net} place={s.i} now={jourEvt ?? now} dist={s.d} onOpen={onPlace} autreJour={!!jourEvt} />)}</Liste> : <p class="muted">Aucun arrêt à moins de 500 m : « Comment y aller » propose aussi la marche.</p>}
       </section>}
       {retour && <RentrerApres net={net} e={e} fin={fin!} stops={arretsRetour} onRetour={() => onRetour(e, fin!)} />}
       <p class="muted small">{e.origine === 'site'
