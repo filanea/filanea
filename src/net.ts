@@ -163,15 +163,15 @@ export function joursRestants(f: { end: string | null; days_left: number | null 
 
 /** Quand un arrêt n'a aucun départ dans les 48 h parce que les horaires publiés par le réseau s'arrêtent avant : la phrase
  *  à afficher (« Les horaires publiés par le réseau s'arrêtent le 2 janvier… »), sinon null. Un arrêt sans bus ce jour-là
- *  (dimanche, jour férié) garde le message habituel. */
-export function horairesNonPublies(net: Network, routes: number[], date: string): string | null {
+ *  (dimanche, jour férié) garde le message habituel. `jours` : durée regardée à partir de `date` (0 : ce jour-là seul). */
+export function horairesNonPublies(net: Network, routes: number[], date: string, jours = 2): string | null {
   const kinds = new Set<string>(routes.map(r => net.routes[r].kind).filter(k => k !== 'train'))
   const fins = net.feeds.filter(f => kinds.has(f.kind)).map(f => f.end)
   if (!fins.length || fins.some(e => !e)) return null
   const fin = (fins as string[]).sort().at(-1)!
-  if (fin >= addDays(date, 2)) return null
+  if (fin >= addDays(date, jours)) return null
   const jour = new Date(fin + 'T12:00:00Z').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })
-  return `Les horaires publiés par le réseau ${fin < date ? 's’arrêtaient' : 's’arrêtent'} le ${jour}. Les suivants ne sont pas encore en ligne : ils s’afficheront dès leur publication.`
+  return `Les horaires publiés par le réseau ${fin < parisNow().date ? 's’arrêtaient' : 's’arrêtent'} le ${jour}. Les suivants ne sont pas encore en ligne : ils s’afficheront dès leur publication.`
 }
 
 /** Itinéraire : sources de bus dont les horaires publiés s'arrêtent avant la fin de la recherche (48 h), pour dire

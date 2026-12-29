@@ -502,6 +502,9 @@ export function PlaceView({ net, id, now, pos, fav, toggleFav, onBack, onRoute, 
     // distance : seulement depuis une vraie position (sinon « à 0 m » du point de départ simulé)
     const loin = !pos.simulated && d < 20000 ? `à ${d < 1000 ? `${Math.round(d / 10) * 10} m` : `${(d / 1000).toFixed(1).replace('.', ',')} km`}` : ''
     const sansDepart = busLines.filter(r => !groupes.some(g => g.route === r))
+    // à côté d'autres lignes qui roulent : celles dont le réseau n'a pas encore publié la suite, à ne pas confondre avec
+    // des lignes sans bus (quand tout l'arrêt est dans ce cas, AucunDepart le dit déjà)
+    const nonPubliees = groupes.length ? sansDepart.filter(r => horairesNonPublies(net, [r], now.date)) : []
     return (
       <div class="sheet-body">
         <Header title={p.name} onBack={onBack} icon="bus" sub={[lignes, loin].filter(Boolean).join(' · ')} />
@@ -524,6 +527,7 @@ export function PlaceView({ net, id, now, pos, fav, toggleFav, onBack, onRoute, 
           <section aria-labelledby="sans-depart">
             <h3 class="section-title" id="sans-depart">Sans départ d'ici 48 h</h3>
             <div class="pills-wrap">{sansDepart.map(r => <PillButton key={r} route={r} net={net} onRoute={rr => onRoute(rr, id)} label={`Ligne ${net.routes[r].short}, ${net.routes[r].long}`} />)}</div>
+            {nonPubliees.length > 0 && <p class="small muted">{nonPubliees.length < sansDepart.length ? `${nonPubliees.map(r => net.routes[r].short).join(', ')} : l` : 'L'}{horairesNonPublies(net, nonPubliees, now.date)!.slice(1)}</p>}
           </section>
         )}
         {terLines.length > 0 && <ul class="ter-list">{terLines.map(r => <li key={r}><TerRow r={net.routes[r]} onRoute={rr => onRoute(rr, id)} /></li>)}</ul>}
@@ -640,6 +644,8 @@ export function RouteView({ net, id, now, fav, toggleFav, onBack, onPlace, fromP
   const dirLabel = (d: number) => { const t = referenceTrip(net, id, d); return t ? `vers ${t.headsign}` : '' }
   const msgs = useMessages().filter(m => m.lignes.includes(r.short))
   const scheme = useMemo(() => lineScheme(net, id), [net, id])
+  // jour au-delà des horaires publiés : on ne sait pas si la ligne passe, on ne dit donc pas « pas de passage »
+  const nonPublies = horairesNonPublies(net, [id], date, 0)
   // arrêt, jour et heure de passage (grille horaire)
   const horaires = <>
       <label class="field">
@@ -656,7 +662,7 @@ export function RouteView({ net, id, now, fav, toggleFav, onBack, onPlace, fromP
         })}
       </div>
       <h3 class="section-title">Passages à {net.places[at]?.name ?? '—'} ({rows.length})</h3>
-      {rows.length === 0 && <Empty icon="calendar" title="Pas de passage à cet arrêt ce jour-là" />}
+      {rows.length === 0 && (nonPublies ? <p class="small muted">{nonPublies}</p> : <Empty icon="calendar" title="Pas de passage à cet arrêt ce jour-là" />)}
       <div class="time-chips">
         {rows.map((x, k) => (
           <button key={x.t.i} class={`chip time${(sel ?? nextIdx) === k ? ' on' : ''}${date === now.date && x.time < now.sec ? ' past' : ''}`} onClick={() => setSel(k)}>
@@ -695,6 +701,7 @@ export function RouteView({ net, id, now, fav, toggleFav, onBack, onPlace, fromP
         </div>
         {row
           ? <p class="ligne-depart">Départ de <strong>{net.places[at]?.name}</strong> à {fmtHM(row.time)}{date !== now.date ? ` (${fmtDay(date, now.date)})` : ''} · horaires théoriques</p>
+          : nonPublies ? <Empty icon="clock" title="Horaires pas encore publiés">{nonPublies}</Empty>
           : <Empty icon="calendar" title={`Pas de passage à ${net.places[at]?.name ?? 'cet arrêt'} ce jour-là`} />}
         {trip && row && <>
           {debut > 0 && <button class="link ligne-plus" onClick={() => setToutArrets(true)}>{debut} arrêt{debut > 1 ? 's' : ''} avant, depuis {net.places[placeOf(trip.stops[0])].name}</button>}

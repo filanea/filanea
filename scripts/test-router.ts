@@ -13,6 +13,10 @@ const place = (q: string): Point => {
 // premier lundi de la période couverte par les données (elles sont reconstruites chaque mois : pas de date fixe)
 const DATE = (() => { let d = addDays(net.windowStart, 1); while (new Date(d + 'T12:00:00Z').getUTCDay() !== 1) d = addDays(d, 1); return d })()
 const now = { date: net.windowStart, sec: 9 * 3600 }
+// réseau dont les horaires publiés s'arrêtent avant les jours essayés, sans version suivante : ses essais sont sautés (et
+// signalés) au lieu de bloquer la publication de tout le reste ; aucun de ses trajets ne doit alors être proposé
+const fini = (kind: string) => net.feeds.some(f => f.kind === kind && f.end && f.end < addDays(DATE, 1))
+const saute = (kind: string, quoi: string) => { console.log(`  ! ${quoi} : essai sauté, horaires « ${kind} » publiés jusqu'au ${net.feeds.find(f => f.kind === kind)?.end} seulement`) }
 let failures = 0
 const check = (cond: boolean, msg: string) => { if (!cond) { failures++; console.log('  ✗', msg) } }
 
@@ -50,10 +54,13 @@ const term = net.stops[l17trip.stops[l17trip.stops.length - 1]]
 show(gare, { lat: term.lat, lon: term.lon, label: term.name + ' (terminus L17)' }, 12 * 3600)
 show(place('Varagnes'), place('Hopital'), 8 * 3600)
 const r = show(place('Vanosc - Mairie'), gare, 7 * 3600, { includeTad: true })
-check(r.journeys.some(j => j.hasBooking), 'le TAD devrait apparaître depuis Vanosc')
+if (fini('tad')) {
+  saute('tad', 'TAD depuis Vanosc')
+  check(!r.journeys.some(j => j.hasBooking), 'TAD proposé après la fin de ses horaires')
+} else check(r.journeys.some(j => j.hasBooking), 'le TAD devrait apparaître depuis Vanosc')
 const late = show(place('Vanosc - Mairie'), gare, 7 * 3600, { includeTad: true }, now.date)
 // le jour même : TAD exclu (délai dépassé) → bascule sur le lendemain, où il redevient réservable
-check(late.notes.some(n => n.includes('plus réservable')), 'le délai de réservation TAD devrait être signalé')
+if (!fini('tad')) check(late.notes.some(n => n.includes('plus réservable')), 'le délai de réservation TAD devrait être signalé')
 check(late.journeys.every(j => j.dep >= 86400), "aucun trajet TAD ne doit être proposé le jour même")
 show(gare, place('Chantebise'), 22 * 3600) // pas de bus le soir → lendemain
 show(place('Gare Routière'), { lat: 45.2445, lon: 4.6637, label: 'Rue de Bourgogne (adresse)' }, 10 * 3600)
@@ -77,7 +84,10 @@ for (const [from, to, deadline] of [['Varagnes', 'Roiffieux - Village', 10 * 360
   const r = planArriveBy(net, place(from), place(to), DATE, deadline, { includeScolaire: false, includeTad: true, now })
   console.log(`\nArriver avant ${fmtHM(deadline)} : ${from} → ${to}`)
   r.journeys.forEach(j => console.log(`  ${fmtHM(j.dep)} → ${fmtHM(j.arr)}  corresp.=${j.transfers}  ${j.legs.filter(l => l.type === 'ride').map(l => net.routes[(l as any).trip.route].short).join(' + ')}`))
-  check(r.journeys.length > 0, `aucun trajet « arriver avant » ${from} → ${to}`)
+  // d'un arrêt urbain ou de TAD à l'autre : sans leurs horaires, il peut ne rien rester
+  const locaux = ['urbain', 'tad'].filter(fini)
+  if (!r.journeys.length && locaux.length && to !== 'Grenoble') saute(locaux[0], `« arriver avant » ${from} → ${to}`)
+  else check(r.journeys.length > 0, `aucun trajet « arriver avant » ${from} → ${to}`)
   check(r.journeys.every(j => j.arr <= deadline), `trajet arrivant après l'heure demandée (${from} → ${to})`)
 }
 

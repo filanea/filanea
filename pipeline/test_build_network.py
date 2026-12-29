@@ -3,6 +3,7 @@
 
 Usage : python3 -I pipeline/test_build_network.py
 """
+import datetime as dt
 import os
 import sys
 import unittest
@@ -42,6 +43,33 @@ class NomsPrecises(unittest.TestCase):
     def test_separateur_du_reseau_et_hors_de_france(self):
         noms = poles(("Alpha, Poste", 1), ("Bourg, Gare", 3), ("Centre", 1), ("Centre", 4))
         self.assertEqual(B.noms_precises(noms, commune_de), ["Alpha, Poste", "Bourg, Gare", "Alpha, Centre", "Centre"])
+
+
+def cal(sid, debut, fin, jours="1111100"):
+    return dict(zip(B.JOURS_SEMAINE, jours), service_id=sid, start_date=debut, end_date=fin)
+
+
+class HorairesTermines(unittest.TestCase):
+    FIN = dt.date(2027, 1, 2)
+
+    def test_calendriers(self):
+        jours = [dt.date(2026, 12, 28) + dt.timedelta(days=i) for i in range(7)]  # lundi 28 → dimanche 3
+        actifs, debut, fin = B.calendriers(
+            [cal("sem", "20261201", "20270101"), cal("inutile", "20200101", "20300101")],
+            [{"service_id": "sem", "date": "20270101", "exception_type": "2"},
+             {"service_id": "sem", "date": "20270102", "exception_type": "1"}], {"sem"}, jours)
+        self.assertEqual(sorted(d.day for d in actifs["sem"]), [2, 28, 29, 30, 31])
+        self.assertEqual((debut, fin), (dt.date(2026, 12, 1), self.FIN))
+
+    def test_flux_encore_valable_ou_sans_date(self):
+        self.assertIsNone(B.periode_gardee(self.FIN, dt.date(2026, 12, 26), 61))
+        self.assertIsNone(B.periode_gardee(None, dt.date(2027, 1, 4), 61))
+
+    def test_flux_termine_garde_puis_oublie(self):
+        for today in (dt.date(2026, 12, 27), dt.date(2027, 1, 4), dt.date(2027, 3, 3)):
+            p = B.periode_gardee(self.FIN, today, 61)
+            self.assertEqual((max(p), len(p)), (self.FIN, 61))
+        self.assertIsNone(B.periode_gardee(self.FIN, dt.date(2027, 3, 4), 61))
 
 
 if __name__ == "__main__":

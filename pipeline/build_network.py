@@ -251,6 +251,51 @@ def fetch_json(url):
                              check=True, capture_output=True, text=True).stdout
         return json.loads(out)
 
+
+# ---------------------------------------------------------------- calendriers
+
+JOURS_SEMAINE = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+# flux qui se termine dans moins de FIN_PROCHE jours, ou terminé depuis moins de GARDE_FINI jours : ses lignes restent
+FIN_PROCHE, GARDE_FINI = 7, 60
+
+
+def calendriers(calendar, calendar_dates, utiles, dates):
+    """Jours de service parmi `dates`, par calendrier utilisé, et bornes de validité du flux (toutes dates confondues)."""
+    voulues, actifs = set(dates), defaultdict(set)
+    debut, fin = None, None
+    for c in calendar:
+        if c["service_id"] not in utiles:
+            continue
+        a, b = parse_date(c["start_date"]), parse_date(c["end_date"])
+        debut = a if not debut or a < debut else debut
+        fin = b if not fin or b > fin else fin
+        jours = [c[j] == "1" for j in JOURS_SEMAINE]
+        for d in dates:
+            if a <= d <= b and jours[d.weekday()]:
+                actifs[c["service_id"]].add(d)
+    for c in calendar_dates:
+        if c["service_id"] not in utiles:
+            continue
+        d = parse_date(c["date"])
+        if c["exception_type"] == "1":
+            debut = d if not debut or d < debut else debut
+            fin = d if not fin or d > fin else fin
+            if d in voulues:
+                actifs[c["service_id"]].add(d)
+        elif c["exception_type"] == "2":
+            actifs[c["service_id"]].discard(d)
+    return actifs, debut, fin
+
+
+def periode_gardee(fin, today, n):
+    """Flux terminé ou presque, sans version suivante : les `n` derniers jours qu'il couvrait, sinon None.
+    Leurs lignes et leurs arrêts restent dans le réseau, sans aucun départ : l'application peut dire « horaires pas
+    encore publiés » au lieu de les effacer de la carte. Passé GARDE_FINI jours, on ne les garde plus."""
+    if not fin or not -GARDE_FINI <= (fin - today).days < FIN_PROCHE:
+        return None
+    return [fin - dt.timedelta(days=i) for i in range(n)]
+
+
 def straight_share(coords, gap_m=600):
     """Part de la longueur d'un tracé faite de segments droits de plus de gap_m."""
     segs = [haversine(coords[i][1], coords[i][0], coords[i + 1][1], coords[i + 1][0]) for i in range(len(coords) - 1)]
@@ -1329,35 +1374,21 @@ def main():
 
             # calendriers -> dates actives dans la fenêtre
             used_services = {t["service_id"] for t in raw_trips.values()}
-            active = defaultdict(set)
-            min_d, max_d = None, None
-            for c in g.rows("calendar.txt"):
-                if c["service_id"] not in used_services:
-                    continue
-                a, b = parse_date(c["start_date"]), parse_date(c["end_date"])
-                min_d = a if not min_d or a < min_d else min_d
-                max_d = b if not max_d or b > max_d else max_d
-                days = [c[d] == "1" for d in ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")]
-                for d in win_dates:
-                    if a <= d <= b and days[d.weekday()]:
-                        active[c["service_id"]].add(d)
-            for c in g.rows("calendar_dates.txt"):
-                if c["service_id"] not in used_services:
-                    continue
-                d = parse_date(c["date"])
-                if c["exception_type"] == "1":
-                    min_d = d if not min_d or d < min_d else min_d
-                    max_d = d if not max_d or d > max_d else max_d
-                    if win_dates[0] <= d <= win_dates[-1]:
-                        active[c["service_id"]].add(d)
-                elif c["exception_type"] == "2":
-                    active[c["service_id"]].discard(d)
+            active, min_d, max_d = calendriers(g.rows("calendar.txt"), g.rows("calendar_dates.txt"), used_services, win_dates)
             if seulement is not None:
                 # version précédente : seulement les jours que la nouvelle version laisse vides
                 active = {k: v & seulement for k, v in active.items()}
             for sid, ds in active.items():
                 services[f"{svc_ns}:{sid}"] = ds
+            gardes = set()  # calendriers sans aucun jour dans la fenêtre, gardés pour leurs lignes et leurs arrêts
             if not precedente:
+                periode = periode_gardee(max_d, today, win_days)
+                if periode:
+                    passes = calendriers(g.rows("calendar.txt"), g.rows("calendar_dates.txt"), used_services, periode)[0]
+                    gardes = {f"{svc_ns}:{sid}" for sid, ds in passes.items() if ds and not active.get(sid)}
+                    for svc in gardes:
+                        services[svc] = set()
+                    log(f"  ATTENTION : horaires publiés jusqu'au {max_d:%d/%m/%Y} seulement : lignes et arrêts gardés, sans départ au-delà")
                 rep["start"] = min_d.isoformat() if min_d else None
                 rep["end"] = max_d.isoformat() if max_d else None
                 rep["days_left"] = (max_d - today).days if max_d else None
@@ -1399,7 +1430,7 @@ def main():
                 if len(sids) < 2:
                     continue
                 svc = f"{svc_ns}:{t['service_id']}"
-                if svc not in services or not services[svc]:
+                if not services.get(svc) and svc not in gardes:
                     continue
                 rid = f"{fid}:{t['route_id']}"
                 shape = t.get("shape_id") or ""
@@ -1477,7 +1508,7 @@ def main():
                 "(la précédente y roulait) : ces jours-là sont repris de la version précédente")
 
         rep["checks"] = {
-            "lignes": len(used_routes), "courses_dans_fenetre": sum(1 for t in trips if t["route"].startswith(fid + ":")),
+            "lignes": len(used_routes), "courses_dans_fenetre": sum(1 for t in trips if t["route"].startswith(fid + ":") and services[t["service"]]),
             "arrets_utilises": len(used_stops),
             "arrets_inutilises_ecartes": max(0, len(raw_stops) - len(used_stops)) if not (radius or near_existing) else None,
         }
