@@ -123,7 +123,8 @@ export function parseNetwork(raw: any): Network {
     }
     const code = /^[A-Za-z]{0,3}\d+[A-Za-z]{0,3}$/.test(t.headsign) // ex. « 59604 », « G09r »
     if (code) t.code = t.headsign
-    if (!t.headsign || code || /^tad\b/i.test(t.headsign)) t.headsign = places[stops[t.stops[t.stops.length - 1]].place].name
+    // « Premier arrêt > Dernier arrêt » (certains cars scolaires) : souvent faux dans le flux, le vrai terminus de la course fait foi
+    if (!t.headsign || code || / > /.test(t.headsign) || /^tad\b/i.test(t.headsign)) t.headsign = places[stops[t.stops[t.stops.length - 1]].place].name
   }
   const tripsAt: [number, number][][] = stops.map(() => [])
   trips.forEach(t => t.stops.forEach((s, k) => tripsAt[s].push([t.i, k])))
@@ -175,8 +176,9 @@ export function horairesNonPublies(net: Network, routes: number[], date: string,
 }
 
 /** Itinéraire : sources de bus dont les horaires publiés s'arrêtent avant la fin de la recherche (48 h), pour dire
- *  pourquoi des trajets manquent au lieu de laisser croire qu'il n'y a pas de bus ; null si tout est couvert. */
-export function sourcesFinies(net: Network, date: string): { texte: string; kinds: Set<Kind> } | null {
+ *  pourquoi des trajets manquent au lieu de laisser croire qu'il n'y a pas de bus ; null si tout est couvert.
+ *  `passees` : une source au moins ne couvre déjà plus le jour demandé. */
+export function sourcesFinies(net: Network, date: string): { texte: string; kinds: Set<Kind>; passees: boolean } | null {
   const fins = net.feeds.filter(f => f.kind !== 'train' && f.end && f.end < addDays(date, 2)).sort((a, b) => a.end!.localeCompare(b.end!))
   if (!fins.length) return null
   const jour = (e: string) => new Date(e + 'T12:00:00Z').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })
@@ -184,6 +186,7 @@ export function sourcesFinies(net: Network, date: string): { texte: string; kind
   return {
     texte: `Horaires publiés par le réseau : ${liste}. Les suivants ne sont pas encore en ligne : ces trajets ne peuvent pas être proposés au-delà.`,
     kinds: new Set(fins.map(f => f.kind as Kind)),
+    passees: fins.some(f => f.end! < date),
   }
 }
 

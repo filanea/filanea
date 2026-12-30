@@ -9,10 +9,12 @@ import { PlaceCard } from './explore'
 
 const USAGE = { pied: 'À pied', velo: 'À vélo', mixte: 'À pied et à vélo' }
 export const km = (m: number) => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1).replace('.', ',')} km`)
-/** Temps indicatif : 4 km/h à pied, 14 km/h à vélo, sans le dénivelé. */
-const minutes = (m: number, kmh: number) => Math.max(1, Math.round(m / 1000 / kmh * 60))
+/** Durée indicative en secondes : 4 km/h à pied (plus 10 min par 100 m de montée), 14 km/h à vélo (plus 5 min).
+ *  Une seule formule pour les listes et la fiche : la même balade n'affiche jamais deux durées. */
+const duree = (p: Parcours, velo = p.usage === 'velo') => p.metres / 1000 / (velo ? 14 : 4) * 3600 + (p.montee ?? 0) * (velo ? 3 : 6)
+const minutes = (sec: number) => Math.max(1, Math.round(sec / 60))
 const hmin = (min: number) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${String(min % 60).padStart(2, '0')}` : ''}`)
-export const temps = (p: Parcours) => [p.usage !== 'velo' && `${hmin(minutes(p.metres, 4))} à pied`, p.usage !== 'pied' && `${hmin(minutes(p.metres, 14))} à vélo`].filter(Boolean).join(' · ')
+export const temps = (p: Parcours) => [p.usage !== 'velo' && `${hmin(minutes(duree(p, false)))} à pied`, p.usage !== 'pied' && `${hmin(minutes(duree(p, true)))} à vélo`].filter(Boolean).join(' · ')
 /** Résumé d'une balade dans les listes : distance et temps, ou « point de départ » quand le tracé n'est pas connu. */
 export const resume = (p: Parcours) => (p.trace === false ? `${USAGE[p.usage]} · point de départ` : `${USAGE[p.usage]} · ${km(p.metres)} · ${temps(p)}`)
 /** Qui propose la balade, pour l'en-tête de sa fiche. */
@@ -147,13 +149,7 @@ export function auTrace(p: Parcours, at0: { lat: number; lon: number }) {
   return { d, at }
 }
 
-/** Durée indicative en secondes : 4 km/h à pied (plus 10 min par 100 m de montée), 14 km/h à vélo. */
-function duree(p: Parcours) {
-  const pied = p.metres / 1000 / 4 * 3600 + (p.montee ?? 0) * 6
-  const velo = p.metres / 1000 / 14 * 3600 + (p.montee ?? 0) * 3
-  return p.usage === 'velo' ? velo : pied
-}
-const hm = (sec: number) => { const m = Math.round(sec / 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${String(m % 60).padStart(2, '0')}` : ''}` }
+const hm = (sec: number) => hmin(minutes(sec))
 
 /** Distance parcourue (m) à chaque sommet du tracé. */
 function cumuls(p: Parcours) {

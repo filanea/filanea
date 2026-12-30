@@ -253,6 +253,9 @@ const KIND_PHRASE: Record<Kind, string> = { urbain: 'bus urbains', tad: 'transpo
 function Results({ net, now, res, at, fares, onOpen }: { net: Network; now: Now; res: PlanResult; at: { date: string; sec: number }; fares: Fares | null; onOpen: (k: number) => void }) {
   const isToday = at.date === now.date
   const finies = sourcesFinies(net, at.date)
+  // l'avis passe devant quand il explique un manque le jour demandé ; sinon les trajets d'abord, l'avis ensuite
+  const avisFin = finies && <p class="notice warn">{finies.texte}</p>
+  const avisDabord = finies?.passees || !res.journeys.length
   // la marche passe en tête seulement si elle est courte ou nettement plus rapide ; sinon après les transports
   const aPiedDabord = walkFirst(res.directWalk, res.journeys)
   const carteAPied = res.directWalk && (
@@ -274,7 +277,7 @@ function Results({ net, now, res, at, fares, onOpen }: { net: Network; now: Now;
   return (
     <section ref={ref} class="trip-results" aria-label="Résultats">
       {res.notes.map((n, k) => <p key={k} class="notice">{n}</p>)}
-      {finies && <p class="notice warn">{finies.texte}</p>}
+      {avisDabord && avisFin}
       {res.journeys.length === 0 && !res.directWalk && (
         <Empty icon="clock" title="Aucun trajet trouvé dans les 48 h">
           {net.routes.some(r => r.kind === 'tad') && !finies?.kinds.has('tad') ? "Essayez d'activer le transport à la demande. " : 'Essayez un autre horaire. '}
@@ -311,6 +314,7 @@ function Results({ net, now, res, at, fares, onOpen }: { net: Network; now: Now;
         })}
         {res.directWalk && !aPiedDabord && carteAPied}
       </ul>
+      {!avisDabord && avisFin}
       <TheoNotice net={net} />
     </section>
   )

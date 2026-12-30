@@ -26,6 +26,7 @@ import { CommunePicker } from './views/communes'
 import { PoiBadge, definirStyleIcones } from './poiIcons'
 import { couleurLisible, couleurValide, type Ambiance } from './couleurCommune'
 import { compter } from './mesure'
+import { useRetour } from './retour'
 
 type Tab = 'explore' | 'trip' | 'alerts' | 'me'
 type Detail = { kind: 'place'; id: number } | { kind: 'route'; id: number; from?: number; dir?: number } | { kind: 'sources' } | { kind: 'fares' } | { kind: 'parcours'; id: string } | { kind: 'evenement'; id: string } | { kind: 'poi'; id: number } | { kind: 'salle'; cle: string } | { kind: 'travaux'; id: string } | { kind: 'liste' }
@@ -212,7 +213,7 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
         if (distance(lat, lon, net.tenant.center[1], net.tenant.center[0]) > 25000) setPos({ ...hub, simulated: true, reason: 'Vous êtes hors du territoire' })
         else { setPos({ lat, lon, simulated: false }); setFocus({ lat, lon, zoom: 15.5, force: true, key: Date.now() }) }
       },
-      () => setPos({ ...hub, simulated: true, reason: 'Localisation refusée' }),
+      e => setPos({ ...hub, simulated: true, reason: e.code === 1 ? 'Position non partagée' : 'Position introuvable' }),
       { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 },
     )
   }
@@ -573,6 +574,18 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
     ouvrir(t)
     if (snap === 'peek' && desktop) setSnap('half')  // téléphone : un panneau réduit le reste (la carte change de rubrique)
   }
+  // bouton « Retour » du téléphone ou du navigateur : l'écran d'avant, sans quitter la carte
+  useRetour(JSON.stringify([tab, theme, stack, recherche != null, trip.selected, trip.booking, carteCompacte]),
+    { tab, theme, stack, recherche, snap, selected: trip.selected, booking: trip.booking, depuisTrafic, carteCompacte }, e => {
+      if (e.theme !== theme) setTheme(e.theme)
+      setTab(e.tab); setStack(e.stack); setRecherche(e.recherche); setSnap(e.snap)
+      setDepuisTrafic(e.depuisTrafic); setCarteCompacte(e.carteCompacte)
+      setTrip(s => {
+        // trajet choisi : seulement s'il existe encore (la recherche a pu changer entre-temps)
+        const existe = e.selected != null && !!s.result && (e.selected === -1 ? !!s.result.directWalk : e.selected < s.result.journeys.length)
+        return { ...s, selected: existe ? e.selected : null, booking: existe ? e.booking : null }
+      })
+    })
   // sous-rubriques des transports : en tête du panneau, hors fiche et recherche
   const sousNav = section === 'transports' && !(INTERFACE_B && tab === 'alerts') && !(tab === 'explore' && (stack.length || recherche != null)) && (
     <nav class="sous-nav" aria-label="Transports">

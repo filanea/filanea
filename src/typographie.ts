@@ -3,7 +3,10 @@
  * Appliqué à l'affichage seulement (jamais aux données ni aux champs de saisie), donc aussi aux textes reçus :
  * messages des mairies, agendas, noms de lieux. Les pages HTML fixes sont contrôlées par scripts/typographie.py.
  */
-export const insecables = (s: string) => s.replace(/ (?=[?!:;»%€])/g, '\u00a0').replace(/« /g, '«\u00a0')
+export const insecables = (s: string) => premier(s).replace(/ (?=[?!:;»%€])/g, '\u00a0').replace(/« /g, '«\u00a0')
+
+/** « 1 janvier » → « 1er janvier » : le navigateur écrit le premier du mois comme un nombre. */
+const premier = (s: string) => s.replace(/(^|[^\d,.])1 (?=(janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre|(janv|févr|avr|juil|sept|oct|nov|déc)\.)(?![a-zà-ÿ]))/g, '$11er ')
 
 /** Éléments laissés tels quels : saisie, code à copier, valeurs de liste. */
 export const BRUTS = new Set(['script', 'style', 'textarea', 'pre', 'code', 'option', 'title'])

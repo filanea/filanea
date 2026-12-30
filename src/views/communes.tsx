@@ -39,6 +39,13 @@ export function CommunePicker() {
     }, () => setProche({ etat: 'refus' }), { timeout: 8000, maximumAge: 300000 })
   }
 
+  // « OK » du clavier ou Entrée : ouvre la première commune proposée
+  const ouvrirPremiere = (e: Event) => {
+    e.preventDefault()
+    const c = resultats[0]
+    if (c) { memoriserCommune(c); location.href = communeHref(c) }
+  }
+
   const lien = (c: Commune) => (
     <a class="commune-choix" href={communeHref(c)} onClick={() => memoriserCommune(c)}>
       <span class="commune-nom">{c.nom}</span>
@@ -58,12 +65,12 @@ export function CommunePicker() {
       {communes && communes.length > 0 && (
         <section class="commune-recherche" aria-labelledby="titre-commune">
           <h2 class="section-title" id="titre-commune">Votre commune</h2>
-          <label class="commune-champ">
+          <form role="search" onSubmit={ouvrirPremiere}><label class="commune-champ">
             <span class="sr-only">Nom ou code postal de votre commune</span>
             <Icon name="search" size={20} />
-            <input type="search" value={q} placeholder="Nom ou code postal" autocomplete="off" enterkeyhint="search"
+            <input type="search" value={q} placeholder="Nom ou code postal" autocomplete="off" enterkeyhint="go"
               onInput={e => setQ((e.target as HTMLInputElement).value)} />
-          </label>
+          </label></form>
           <p class="sr-only" role="status">{q ? (resultats.length ? `${resultats.length} commune${resultats.length > 1 ? 's' : ''} trouvée${resultats.length > 1 ? 's' : ''}` : 'Aucune commune trouvée') : ''}</p>
           {resultats.length > 0 && <ul class="commune-liste">{resultats.map(c => <li key={c.code}>{lien(c)}</li>)}</ul>}
           {q && !resultats.length && <p class="muted">Aucune commune desservie de ce nom. Filanea arrive commune après commune : <a href={`mailto:${BRAND.contact}?subject=${encodeURIComponent(`${BRAND.name} dans ma commune`)}`}>proposez la vôtre</a>.</p>}

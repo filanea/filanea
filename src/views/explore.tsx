@@ -191,7 +191,7 @@ export function Explore({ net, now, pos, fav, onPlace, onRoute, onSearch, onGoLo
       <Liste>{near.slice(0, n).map(({ p, d }) => <PlaceCard key={p.i} net={net} place={p.i} now={now} dist={d} onOpen={onPlace} />)}</Liste>
       {!near.length && (
         <Empty icon="bus" title="Aucun arrêt à moins de 900 m">
-          {fallback.length > 0 && <>Le plus proche : <button class="link" onClick={() => onPlace(fallback[0].p.i)}>{fallback[0].p.name}</button> à {(fallback[0].d / 1000).toFixed(1)} km.</>}
+          {fallback.length > 0 && <>Le plus proche : <button class="link" onClick={() => onPlace(fallback[0].p.i)}>{fallback[0].p.name}</button> à {(fallback[0].d / 1000).toFixed(1).replace('.', ',')} km.</>}
         </Empty>
       )}
     </>
@@ -417,7 +417,7 @@ export function PlaceCard({ net, place, now, dist, onOpen, autreJour = false }: 
     <button class="card place-card" onClick={() => onOpen(place)}>
       <span class="card-head">
         <strong>{p.name}</strong>
-        {dist != null && <span class="muted">{dist < 1000 ? `${Math.round(dist / 10) * 10} m` : `${(dist / 1000).toFixed(1)} km`}</span>}
+        {dist != null && <span class="muted">{dist < 1000 ? `${Math.round(dist / 10) * 10} m` : `${(dist / 1000).toFixed(1).replace('.', ',')} km`}</span>}
       </span>
       {groups.length === 0 && <span class="muted small">{horairesNonPublies(net, p.routes, now.date) ?? 'Aucun départ dans les 48 h'}</span>}
       {groups.map(g => (
@@ -543,7 +543,7 @@ export function PlaceView({ net, id, now, pos, fav, toggleFav, onBack, onRoute, 
   return (
     <div class="sheet-body">
       <Header title={p.name} onBack={onBack}
-        sub={<>{d < 20000 ? (d < 1000 ? `${Math.round(d / 10) * 10} m` : `${(d / 1000).toFixed(1)} km`) : ''} · {p.routes.length} ligne{p.routes.length > 1 ? 's' : ''}</>}
+        sub={<>{d < 20000 ? (d < 1000 ? `${Math.round(d / 10) * 10} m` : `${(d / 1000).toFixed(1).replace('.', ',')} km`) : ''} · {p.routes.length} ligne{p.routes.length > 1 ? 's' : ''}</>}
         right={<button class={`icon-btn${isFav ? ' active' : ''}`} onClick={() => toggleFav('places', p.name)} aria-pressed={isFav} aria-label={isFav ? 'Retirer des favoris' : 'Ajouter aux favoris'}><Icon name="star" filled={isFav} /></button>} />
       <MairieMessages messages={msgs} />
       <div class="actions compact">
