@@ -2,6 +2,7 @@ import { BRAND } from './brand'
 // Espace mairie : messages d'info trafic, lieux utiles, statistiques et code de l'encart.
 // Parle au serveur mairie/serveur.py (/api/mairie/…). Pas de bibliothèque : DOM et fetch.
 import './mairie.css'
+import { demander, surveillerTypographie } from './typographie'
 import { PICTOS, PICTO_CATEGORIE, pastilleSvg, tracePicto, type Forme } from './pictos'
 import { contrasteBlanc, couleurLisible, peintureAmbiance, PREREGLAGES, type Ambiance, type CarteCommune, type Couche, type Fond } from './couleurCommune'
 
@@ -273,7 +274,7 @@ async function vueAgents(vue: HTMLElement) {
     </section>`
   $$<HTMLButtonElement>('[data-retirer]', vue).forEach(b => (b.onclick = async () => {
     const email = b.dataset.retirer!
-    if (!confirm(`Retirer l’accès de ${email} ? Il ne pourra plus se connecter à cet espace.`)) return
+    if (!demander(`Retirer l’accès de ${email} ? Il ne pourra plus se connecter à cet espace.`)) return
     try {
       await api(`/communes/${commune.slug}/agents`, { method: 'POST', body: { retirer: email } })
       statut(`Accès retiré : ${email}.`)
@@ -388,7 +389,7 @@ async function vueOptions(vue: HTMLElement) {
 let dessin: typeof import('./mairieParcours') | null = null
 /** Faux si un dessin non enregistré doit être gardé à l'écran. */
 function quitterDessin() {
-  if (dessin?.modifie() && !confirm('Quitter sans enregistrer le parcours en cours ?')) return false
+  if (dessin?.modifie() && !demander('Quitter sans enregistrer le parcours en cours ?')) return false
   dessin?.fermer()
   return true
 }
@@ -411,7 +412,7 @@ let focusApres = ''
 
 /** Faux si une saisie non enregistrée doit être gardée à l'écran. */
 function quitterPanneau() {
-  if (panneauModifie && !confirm('Quitter sans enregistrer ? Votre saisie sera perdue.')) return false
+  if (panneauModifie && !demander('Quitter sans enregistrer ? Votre saisie sera perdue.')) return false
   panneauModifie = false
   return true
 }
@@ -848,7 +849,7 @@ async function vueMessages(vue: HTMLElement, edition?: Message, ouvert = !!editi
     try { await api(`/communes/${commune.slug}/messages/${m.id}`, { method: 'PUT', body: { ...m, fin: auj(), debut: m.debut > auj() ? auj() : m.debut } }); statut('Message terminé ce soir.'); vueMessages(vue) } catch (err) { statut((err as Error).message) }
   }))
   $$('[data-del]', vue).forEach(b => (b.onclick = async () => {
-    if (!confirm('Supprimer ce message ?')) return
+    if (!demander('Supprimer ce message ?')) return
     try { await api(`/communes/${commune.slug}/messages/${b.dataset.del}`, { method: 'DELETE' }); statut('Message supprimé.'); vueMessages(vue) } catch (err) { statut((err as Error).message) }
   }))
   finVolets(vue, ouvert, fermer)
@@ -1068,7 +1069,7 @@ async function vueEvenements(vue: HTMLElement, edition?: Evenement, ouvert = !!e
   // reprendre un événement passé (marché, fête annuelle) : même fiche, nouvelle date à choisir
   $$('[data-copie]', vue).forEach(b => (b.onclick = () => ouvrirDepuis(`[data-copie="${b.dataset.copie}"]`, () => { const e = evenements.find(x => x.id === b.dataset.copie)!; vueEvenements(vue, { ...e, id: undefined, debut: auj(), fin: auj(), publie: false }) })))
   $$('[data-del]', vue).forEach(b => (b.onclick = async () => {
-    if (!confirm('Supprimer cet événement ?')) return
+    if (!demander('Supprimer cet événement ?')) return
     try { await api(`/communes/${commune.slug}/evenements/${b.dataset.del}`, { method: 'DELETE' }); statut('Événement supprimé.'); vueEvenements(vue) } catch (err) { statut((err as Error).message) }
   }))
   finVolets(vue, ouvert, fermer)
@@ -1152,7 +1153,7 @@ async function vueCouches(vue: HTMLElement, ouvrir?: OuvrirCouches) {
   $$('[data-edit-t]', vue).forEach(b => (b.onclick = () => ouvrirDepuis(`[data-edit-t="${b.dataset.editT}"]`, () => vueCouches(vue, { type: 'travaux', item: travaux.find(t => t.id === b.dataset.editT) }))))
   $$('[data-edit-m]', vue).forEach(b => (b.onclick = () => ouvrirDepuis(`[data-edit-m="${b.dataset.editM}"]`, () => vueCouches(vue, { type: 'marche', item: marches.find(m => m.id === b.dataset.editM) }))))
   const suppr = (sel: string, chemin: string, question: string, fait: string) => $$<HTMLButtonElement>(`[${sel}]`, vue).forEach(b => (b.onclick = async () => {
-    if (!confirm(question)) return
+    if (!demander(question)) return
     try { await api(`/communes/${commune.slug}/${chemin}/${b.getAttribute(sel)}`, { method: 'DELETE' }); statut(fait); vueCouches(vue) } catch (err) { statut((err as Error).message) }
   }))
   suppr('data-del-t', 'travaux', 'Supprimer ces travaux ?', 'Travaux supprimés.')
@@ -1161,7 +1162,7 @@ async function vueCouches(vue: HTMLElement, ouvrir?: OuvrirCouches) {
   // supprimer une couche emporte ses points : la question le dit, avec leur nombre
   $$<HTMLButtonElement>('[data-del-c]', vue).forEach(b => (b.onclick = async () => {
     const c = couches.find(x => x.id === b.dataset.delC)!, n = Number(b.dataset.n)
-    if (!confirm(n ? `Supprimer la couche « ${c.nom} » et ${n > 1 ? `ses ${n} points` : 'son point'} ? Ils disparaîtront de la carte.` : `Supprimer la couche « ${c.nom} » ?`)) return
+    if (!demander(n ? `Supprimer la couche « ${c.nom} » et ${n > 1 ? `ses ${n} points` : 'son point'} ? Ils disparaîtront de la carte.` : `Supprimer la couche « ${c.nom} » ?`)) return
     try { await api(`/communes/${commune.slug}/couches/${c.id}`, { method: 'DELETE' }); await majCouches(); statut('Couche supprimée.'); vueCouches(vue) } catch (err) { statut((err as Error).message) }
   }))
   if (ouvrir?.type === 'marche') await formMarche(vue, panneau, fermer, ouvrir.item)
@@ -1463,17 +1464,17 @@ async function vueLieux(vue: HTMLElement, edition?: Lieu, ouvert = !!edition, co
   $('[data-nouveau]', vue).onclick = () => ouvrirDepuis('[data-nouveau]', () => vueLieux(vue, undefined, true))
   $$('[data-edit]', vue).forEach(b => (b.onclick = () => ouvrirDepuis(`[data-edit="${b.dataset.edit}"]`, () => vueLieux(vue, ajouts.find(l => l.id === b.dataset.edit)))))
   $$('[data-del]', vue).forEach(b => (b.onclick = async () => {
-    if (!confirm('Supprimer ce lieu ?')) return
+    if (!demander('Supprimer ce lieu ?')) return
     try { await api(`/communes/${commune.slug}/lieux/${b.dataset.del}`, { method: 'DELETE' }); statut('Lieu supprimé.'); vueLieux(vue) } catch (err) { statut((err as Error).message) }
   }))
   $$('[data-corr]', vue).forEach(b => (b.onclick = () => ouvrirDepuis(`[data-corr="${CSS.escape(b.dataset.corr!)}"]`, () => vueLieux(vue, undefined, true, osm.find(p => p.cle === b.dataset.corr)!))))
   $$<HTMLButtonElement>('[data-osm]', vue).forEach(b => (b.onclick = async () => {
-    if (!confirm('Envoyer cette note à OpenStreetMap ? Elle sera publique sur openstreetmap.org, et des contributeurs bénévoles la vérifieront avant de corriger la carte.')) return
+    if (!demander('Envoyer cette note à OpenStreetMap ? Elle sera publique sur openstreetmap.org, et des contributeurs bénévoles la vérifieront avant de corriger la carte.')) return
     b.disabled = true
     try { await api(`/communes/${commune.slug}/osm`, { body: { cle: b.dataset.osm } }); statut('Note envoyée à OpenStreetMap.'); vueLieux(vue) } catch (err) { b.disabled = false; statut((err as Error).message) }
   }))
   $$('[data-orph]', vue).forEach(b => (b.onclick = async () => {
-    if (!confirm('Supprimer cette correction ? Elle ne s’applique déjà plus.')) return
+    if (!demander('Supprimer cette correction ? Elle ne s’applique déjà plus.')) return
     try { await api(`/communes/${commune.slug}/corrections`, { body: { cle: b.dataset.orph, annuler: true } }); statut('Correction supprimée.'); vueLieux(vue) } catch (err) { statut((err as Error).message) }
   }))
   $$('[data-mask]', vue).forEach(b => (b.onclick = async () => {
@@ -1745,7 +1746,7 @@ async function formCorrection(vue: HTMLElement, panneau: HTMLElement, p: Osm, fe
   $('#c-annuler', vue).onclick = () => { if (quitterPanneau()) fermer() }
   const retour = $('#c-retour', vue)
   if (retour) retour.onclick = async () => {
-    if (!confirm('Revenir à la fiche d’origine ? Vos changements (et la photo) seront supprimés.')) return
+    if (!demander('Revenir à la fiche d’origine ? Vos changements (et la photo) seront supprimés.')) return
     try { await api(`/communes/${commune.slug}/corrections`, { body: { cle: p.cle, annuler: true } }); statut('Fiche d’origine rétablie.'); panneauModifie = false; fermer() } catch (err) { statut((err as Error).message) }
   }
   f.onsubmit = async ev => {
@@ -2277,4 +2278,5 @@ document.querySelector<HTMLAnchorElement>('.m-evitement')!.onclick = e => {
   cible.tabIndex = -1
   cible.focus()
 }
+surveillerTypographie()
 demarrer()

@@ -4,6 +4,7 @@ import { Map as MLMap, Marker, LngLatBounds, type GeoJSONSource } from 'maplibre
 import 'maplibre-gl/dist/maplibre-gl.css'
 import './mairieParcours.css'
 import { detaillerFond } from './fondDetaille'
+import { demander } from './typographie'
 
 type LngLat = [number, number]
 type Usage = 'pied' | 'velo' | 'mixte'
@@ -60,7 +61,7 @@ export async function vueParcours(vue: HTMLElement, o: Outils, message = '') {
   vue.querySelectorAll<HTMLButtonElement>('[data-edit]').forEach(b => (b.onclick = () => editeur(vue, o, parcours.find(p => p.id === b.dataset.edit))))
   vue.querySelectorAll<HTMLButtonElement>('[data-del]').forEach(b => (b.onclick = async () => {
     const p = parcours.find(x => x.id === b.dataset.del)!
-    if (!confirm(`Supprimer « ${p.nom} » ? Il disparaîtra de la carte.`)) return
+    if (!demander(`Supprimer « ${p.nom} » ? Il disparaîtra de la carte.`)) return
     try { await o.api(`/communes/${o.slug}/parcours/${p.id}`, { method: 'DELETE' }); vueParcours(vue, o, 'Parcours supprimé.') } catch (err) { o.statut((err as Error).message) }
   }))
 }
@@ -265,7 +266,7 @@ async function editeur(vue: HTMLElement, o: Outils, p?: Parcours) {
     o.statut(fichiers.length > 1 ? 'Photos prêtes : ajoutez une légende, cochez la case des droits, puis enregistrez.' : 'Photo prête : ajoutez une légende, cochez la case des droits, puis enregistrez.')
   }
   rendrePhotos()
-  $('#p-quitter').onclick = () => { if (!sale || confirm('Fermer sans enregistrer vos modifications ?')) vueParcours(vue, o) }
+  $('#p-quitter').onclick = () => { if (!sale || demander('Fermer sans enregistrer vos modifications ?')) vueParcours(vue, o) }
   f.onsubmit = async ev => {
     ev.preventDefault()
     const publie = ((ev as SubmitEvent).submitter as HTMLButtonElement | null)?.value === 'publie'

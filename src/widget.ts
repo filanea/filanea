@@ -9,6 +9,7 @@ import { BRAND } from './brand'
 //   &couleur=<hexadécimal sans #> (couleur de la commune) · &id=<identifiant de l'iframe> (plusieurs encarts par page)
 //   &lien=<adresse https du calculateur> · &liens=non (application pas encore ouverte au public : liens vers elle masqués)
 import './widget.css'
+import { surveillerTypographie } from './typographie'
 
 interface WRoute { short: string; long: string; color: string; text: string; kind: string }
 interface WStop { name: string; lat: number; lon: number; deps: [number, number, number, string][] }
@@ -390,4 +391,5 @@ async function main() {
     root.removeAttribute('aria-busy')
   }
 }
+surveillerTypographie()
 main()

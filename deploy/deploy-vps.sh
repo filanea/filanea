@@ -31,6 +31,9 @@ case "$MODE" in
 esac
 
 if [[ "$UNIT" != maillage-retour ]]; then
+  # espaces insécables des pages fixes (application et vitrine)
+  (cd "$SRC" && pages=(*.html public/*.html); for p in ../vitrine/*.html; do [[ -f "$p" ]] && pages+=("$p"); done
+    python3 -I scripts/typographie.py "${pages[@]}") || { echo "Corriger avec : python3 -I scripts/typographie.py --corriger <pages>" >&2; exit 1; }
   # instantané de l'état de travail (fichiers suivis et nouveaux, hors .gitignore) sans toucher à l'index ni à la branche
   cd "$(git -C "$SRC" rev-parse --show-toplevel)"
   idx=$(mktemp); cp "$(git rev-parse --git-path index)" "$idx"
