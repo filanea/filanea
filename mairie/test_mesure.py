@@ -17,6 +17,20 @@ S = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(S)
 
 
+class JournalUsage(unittest.TestCase):
+    def test_compte_vide_ne_decale_pas(self):
+        ancien = S.USAGE_LOG
+        with tempfile.NamedTemporaryFile("w", suffix=".log", delete=False) as f:
+            f.write("2026-12-29T22:21:23+00:00 encart  www.exemple.fr reseau- demo- -- ordinateur --\n"
+                    "2026-12-29T22:22:23+00:00 encart - - reseau- demo- -- mobile agenda-\n")
+        try:
+            S.USAGE_LOG = f.name
+            self.assertEqual(S.affichages_du_mois("2026-12"), {"demo": 2})
+        finally:
+            S.USAGE_LOG = ancien
+            os.unlink(f.name)
+
+
 class Recherche(unittest.TestCase):
     def test_mots_seulement(self):
         self.assertEqual(S.recherche_normalisee("  Piscine   Municipale "), "piscine municipale")

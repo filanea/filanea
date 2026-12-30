@@ -1732,7 +1732,7 @@ def stats(slug, mois):
     if fh:
         with fh:
             for line in fh:
-                p = line.split()
+                p = champs_usage(line)
                 if len(p) not in (8, 9):
                     continue
                 # champs « valeur- » ; un paramètre absent s'écrit « - », d'où « -- »
@@ -1865,6 +1865,11 @@ def consultations(slug, mois):
     return {"top": top, "totaux": {t: totaux[t] for t in TYPES_MESURE}, "seuil_recherche": SEUIL_RECHERCHE}
 
 
+def champs_usage(ligne):
+    """Champs d'une ligne du journal d'usage ; un compte vide (visiteur sans identifiant) ne décale pas les suivants."""
+    return [v or "-" for v in ligne.rstrip("\n").split(" ")]
+
+
 def affichages_du_mois(mois):
     """Affichages des encarts du mois, par commune (rubrique « Communes » de l'intercommunalité)."""
     n = collections.Counter()
@@ -1875,7 +1880,7 @@ def affichages_du_mois(mois):
     if fh:
         with fh:
             for line in fh:
-                p = line.split()
+                p = champs_usage(line)
                 if len(p) in (8, 9) and p[1] == "encart" and p[0][:7] == mois:
                     n[p[5][:-1] if p[5].endswith("-") else p[5]] += 1
     return n

@@ -74,7 +74,7 @@ def hote_public(url):
 def requete(ligne, maintenant, cibles=None):
     """Requête pour le Matomo de Filanea ; avec cibles (Matomo des communes), aussi (clé, requête) pour celui de la
     commune concernée, ou None."""
-    p = ligne.split()
+    p = [v or '-' for v in ligne.rstrip('\n').split(' ')]  # compte vide (12 au 30/12/2026) : « - »
     if len(p) != 9 or p[1] not in EVENEMENTS:
         return None
     try:

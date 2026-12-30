@@ -27,7 +27,7 @@ def main():
 
     rows = []
     for line in sys.stdin:
-        p = line.split()
+        p = [v or "-" for v in line.rstrip("\n").split(" ")]  # compte vide (12 au 30/12/2026) : « - »
         if len(p) not in (8, 9):  # 9e champ (format de l'encart) depuis le 16/11/2026
             continue
         day = dt.datetime.fromisoformat(p[0]).astimezone(PARIS).date()
