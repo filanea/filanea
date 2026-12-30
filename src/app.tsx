@@ -14,13 +14,13 @@ import { Explore, PlaceView, RouteView, THEMES, type Theme, type UsageBalade } f
 import { ParcoursView } from './views/parcours'
 import { EvenementView, SalleView } from './views/evenements'
 import { TravauxView } from './views/travaux'
-import { FILTRE_VIDE, filtrerEvenement, type Periode, salles as grouperSalles, type FiltreAgenda } from './agenda'
+import { FILTRE_VIDE, filtrerEvenement, salles as grouperSalles, type FiltreAgenda } from './agenda'
 import { LieuView } from './views/lieu'
 import { Recherche } from './views/recherche'
 import { TripView, TripState, initialTrip } from './views/trip'
 import { AlertsView, FaresView, MeView, SourcesView } from './views/more'
 import { TraficView, useTrafic } from './views/trafic'
-import { AccueilCompact, ListeCarte, useSurLaCarte, type ActionCarte, type CarteAccueil } from './views/surlacarte'
+import { AccueilCompact, prochainBus, prochainesSorties, type CarteAccueil } from './views/accueilcompact'
 import { TENANT, COMMUNE, CHOISIR, contenusUrl, storageKey, communeMemorisee, communeHref, loadCommunes, type Commune } from './tenant'
 import { CommunePicker } from './views/communes'
 import { PoiBadge, definirStyleIcones } from './poiIcons'
@@ -29,7 +29,7 @@ import { compter } from './mesure'
 import { useRetour } from './retour'
 
 type Tab = 'explore' | 'trip' | 'alerts' | 'me'
-type Detail = { kind: 'place'; id: number } | { kind: 'route'; id: number; from?: number; dir?: number } | { kind: 'sources' } | { kind: 'fares' } | { kind: 'parcours'; id: string } | { kind: 'evenement'; id: string } | { kind: 'poi'; id: number } | { kind: 'salle'; cle: string } | { kind: 'travaux'; id: string } | { kind: 'liste' }
+type Detail = { kind: 'place'; id: number } | { kind: 'route'; id: number; from?: number; dir?: number } | { kind: 'sources' } | { kind: 'fares' } | { kind: 'parcours'; id: string } | { kind: 'evenement'; id: string } | { kind: 'poi'; id: number } | { kind: 'salle'; cle: string } | { kind: 'travaux'; id: string }
 type Snap = 'peek' | 'half' | 'full'
 type Pos = { lat: number; lon: number; simulated: boolean; reason?: string; at?: string }
 
@@ -352,7 +352,7 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
   useEffect(() => { if (!stack.length) setDepuisTrafic(false) }, [stack.length])
   const back = () => {
     if (depuisTrafic && stack.length <= 1) { setDepuisTrafic(false); setTab('alerts') }
-    // piste B : retour à la carte d'accueil, le panneau se réduit pour rendre la carte et ses bulles
+    // piste B : retour à la carte d'accueil, le panneau se réduit pour rendre la carte
     else if (INTERFACE_B && !isDesktop() && stack.length <= 1 && theme === 'accueil') setSnap('peek')
     setStack(s => s.slice(0, -1))
   }
@@ -521,7 +521,7 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
   const viewTitle = tab === 'explore'
     ? detail?.kind === 'place' ? net.places[detail.id]?.name ?? 'Arrêt'
       : detail?.kind === 'route' ? `Ligne ${net.routes[detail.id]?.short ?? ''} ${net.routes[detail.id]?.long ?? ''}`.trim()
-      : detail?.kind === 'liste' ? 'La carte en liste' : detail?.kind === 'sources' ? 'Sources et qualité des données' : detail?.kind === 'fares' ? 'Tarifs' : detail?.kind === 'parcours' ? parcours.find(p => p.id === detail.id)?.nom ?? 'Parcours' : detail?.kind === 'evenement' ? evenements.find(e => e.id === detail.id)?.titre ?? 'Événement' : detail?.kind === 'poi' ? pois?.pois[detail.id]?.name ?? 'Lieu' : detail?.kind === 'salle' ? toutesSalles.find(x => x.cle === detail.cle)?.nom ?? 'Lieu' : detail?.kind === 'travaux' ? travaux.find(x => x.id === detail.id)?.titre ?? 'Travaux' : recherche != null ? 'Recherche' : INTERFACE_B && section === 'transports' ? 'Bus et trajets' : THEMES.find(([t]) => t === section)?.[1] ?? 'Explorer'
+      : detail?.kind === 'sources' ? 'Sources et qualité des données' : detail?.kind === 'fares' ? 'Tarifs' : detail?.kind === 'parcours' ? parcours.find(p => p.id === detail.id)?.nom ?? 'Parcours' : detail?.kind === 'evenement' ? evenements.find(e => e.id === detail.id)?.titre ?? 'Événement' : detail?.kind === 'poi' ? pois?.pois[detail.id]?.name ?? 'Lieu' : detail?.kind === 'salle' ? toutesSalles.find(x => x.cle === detail.cle)?.nom ?? 'Lieu' : detail?.kind === 'travaux' ? travaux.find(x => x.id === detail.id)?.titre ?? 'Travaux' : recherche != null ? 'Recherche' : INTERFACE_B && section === 'transports' ? 'Bus et trajets' : THEMES.find(([t]) => t === section)?.[1] ?? 'Explorer'
     : tab === 'trip' ? (trip.to?.label ? `Itinéraire vers ${trip.to.label}` : 'Itinéraire') : tab === 'alerts' ? (INTERFACE_B ? 'Trafic' : 'Info trafic') : 'Mes trajets'
   useEffect(() => { document.title = `${viewTitle} · ${identite?.nom || commune?.nom || net.tenant.name} · ${BRAND.name}` }, [viewTitle, identite?.nom])
   // changement d'écran : si l'élément qui avait le focus a disparu (fiche ouverte, retour), le focus va au titre du
@@ -596,28 +596,13 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
     </nav>
   )
 
-  // piste B : bulles de la carte d'accueil et leur liste (lots 3 et 4)
   const messages = useMessages()
-  const centre = commune ? { lat: commune.lat, lon: commune.lon } : { lat: net.tenant.center[1], lon: net.tenant.center[0] }
-  const surLaCarte = useSurLaCarte({ net, now, pos, centre, messages, travaux, evenements, pois, parcours })
   const accueilCarte = INTERFACE_B && tab === 'explore' && !stack.length && recherche == null && section === 'accueil' && !(!desktop && snap === 'full')
   // avis « Position non partagée » sur la carte : tant qu'il est affiché, le volet ne le répète pas
   const avisPosition = accueilCarte && pos.simulated && pos.reason !== 'Localisation en attente' && !avisPosFerme
   // petit écran, panneau à moitié ouvert : pas la place pour l'avis et les boutons de la carte ; ils reviennent quand on
   // replie le panneau ou qu'on ferme l'avis (« Changer » permet déjà d'utiliser sa position)
   const serre = avisPosition && !desktop && !compact && innerHeight - sheetH < (innerWidth < 360 ? 330 : 290)
-  const ouvrirListe = () => { push({ kind: 'liste' }); setSnap(desktop ? 'half' : 'full') }
-  const fermerListe = () => { back(); if (!desktop) setSnap('peek') }
-  const agirCarte = (a: ActionCarte) => {
-    // une fiche ouverte depuis la liste y revient par « Retour »
-    if (a.kind === 'place') openPlace(a.id)
-    else if (a.kind === 'travaux') openTravaux(a.id)
-    else if (a.kind === 'evenement') openEvenement(a.id)
-    else if (a.kind === 'poi') openPoi(a.id)
-    else if (a.kind === 'parcours') openParcours(a.id)
-    else if (a.kind === 'infos') { setStack([]); setRecherche(null); setTraficInfos(true); ouvrir('alerts'); setSnap(desktop ? 'half' : 'full') }
-    else { setFiltreAgenda({ ...FILTRE_VIDE, periode: a.periode as Periode }); allerSection('agenda') }
-  }
   useEffect(() => { if (tab !== 'alerts') setTraficInfos(false) }, [tab])
 
   let content: ComponentChildren
@@ -630,19 +615,18 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
     else if (detail?.kind === 'salle' && toutesSalles.some(x => x.cle === detail.cle)) content = <SalleView key={detail.cle} net={net} salle={toutesSalles.find(x => x.cle === detail.cle)!} now={now} pos={pos} onBack={back} onPlace={openPlace} onEvenement={openEvenement} onGo={goLocation} />
     else if (detail?.kind === 'poi' && pois?.pois[detail.id]) content = <LieuView key={detail.id} net={net} poi={pois.pois[detail.id]} pois={pois} evenements={evenements} parcours={parcours} now={now} pos={pos} onBack={back} onGo={goPoi} onPlace={openPlace} onEvenement={openEvenement} onParcours={openParcours} />
     else if (detail?.kind === 'travaux' && travaux.some(t => t.id === detail.id)) content = <TravauxView key={detail.id} net={net} t={travaux.find(t => t.id === detail.id)!} now={now} pos={pos} onBack={back} onPlace={openPlace} onGo={goLocation} />
-    else if (detail?.kind === 'liste') content = <ListeCarte groupes={surLaCarte.groupes} onBack={fermerListe} onAction={agirCarte} />
     else if (detail?.kind === 'sources') content = <SourcesView net={net} onBack={back} />
     else if (detail?.kind === 'fares' && fares) content = <FaresView net={net} fares={fares} onBack={back} />
     else if (recherche != null) content = <Recherche net={net} pois={pois} evenements={evenements} parcours={parcours} today={now.date} near={pos} q={recherche} setQ={setRecherche}
       onClose={() => { setRecherche(null); setSnap('half'); requestAnimationFrame(() => document.querySelector<HTMLElement>('.pastille, .search-pill')?.focus()) }} onPlace={openPlace} onRoute={openRoute} onPoi={openPoi} onEvenement={openEvenement} onParcours={openParcours} onAdresse={goLocation} />
     else if (compact && section === 'accueil') {
-      const bus = surLaCarte.bulles.find(b => b.icone === 'bus'), sorties = surLaCarte.bulles.find(b => b.id === 'agenda')
+      const bus = prochainBus(net, now, pos), sorties = prochainesSorties(evenements, now.date)
       const infos = messages.filter(m => m.debut <= now.date).length
       const nLieux = pois?.pois.filter(x => !x.pratique).length ?? 0
       const cartes: CarteAccueil[] = [
-        ...(infos ? [{ id: 'infos', rubrique: 'transports', icone: 'megaphone', titre: 'Mairie', valeur: `${infos} info${infos > 1 ? 's' : ''}`, principal: true, onClick: () => agirCarte({ kind: 'infos' }) }] : []),
+        ...(infos ? [{ id: 'infos', rubrique: 'transports', icone: 'megaphone', titre: 'Mairie', valeur: `${infos} info${infos > 1 ? 's' : ''}`, principal: true, onClick: () => { setTraficInfos(true); ouvrir('alerts'); setSnap(desktop ? 'half' : 'full') } }] : []),
         { id: 'bus', rubrique: 'transports', icone: 'bus', titre: 'Prochain bus', valeur: bus ? `Ligne ${bus.texte}` : 'Départs et itinéraires', label: bus ? `Prochain bus : ${bus.label}` : undefined, onClick: () => allerRubrique('transports') },
-        ...(evenements.length ? [{ id: 'agenda', rubrique: 'agenda', icone: 'calendar', titre: 'Agenda', valeur: sorties?.texte ?? `${evenements.length} sortie${evenements.length > 1 ? 's' : ''} à venir`, onClick: () => (sorties ? agirCarte(sorties.action) : allerRubrique('agenda')) }] : []),
+        ...(evenements.length ? [{ id: 'agenda', rubrique: 'agenda', icone: 'calendar', titre: 'Agenda', valeur: sorties?.texte ?? `${evenements.length} sortie${evenements.length > 1 ? 's' : ''} à venir`, onClick: () => { if (sorties) setFiltreAgenda({ ...FILTRE_VIDE, periode: sorties.periode }); allerRubrique('agenda') } }] : []),
         ...(nLieux ? [{ id: 'lieux', rubrique: 'lieux', icone: 'pin', titre: 'Lieux utiles', valeur: `${nLieux} lieux`, onClick: () => allerRubrique('lieux') }] : []),
         ...(parcours.length ? [{ id: 'balades', rubrique: 'balades', icone: 'walk', titre: 'Balades', valeur: `${parcours.length} balade${parcours.length > 1 ? 's' : ''}`, onClick: () => allerRubrique('balades') }] : []),
         { id: 'trafic', rubrique: 'trafic', icone: 'alert', titre: 'Trafic', valeur: trafic.n ? `${trafic.n} perturbation${trafic.n > 1 ? 's' : ''}` : 'Bus, routes et travaux', onClick: () => allerRubrique('trafic') },
@@ -755,11 +739,6 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
       )}
       </header>
       {carteCompacte && <button class="btn retour-page" onClick={fermerCarteCompacte}><Icon name="back" size={20} /> Retour à la page</button>}
-      {INTERFACE_B && accueilCarte && !compact && surLaCarte.groupes.length > 0 && (
-        <button class="voir-liste" onClick={ouvrirListe} style={desktop ? undefined : { bottom: `calc(${sheetH + (INTERFACE_B ? 30 : 12)}px + env(safe-area-inset-bottom))` }}>
-          <Icon name="list" /> Voir en liste
-        </button>
-      )}
       <Sheet snap={snap} setSnap={setSnap} onHeight={setSheetH} desktop={desktop} barre={INTERFACE_B ? DOCK_H : sansBarre ? 0 : 56} rubrique={rubrique} fermer={fermerRubrique} scrollKey={`${tab}|${stack.length}|${trip.selected}|${trip.booking}`}>
         {/* piste B : dans la rubrique Bus, les boutons suivent le champ « Où allez-vous ? » (rendus par Explore) */}
         {!(INTERFACE_B && tab === 'explore') && sousNav}
