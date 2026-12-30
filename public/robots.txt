@@ -1,2 +1,7 @@
+# La carte n'est pas référencée : chaque réponse porte « noindex » (en-tête X-Robots-Tag et balise de la page).
+# Les pages restent lisibles exprès : si on interdit de les lire, un moteur ne voit pas cette consigne et peut
+# afficher l'adresse quand même, sans description. Les données, elles, n'ont pas à être parcourues.
 User-agent: *
-Disallow: /
+Disallow: /data/
+Disallow: /contenus/
+Disallow: /api/

@@ -3,7 +3,7 @@
 # - app.filanea.fr (première adresse, gardée) : l'encart, les données, les contenus et les calendriers y répondent toujours
 #   (encarts déjà collés, abonnements des habitants) ; ses pages renvoient vers carte.filanea.fr (nginx.conf) ;
 # - www.filanea.fr : le site de présentation (dossier vitrine/ du dépôt privé) ;
-# - filanea.fr, filanea.com, www.filanea.com : renvoi (302) vers www.filanea.fr ;
+# - filanea.fr, filanea.com, www.filanea.com : renvoi définitif (301) vers www.filanea.fr ;
 # - maillage.tuatam.fr (ancienne adresse, 16/11/2026 au jour de la bascule) : renvoi définitif (301) vers la même page sur carte.filanea.fr,
 #   pour les liens déjà envoyés et les encarts déjà collés.
 # Le .fr et le .com ont chacun leur routeur : un certificat refusé pour l'un ne bloque pas l'autre.
@@ -34,7 +34,7 @@ services:
       # filanea.fr, filanea.com, www.filanea.com → www.filanea.fr (même chemin)
       traefik.http.middlewares.maillage-vers-www.redirectregex.regex: ^https?://[^/]+/(.*)
       traefik.http.middlewares.maillage-vers-www.redirectregex.replacement: https://www.filanea.fr/$${1}
-      traefik.http.middlewares.maillage-vers-www.redirectregex.permanent: "false"
+      traefik.http.middlewares.maillage-vers-www.redirectregex.permanent: "true"
       traefik.http.routers.maillage-fr.rule: Host(`filanea.fr`)
       traefik.http.routers.maillage-fr.entrypoints: https
       traefik.http.routers.maillage-fr.tls: "true"

@@ -13,7 +13,7 @@ Même schéma que les autres sites statiques du VPS (voir `/srv/sites/README.md`
 - **VPS** : `/srv/sites/maillage/` → conteneur `maillage-web` (nginx 1.27 alpine) derrière le proxy Traefik de Coolify
   (réseau Docker `coolify`, certificat Let's Encrypt). Fichiers versionnés ici : `compose.yml`, `compose.domain.yml`, `nginx.conf`.
 - **Accès privé** : authentification HTTP gérée par nginx, comptes dans `/srv/sites/maillage/private/htpasswd`
-  (root:101 640, hors dossier web). Non indexé : en-tête `X-Robots-Tag`, `robots.txt`, balise `noindex`.
+  (root:101 640, hors dossier web). Non indexé : en-tête `X-Robots-Tag` et balise `noindex` (`robots.txt` laisse lire les pages, sinon la consigne n'est pas vue).
 - **Page « Bientôt disponible »** (`public/maintenance.html`) : un visiteur sans identifiant la voit à la place de
   la carte et de ses données, au lieu de la fenêtre de mot de passe. L'équipe ouvre d'abord
   `https://carte.filanea.fr/connexion` (identifiant demandé), puis le navigateur l'envoie pour tout le site.
