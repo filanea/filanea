@@ -10,7 +10,7 @@ export function TenantList() {
   return (
     <>
       {error && <p class="notice">Impossible de charger la liste des territoires : {error}</p>}
-      {!list && !error && <div class="spinner" aria-label="Chargement" />}
+      {!list && !error && <div class="spinner" role="img" aria-label="Chargement" />}
       <ul class="picker-list">
         {list?.map(t => (
           <li key={t.id}>

@@ -898,7 +898,11 @@ button.card:active { transform: translateY(0) scale(.99); }
 .sheet-fermer { position: absolute; top: 4px; right: 6px; z-index: 2; color: var(--muted); }
 .sheet-fermer:hover { color: var(--text); }
 .localiser { position: absolute; right: 12px; z-index: 3; transition: bottom .25s cubic-bezier(.2, .8, .2, 1), opacity .2s; }
-.shell.ib.sheet-full .localiser { opacity: 0; pointer-events: none; }
+.shell.ib.sheet-full :is(.localiser, .zoom), .shell.ib.serre :is(.localiser, .zoom, .voir-liste) { opacity: 0; visibility: hidden; pointer-events: none; }
+/* zoom : à gauche du bouton de position au téléphone, au-dessus de lui sur ordinateur */
+.commandes-carte { display: contents; }
+.zoom { position: absolute; right: 64px; z-index: 3; display: flex; background: var(--surface); border-radius: 999px; box-shadow: 0 2px 10px rgba(0,0,0,.15); transition: bottom .25s cubic-bezier(.2, .8, .2, 1), opacity .2s; }
+.zoom .icon-btn { border-radius: 999px; }
 
 /* ordinateur : panneau à gauche sous la pastille, dock centré sur la carte visible */
 .shell.ib.desktop { --pg: 420px; }
@@ -911,7 +915,8 @@ button.card:active { transform: translateY(0) scale(.99); }
 .shell.ib.desktop .dock { left: calc(var(--pg) + (100% - var(--pg)) / 2); right: auto; bottom: 16px; transform: translateX(-50%);
   grid-template-columns: repeat(var(--n, 5), 84px); transition: left .25s cubic-bezier(.2, .8, .2, 1); }
 .shell.ib.desktop .localiser { bottom: 24px; right: 16px; }
-@media (prefers-reduced-motion: reduce) { .dock-ic, .localiser, .shell.ib.desktop .dock { transition: none; } .dock button:active .dock-ic { transform: none; } }
+.shell.ib.desktop .zoom { bottom: 76px; right: 16px; flex-direction: column-reverse; }
+@media (prefers-reduced-motion: reduce) { .dock-ic, .localiser, .zoom, .shell.ib.desktop .dock { transition: none; } .dock button:active .dock-ic { transform: none; } }
 
 /* piste B : rubrique Trafic, une carte par gêne avec ce qu'elle touche, sa période et sa source */
 .trafic-liste { list-style: none; margin: 12px 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
@@ -992,6 +997,7 @@ button.card:active { transform: translateY(0) scale(.99); }
 /* ===== piste B : « Voir en liste » (lots 3 et 4) ===== */
 .voir-liste { position: absolute; left: 12px; z-index: 3; display: inline-flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 18px;
   border-radius: 999px; background: var(--surface); color: var(--text); font-weight: 700; box-shadow: var(--shadow); transition: bottom .25s cubic-bezier(.2, .8, .2, 1); }
+@media (max-width: 359px) { .voir-liste { padding: 0 14px; gap: 8px; } }
 .voir-liste:hover { background: var(--surface-2); }
 /* au-dessus de la barre de rubriques : sur un écran moyen, les deux se chevauchaient */
 .shell.ib.desktop .voir-liste { bottom: 104px; left: calc(var(--pg) + 16px); }
@@ -1050,6 +1056,8 @@ button.card:active { transform: translateY(0) scale(.99); }
 /* ===== piste B : états difficiles (lot 7) ===== */
 .etats { position: absolute; z-index: 3; top: calc(max(12px, env(safe-area-inset-top)) + 76px); left: 12px; right: 12px; display: flex; flex-direction: column; gap: 8px; max-width: 520px; }
 .shell.ib.desktop .etats { top: max(12px, env(safe-area-inset-top)); left: calc(var(--pg) + 16px); right: auto; width: min(460px, calc(100% - var(--pg) - 88px)); }
+/* panneau masqué : l'avis passe sous la recherche au lieu de la recouvrir */
+.shell.ib.desktop.panneau-masque .etats { top: 76px; left: 48px; }
 .shell.sheet-full .etats { display: none; }
 .etat-carte { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 0; padding: 10px 10px 10px 14px; border-radius: 16px;
   background: var(--surface); color: var(--text); font-size: 14px; line-height: 1.35; box-shadow: 0 2px 12px rgba(21, 27, 61, .14); }
@@ -1106,6 +1114,7 @@ button.card:active { transform: translateY(0) scale(.99); }
 .carte-accueil.principal .carte-accueil-ic { background: #fff; color: var(--brand); }
 .carte-accueil.principal .carte-accueil-val { color: #fff; }
 .voir-carte-compact { min-height: 52px; font-size: 17px; }
-.shell.ib.compact .localiser { display: none; }
+.shell.ib.compact :is(.localiser, .zoom) { display: none; }
 .shell.ib.compact.carte-ouverte .localiser { display: grid; position: fixed; z-index: 8; top: max(8px, env(safe-area-inset-top)); right: 8px; bottom: auto !important; }
-.shell.ib.compact.carte-ouverte > :not(.map):not(.retour-page):not(.localiser):not(.map-credits) { visibility: hidden; }
+.shell.ib.compact.carte-ouverte .zoom { display: flex; position: fixed; z-index: 8; top: max(8px, env(safe-area-inset-top)); right: 60px; bottom: auto !important; }
+.shell.ib.compact.carte-ouverte > :not(.map):not(.retour-page):not(.commandes-carte):not(.map-credits) { visibility: hidden; }

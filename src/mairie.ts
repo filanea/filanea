@@ -984,7 +984,7 @@ async function vueEvenements(vue: HTMLElement, edition?: Evenement, ouvert = !!e
       <form id="f-evt">
         <div class="m-row">
           <label class="m-field"><span>Titre <small>(90 caractères au plus)</small></span><input type="text" name="titre" maxlength="90" required placeholder="Ex. : Fête de la musique" /></label>
-          <label class="m-field"><span>Catégorie</span><select name="cat" required>${ctx.evt_categories.map(c => `<option value="${esc(c.id)}">${esc(c.label)}</option>`).join('')}</select></label>
+          <label class="m-field"><span>Catégorie</span><select name="cat">${ctx.evt_categories.map(c => `<option value="${esc(c.id)}">${esc(c.label)}</option>`).join('')}</select></label>
         </div>
         <div class="m-row">
           <label class="m-field"><span>Date</span><input type="date" name="debut" required /></label>
@@ -1521,7 +1521,7 @@ async function formLieu(vue: HTMLElement, panneau: HTMLElement, fermer: () => vo
       <form id="f-lieu">
         <div class="m-row">
           <label class="m-field"><span>Nom</span><input type="text" name="nom" maxlength="90" required placeholder="${couche ? 'Ex. : Composteur du square' : 'Ex. : Marché du samedi'}" /></label>
-          <label class="m-field"><span>Catégorie</span><select name="cat" required>${ctx.categories.map(c => `<option value="${esc(c.id)}">${esc(c.label)}</option>`).join('')}${ctx.couches.length ? `<optgroup label="Vos couches">${ctx.couches.map(c => `<option value="${esc(c.id)}">${esc(c.label)}</option>`).join('')}</optgroup>` : ''}</select></label>
+          <label class="m-field"><span>Catégorie</span><select name="cat">${ctx.categories.map(c => `<option value="${esc(c.id)}">${esc(c.label)}</option>`).join('')}${ctx.couches.length ? `<optgroup label="Vos couches">${ctx.couches.map(c => `<option value="${esc(c.id)}">${esc(c.label)}</option>`).join('')}</optgroup>` : ''}</select></label>
         </div>
         <div class="m-field m-adr"><label for="adresse">Adresse <small>(à ${esc(ctx.nom)} : choisissez une suggestion)</small></label>
           <input type="text" id="adresse" name="adresse" maxlength="160" placeholder="Ex. : 12 rue de la Mairie" autocomplete="off"
@@ -1691,7 +1691,7 @@ async function formCorrection(vue: HTMLElement, panneau: HTMLElement, p: Osm, fe
       <form id="f-corr">
         <div class="m-row">
           <label class="m-field"><span>Nom</span><input type="text" name="nom" maxlength="90" required /></label>
-          <label class="m-field"><span>Catégorie</span><select name="cat" required>${ctx.categories.map(k => `<option value="${esc(k.id)}">${esc(k.label)}</option>`).join('')}</select></label>
+          <label class="m-field"><span>Catégorie</span><select name="cat">${ctx.categories.map(k => `<option value="${esc(k.id)}">${esc(k.label)}</option>`).join('')}</select></label>
         </div>
         <fieldset><legend>Position</legend>
           <p class="m-small m-muted" id="pos-aide">Faites glisser le point bleu, cliquez sur la carte ou indiquez une adresse. Le petit rond gris marque la position d’origine.</p>
@@ -2024,7 +2024,7 @@ async function vueIdentite(vue: HTMLElement) {
       <section class="m-card" aria-labelledby="t-couleur">
         <h2 id="t-couleur">Couleur et nom</h2>
         <div class="m-row">
-          <label class="m-field"><span>Couleur de la commune</span><span class="m-id-couleur"><input type="color" name="couleur" value="${esc(identite.couleur || '#3348d6')}" /><input type="text" name="couleur_hex" maxlength="7" pattern="#[0-9a-fA-F]{6}" value="${esc(identite.couleur || '#3348d6')}" aria-label="Code de la couleur" /></span></label>
+          <div class="m-field"><label for="id-couleur">Couleur de la commune</label><span class="m-id-couleur"><input type="color" id="id-couleur" name="couleur" value="${esc(identite.couleur || '#3348d6')}" /><input type="text" name="couleur_hex" maxlength="7" pattern="#[0-9a-fA-F]{6}" value="${esc(identite.couleur || '#3348d6')}" aria-label="Code de la couleur" /></span></div>
           <label class="m-field"><span>Nom affiché <small>(facultatif)</small></span><input type="text" name="nom" maxlength="60" placeholder="${esc(ctx.nom)}, ou Ville ${esc(de + ctx.nom)}…" value="${esc(identite.nom ?? '')}" /></label>
         </div>
         <p class="m-small" id="id-contraste" aria-live="polite"></p>

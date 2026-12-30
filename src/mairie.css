@@ -144,7 +144,7 @@ h3 { font-size: var(--t-m); margin: var(--s-4) 0 var(--s-1); font-weight: 700; }
 .m-card { container: carte / inline-size; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: clamp(1rem, 3cqi, 1.75rem); margin: var(--s-3) 0; box-shadow: var(--shadow); }
 .m-card > h2:first-child { margin-top: 0; }
 .m-field { display: flex; flex-direction: column; gap: .4rem; margin: var(--s-3) 0; }
-.m-field > span, .m-adr > label { font-weight: 650; font-size: var(--t-s); }
+.m-field > span:not(.m-id-couleur), .m-field > label, .m-adr > label { font-weight: 650; font-size: var(--t-s); }
 .m-field small, .m-adr label small { color: var(--muted); font-weight: 400; }
 input[type=text], input[type=email], input[type=date], input[type=url], input[type=tel], input[type=search], input[type=number], select, textarea {
   width: 100%; padding: .65rem .8rem; border: 1px solid var(--line-strong); border-radius: var(--radius-s); background: #fff; color: var(--text); min-height: 2.875rem; transition: border-color .15s, box-shadow .15s; }

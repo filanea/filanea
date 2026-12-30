@@ -81,7 +81,7 @@ async function editeur(vue: HTMLElement, o: Outils, p?: Parcours) {
   vue.innerHTML = `
     <form class="p-atelier" id="p-form">
       <div class="p-carte-zone">
-        <div id="p-carte" class="p-carte" aria-label="Carte de dessin"></div>
+        <div id="p-carte" class="p-carte" role="group" aria-label="Carte de dessin"></div>
         <div class="p-outils" role="group" aria-label="Outils de dessin">
           <div class="p-seg"><button type="button" data-mode="chemins" aria-pressed="true">Suivre les chemins</button><button type="button" data-mode="libre" aria-pressed="false">Trait libre</button></div>
           <button type="button" class="p-outil" id="p-centre" title="Au clavier : déplacez la carte avec les flèches, puis ajoutez le point visé">Point au centre</button>

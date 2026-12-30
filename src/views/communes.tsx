@@ -54,7 +54,7 @@ export function CommunePicker() {
         <h1>Les lieux, l'agenda et les transports de <em>votre commune</em></h1>
         <p>Choisissez votre commune : la carte s'ouvrira ensuite directement sur elle. Ce choix reste sur votre appareil.</p>
       </header>
-      {communes === null && <div class="spinner" aria-label="Chargement" />}
+      {communes === null && <div class="spinner" role="img" aria-label="Chargement" />}
       {communes && communes.length > 0 && (
         <section class="commune-recherche" aria-labelledby="titre-commune">
           <h2 class="section-title" id="titre-commune">Votre commune</h2>

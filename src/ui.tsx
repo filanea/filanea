@@ -37,6 +37,7 @@ const PATHS: Record<string, string> = {
   school: 'M2 9l10-5 10 5-10 5L2 9Zm4 2v5c2 2 10 2 12 0v-5M22 9v6',
   pin: 'M12 21s-7-6.2-7-11a7 7 0 1 1 14 0c0 4.8-7 11-7 11Zm0-8a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z',
   plus: 'M12 5v14M5 12h14',
+  moins: 'M5 12h14',
   edit: 'M4 20h4L19 9l-4-4L4 16v4Zm11-15 4 4',
   calendar: 'M8 3v4m8-4v4M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z',
 }
@@ -83,7 +84,7 @@ export function When({ abs, now, theoretical = true }: { abs: number; now: { dat
   else text = `${dayOffset < 7 ? jour.split(' ')[0] : jour} ${fmtHM(abs)}`
   return (
     <span class={`when${diff < 60 && dayOffset === 0 ? ' soon' : ''}`} title={jour ? `${jour} à ${fmtHM(abs)}` : undefined}>
-      {theoretical && <span class="dot-theo" title="Horaire théorique" aria-label="horaire théorique">○</span>}
+      {theoretical && <span class="dot-theo" role="img" title="Horaire théorique" aria-label="horaire théorique">○</span>}
       {text}
     </span>
   )
@@ -98,7 +99,7 @@ export function BusWhen({ st, abs, now, theoretical = true }: { st: BusStatus | 
     return (
       <span class="when-rt">
         <When abs={abs + st.delay} now={now} theoretical={false} />
-        {late >= 1 && <small class="rt rt-late" aria-label={`retard de ${late} minute${late > 1 ? 's' : ''}`}> +{late} min</small>}
+        {late >= 1 && <small class="rt rt-late" role="img" aria-label={`retard de ${late} minute${late > 1 ? 's' : ''}`}> +{late} min</small>}
       </span>
     )
   }

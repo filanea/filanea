@@ -485,6 +485,13 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
   useEffect(() => { const f = () => setDesktop(isDesktop()); window.addEventListener('resize', f); return () => window.removeEventListener('resize', f) }, [])
   const [compact, setCompact] = useState(estCompact())
   const [carteCompacte, setCarteCompacte] = useState(false)
+  // zoom d'un seul doigt, à la souris ou au clavier, autour du centre de la carte visible (hors panneau)
+  const zoomer = (pas: number) => {
+    if (!carteML) return
+    const { clientWidth: l, clientHeight: h } = carteML.getContainer()
+    const x = desktop && snap !== 'peek' ? (420 + l) / 2 : l / 2, y = desktop || compact ? h / 2 : (h - sheetH) / 2
+    carteML.easeTo({ zoom: carteML.getZoom() + pas, around: carteML.unproject([x, y]), duration: 300 })
+  }
   useEffect(() => { const f = () => setCompact(estCompact()); window.addEventListener('resize', f); return () => window.removeEventListener('resize', f) }, [])
   useEffect(() => { if (!compact) setCarteCompacte(false) }, [compact])
   // page qui défile : chaque écran repart du haut
@@ -583,6 +590,9 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
   const accueilCarte = INTERFACE_B && tab === 'explore' && !stack.length && recherche == null && section === 'accueil' && !(!desktop && snap === 'full')
   // avis « Position non partagée » sur la carte : tant qu'il est affiché, le volet ne le répète pas
   const avisPosition = accueilCarte && pos.simulated && pos.reason !== 'Localisation en attente' && !avisPosFerme
+  // petit écran, panneau à moitié ouvert : pas la place pour l'avis et les boutons de la carte ; ils reviennent quand on
+  // replie le panneau ou qu'on ferme l'avis (« Changer » permet déjà d'utiliser sa position)
+  const serre = avisPosition && !desktop && !compact && innerHeight - sheetH < (innerWidth < 360 ? 330 : 290)
   const ouvrirListe = () => { push({ kind: 'liste' }); setSnap(desktop ? 'half' : 'full') }
   const fermerListe = () => { back(); if (!desktop) setSnap('peek') }
   const agirCarte = (a: ActionCarte) => {
@@ -641,7 +651,7 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
 
   return (
     <RoutePreview.Provider value={preview}>
-    <div class={`shell${INTERFACE_B ? ' ib' : ''}${desktop ? ' desktop' : ''}${desktop && snap === 'peek' ? ' panneau-masque' : ''}${!desktop && snap === 'full' ? ' sheet-full' : ''}${sansBarre ? ' sans-barre' : ''}${compact ? ' compact' : ''}${carteCompacte ? ' carte-ouverte' : ''}${compact && tab === 'explore' && section === 'accueil' && !stack.length && recherche == null ? ' accueil-page' : ''}`} style={INTERFACE_B && !desktop ? { '--volet': `${sheetH}px` } as any : undefined}>
+    <div class={`shell${INTERFACE_B ? ' ib' : ''}${serre ? ' serre' : ''}${desktop ? ' desktop' : ''}${desktop && snap === 'peek' ? ' panneau-masque' : ''}${!desktop && snap === 'full' ? ' sheet-full' : ''}${sansBarre ? ' sans-barre' : ''}${compact ? ' compact' : ''}${carteCompacte ? ' carte-ouverte' : ''}${compact && tab === 'explore' && section === 'accueil' && !stack.length && recherche == null ? ' accueil-page' : ''}`} style={INTERFACE_B && !desktop ? { '--volet': `${sheetH}px` } as any : undefined}>
       <a class="skip-link" href="#contenu" onClick={e => { e.preventDefault(); if (snap === 'peek') setSnap('half'); document.getElementById('contenu')?.focus() }}>Aller au contenu</a>
       {!mapReady && <div class="map-loading" role="status"><div class="spinner" /> Chargement de la carte…</div>}
       <MapView net={net} start={commune ? [commune.lon, commune.lat] : undefined} basemap={basemap} ambiance={ambiance} couleur={couleur} onReady={m => { setMapReady(true); setCarteML(m) }} onDrag={() => { if (!desktop && snap !== 'peek') setSnap('peek') }} user={pos} highlightRoute={highlightRoute} previewRoute={previewRoute} journey={journey} focus={focus} padding={padding} onPlace={openPlace} onRoute={openRoute} kinds={kinds}
@@ -744,8 +754,14 @@ function Shell({ net, commune }: { net: Network; commune: Commune | null }) {
       </Sheet>
       <BandeauMesure />
       {INTERFACE_B && <>
-        {/* bouton de position au-dessus du panneau (téléphone), en bas à droite de la carte (ordinateur) */}
+        {/* boutons de zoom et de position au-dessus du panneau (téléphone), en bas à droite de la carte (ordinateur) */}
+        <section class="commandes-carte" aria-label="Commandes de la carte">
+        <div class="zoom" role="group" aria-label="Zoom de la carte" style={desktop ? undefined : { bottom: `calc(${sheetH + 30}px + env(safe-area-inset-bottom))` }}>
+          <button class="icon-btn" onClick={() => zoomer(-1)} aria-label="Dézoomer"><Icon name="moins" /></button>
+          <button class="icon-btn" onClick={() => zoomer(1)} aria-label="Zoomer"><Icon name="plus" /></button>
+        </div>
         <button class="icon-btn floating localiser" onClick={locate} aria-label="Me localiser" style={desktop ? undefined : { bottom: `calc(${sheetH + (INTERFACE_B ? 30 : 12)}px + env(safe-area-inset-bottom))` }}><Icon name="locate" /></button>
+        </section>
         <nav class="dock" aria-label="Navigation principale" style={{ '--n': dock.length }}>
           {dock.map(([r, label, icone]) => (
             <button key={r} class={rubriqueB === r ? 'on' : ''} data-r={r} aria-current={rubriqueB === r ? 'page' : undefined} onClick={() => allerRubrique(r)}>

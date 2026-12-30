@@ -18,7 +18,7 @@
     header.site span { opacity: .8; font-size: 14px; }
     nav.tabs { display: flex; gap: 4px; flex-wrap: wrap; padding: 10px 20px 0; max-width: 1100px; margin: 0 auto; }
     nav.tabs button { font: inherit; border: 1px solid var(--line); border-bottom: 0; background: #fff; padding: 8px 14px; border-radius: 8px 8px 0 0; cursor: pointer; color: var(--muted); }
-    nav.tabs button[aria-selected="true"] { color: var(--ink); font-weight: 700; background: #fff; box-shadow: inset 0 3px 0 var(--brand); }
+    nav.tabs button[aria-pressed="true"] { color: var(--ink); font-weight: 700; background: #fff; box-shadow: inset 0 3px 0 var(--brand); }
     main { max-width: 1100px; margin: 0 auto; background: #fff; border: 1px solid var(--line); padding: 24px 20px 40px; }
     .cols { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 28px; align-items: start; }
     @media (max-width: 860px) { .cols { grid-template-columns: 1fr; } }
@@ -34,10 +34,10 @@
 </head>
 <body>
   <header class="site"><strong>Votre commune</strong><span>Exemple d'intégration des encarts {{NOM}} dans un site municipal</span></header>
-  <nav class="tabs" role="tablist" aria-label="Pages d'exemple">
-    <button role="tab" aria-selected="true" data-page="accueil">Accueil · bandeau compact</button>
-    <button role="tab" aria-selected="false" data-page="transports">Transports publics · encart complet</button>
-    <button role="tab" aria-selected="false" data-page="mairie">L'école · « Comment venir »</button>
+  <nav class="tabs" aria-label="Pages d'exemple">
+    <button type="button" aria-pressed="true" data-page="accueil">Accueil · bandeau compact</button>
+    <button type="button" aria-pressed="false" data-page="transports">Transports publics · encart complet</button>
+    <button type="button" aria-pressed="false" data-page="mairie">L'école · « Comment venir »</button>
   </nav>
   <main>
     <p class="note">Démonstration : les horaires sont réels (données ouvertes d'un territoire de démonstration), le décor de la page est fictif.
@@ -90,7 +90,7 @@
   <script>
     // onglets : l'iframe d'un onglet n'est chargée qu'à son affichage
     const show = page => {
-      document.querySelectorAll('nav.tabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.page === page)))
+      document.querySelectorAll('nav.tabs button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.page === page)))
       document.querySelectorAll('main section[data-page]').forEach(s => {
         s.hidden = s.dataset.page !== page
         if (!s.hidden) s.querySelectorAll('iframe[data-src]').forEach(f => { if (!f.src) f.src = f.dataset.src })

@@ -244,7 +244,7 @@ export function TripView({ net, now, pos, state, setState, fares, saved = [], on
 
 function legIcons(net: Network, j: Journey) {
   return j.legs.map((l, k) => l.type === 'walk'
-    ? (l.meters > 60 ? <span key={k} class="leg-walk" aria-label={`${Math.max(1, Math.round((l.arr - l.dep) / 60))} minute${Math.round((l.arr - l.dep) / 60) > 1 ? 's' : ''} à pied`}><Icon name="walk" size={16} />{Math.max(1, Math.round((l.arr - l.dep) / 60))} min</span> : null)
+    ? (l.meters > 60 ? <span key={k} class="leg-walk" role="img" aria-label={`${Math.max(1, Math.round((l.arr - l.dep) / 60))} minute${Math.round((l.arr - l.dep) / 60) > 1 ? 's' : ''} à pied`}><Icon name="walk" size={16} />{Math.max(1, Math.round((l.arr - l.dep) / 60))} min</span> : null)
     : <Pill key={k} route={net.routes[l.trip.route]} small />)
 }
 
@@ -272,7 +272,7 @@ function Results({ net, now, res, at, fares, onOpen }: { net: Network; now: Now;
       el.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
   }, [res])
   return (
-    <section ref={ref} class="trip-results">
+    <section ref={ref} class="trip-results" aria-label="Résultats">
       {res.notes.map((n, k) => <p key={k} class="notice">{n}</p>)}
       {finies && <p class="notice warn">{finies.texte}</p>}
       {res.journeys.length === 0 && !res.directWalk && (
