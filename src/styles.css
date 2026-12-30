@@ -912,10 +912,12 @@ button.card:active { transform: translateY(0) scale(.99); }
 .shell.ib.desktop .sheet-fermer { top: 8px; right: 8px; }
 .shell.ib.desktop .sheet-plier { left: 408px; }
 .shell.ib.desktop.panneau-masque .sheet-plier { left: 12px; }
-.shell.ib.desktop .dock { left: calc(var(--pg) + (100% - var(--pg)) / 2); right: auto; bottom: 16px; transform: translateX(-50%);
+/* la mention « contributeurs OpenStreetMap », obligatoire, reste lisible sous le dock et les boutons */
+.shell.ib.desktop .map-credits { bottom: 5px; }
+.shell.ib.desktop .dock { left: calc(var(--pg) + (100% - var(--pg)) / 2); right: auto; bottom: 30px; transform: translateX(-50%);
   grid-template-columns: repeat(var(--n, 5), 84px); transition: left .25s cubic-bezier(.2, .8, .2, 1); }
-.shell.ib.desktop .localiser { bottom: 24px; right: 16px; }
-.shell.ib.desktop .zoom { bottom: 76px; right: 16px; flex-direction: column-reverse; }
+.shell.ib.desktop .localiser { bottom: 32px; right: 16px; }
+.shell.ib.desktop .zoom { bottom: 84px; right: 16px; flex-direction: column-reverse; }
 @media (prefers-reduced-motion: reduce) { .dock-ic, .localiser, .zoom, .shell.ib.desktop .dock { transition: none; } .dock button:active .dock-ic { transform: none; } }
 
 /* piste B : rubrique Trafic, une carte par gêne avec ce qu'elle touche, sa période et sa source */
