@@ -159,7 +159,7 @@ server {
 ```
 
 `deploy/nginx.conf` est notre configuration complète (en-têtes de sécurité, encart, cache des fichiers). Elle contient
-aussi une page « Bientôt disponible » réservée à notre équipe : retirez le `if` de `location /` si vous la reprenez.
+aussi une page « Bientôt disponible » réservée à notre équipe : mettez `$carte_ouverte` à `1` si vous la reprenez.
 
 Sans espace mairie, retirez les deux blocs `/contenus/` et `/api/mairie/` : le site ne contient alors que les données
 publiques.

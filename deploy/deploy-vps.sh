@@ -44,6 +44,11 @@ if [[ "$UNIT" != maillage-retour ]]; then
 fi
 
 if [[ $CONFIG == 1 ]]; then
+  # ouverture au public : nginx (accès) et l'espace mairie (liens de l'extension WordPress) doivent dire la même chose
+  ouverte=$(sed -nE 's/^map "" \$carte_ouverte \{ default ([01]); \}.*/\1/p' "$SRC/deploy/nginx.conf")
+  appli=$(sed -nE 's/^ *APPLI_PUBLIQUE: "([01])".*/\1/p' "$SRC/deploy/compose.yml")
+  [[ -n "$ouverte" && "$ouverte" == "$appli" ]] \
+    || { echo "Ouverture incohérente : \$carte_ouverte=${ouverte:-?} (nginx.conf), APPLI_PUBLIQUE=${appli:-?} (compose.yml)" >&2; exit 1; }
   # --inplace : nginx.conf est monté seul dans le conteneur, qui suit l'inode du fichier (un remplacement ne serait pas vu)
   rsync -az --inplace -e "ssh -i $KEY -o BatchMode=yes" "$SRC/deploy/compose.yml" "$SRC/deploy/compose.domain.yml" "$SRC/deploy/nginx.conf" "$HOST:$DIR/"
   # sans fichier de comptes, le montage Docker échouerait : on crée un fichier vide (nginx refuse alors tout accès)
@@ -75,4 +80,4 @@ debut=$(date +%s)
 echo "Publication sur le VPS ($UNIT)…"
 if "${SSH[@]}" "sudo systemctl start $UNIT"; then ok=1; else ok=0; fi
 "${SSH[@]}" "journalctl -u $UNIT --since @$debut -o cat --no-pager | grep -v '^\$' | tail -40"
-if [[ $ok == 1 ]]; then echo "Publié : https://carte.filanea.fr/ (accès privé)"; else echo "ÉCHEC : le site en ligne n'a pas changé (journal ci-dessus)" >&2; exit 1; fi
+if [[ $ok == 1 ]]; then echo "Publié : https://carte.filanea.fr/"; else echo "ÉCHEC : le site en ligne n'a pas changé (journal ci-dessus)" >&2; exit 1; fi

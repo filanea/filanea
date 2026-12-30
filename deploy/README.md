@@ -19,9 +19,9 @@ Même schéma que les autres sites statiques du VPS (voir `/srv/sites/README.md`
   `https://carte.filanea.fr/connexion` (identifiant demandé), puis le navigateur l'envoie pour tout le site.
   Un mauvais identifiant répond toujours 401. Encart, espace mairie, contenus et À propos restent publics.
   Le site de présentation www.filanea.fr est public et indexé depuis le 09/12/2026 (carte toujours privée).
-  Ouvrir la carte à tous : retirer la ligne `if ($http_authorization …)` de `location /` dans `nginx.conf`,
-  passer `APPLI_PUBLIQUE` à `"1"` (service `mairie` de `compose.yml` : l'extension WordPress et l'encart affichent
-  alors leurs liens vers la carte), puis `./deploy/deploy-vps.sh --config`. Côté vitrine (`vitrine/index.html`) :
+  Ouvrir la carte à tous : passer `$carte_ouverte` à `1` en haut de `nginx.conf` et `APPLI_PUBLIQUE` à `"1"` (service
+  `mairie` de `compose.yml` : l'extension WordPress et l'encart affichent alors leurs liens vers la carte), puis
+  `./deploy/deploy-vps.sh --config`, qui refuse deux valeurs différentes. Refermer : remettre `0` partout. Côté vitrine (`vitrine/index.html`) :
   retirer `&liens=non` de l'encart de démonstration et remettre le bouton « Explorer la carte d'Annonay »
   (`https://carte.filanea.fr/?reseau=coqueligo&commune=07010`) à la place de « Demander la carte de votre commune ».
 - Notes OpenStreetMap (corrections des lieux proposées par les mairies) : `OSM_API` dans le service `mairie` de
