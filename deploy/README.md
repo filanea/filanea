@@ -21,9 +21,8 @@ Même schéma que les autres sites statiques du VPS (voir `/srv/sites/README.md`
   Le site de présentation www.filanea.fr est public et indexé depuis le 09/12/2026 (carte toujours privée).
   Ouvrir la carte à tous : passer `$carte_ouverte` à `1` en haut de `nginx.conf` et `APPLI_PUBLIQUE` à `"1"` (service
   `mairie` de `compose.yml` : l'extension WordPress et l'encart affichent alors leurs liens vers la carte), puis
-  `./deploy/deploy-vps.sh --config`, qui refuse deux valeurs différentes. Refermer : remettre `0` partout. Côté vitrine (`vitrine/index.html`) :
-  retirer `&liens=non` de l'encart de démonstration et remettre le bouton « Explorer la carte d'Annonay »
-  (`https://carte.filanea.fr/?reseau=coqueligo&commune=07010`) à la place de « Demander la carte de votre commune ».
+  `./deploy/deploy-vps.sh --config`, qui refuse deux valeurs différentes. Refermer : remettre `0` partout.
+  Les liens du site de présentation vers la carte y sont déjà, masqués : voir son `LISEZMOI.md`.
 - Notes OpenStreetMap (corrections des lieux proposées par les mairies) : `OSM_API` dans le service `mairie` de
   `compose.yml` (vide = envoi désactivé). Elles partent anonymes ; pour les signer du compte OpenStreetMap de
   Filanea, fournir son jeton OAuth 2 (droit « write_notes ») dans `OSM_JETON`, hors du dépôt.
